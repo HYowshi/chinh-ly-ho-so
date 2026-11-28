@@ -30,7 +30,7 @@ function recordSnapshot(immediate = false) {
   };
   clearTimeout(typingSnapTimer);
   if (immediate) doRecord();
-  else typingSnapTimer = setTimeout(doRecord, 350);
+  else typingSnapTimer = setTimeout(doRecord, 950);
 }
 
 function performUndo() {
@@ -318,8 +318,14 @@ function normalizeDocNumber(skh) {
 }
 
 function autoResize(el) {
-  el.style.height = 'auto';
-  el.style.height = Math.max(24, el.scrollHeight) + 'px';
+  if (!el) return;
+  const curH = el.clientHeight;
+  if (el.scrollHeight > curH) {
+    el.style.height = Math.max(24, el.scrollHeight) + 'px';
+  } else if (curH > 26) {
+    el.style.height = 'auto';
+    el.style.height = Math.max(24, el.scrollHeight) + 'px';
+  }
 }
 
 function esc(s) {
@@ -1113,7 +1119,12 @@ document.getElementById('btnClearDupCols').onclick = () => {
   toast('Đã tắt lọc trùng cho bảng hiện tại');
 };
 
-// Re-check duplicates live on any table cell edit across mlvb / hop / bangke
+// Re-check duplicates live on table cell edit (debounced 450ms so typing is 100% butter-smooth!)
+let _dupCheckTimer = null;
+function scheduleDupCheck(mold = currentMold) {
+  clearTimeout(_dupCheckTimer);
+  _dupCheckTimer = setTimeout(() => checkDuplicates(mold), 450);
+}
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el && el.dataset && el.dataset.k && el.closest('tbody tr')) {
@@ -1121,7 +1132,7 @@ document.addEventListener('input', (e) => {
       (currentMold === 'mlvb' && dupSmartMode && (el.dataset.k === 'so_ky_hieu' || el.dataset.k === 'trich_yeu')) ||
       (dupSelectedCols[currentMold] || []).includes(el.dataset.k)
     ) {
-      checkDuplicates(currentMold);
+      scheduleDupCheck(currentMold);
     }
   }
 });
@@ -1156,8 +1167,7 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       ta.addEventListener('blur', () => { ta.value = normalizeDate(ta.value); autoResize(ta); saveLocal(); });
     }
     if (ta.dataset.k === 'so_ky_hieu') {
-      ta.addEventListener('input', () => { checkDuplicateDocNumbers(); });
-      ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); checkDuplicateDocNumbers(); saveLocal(); });
+      ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); scheduleDupCheck('mlvb'); saveLocal(); });
     }
     if (ta.dataset.k === 'so_trang' || ta.dataset.k === 'so_ban') {
       const recalcTongTrang = () => {
@@ -1738,7 +1748,7 @@ function saveLocal(immediate = false) {
     flushSaveLocal();
   } else {
     clearTimeout(_saveLocalTimer);
-    _saveLocalTimer = setTimeout(flushSaveLocal, 400);
+    _saveLocalTimer = setTimeout(flushSaveLocal, 950);
   }
   recordSnapshot(false);
   if (typeof gsOnLocalChange === 'function') gsOnLocalChange();
@@ -4057,6 +4067,9 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
   }
 }
 
+let gsLocalEditGen = 0;
+let gsLastEditTs = 0;
+
 async function gsSyncNow(fullReplace = false, silent = false) {
   if (!gsState.connected || !gsState.activeSheet) {
     if (!silent) toast('Hãy kết nối và chọn 1 Tab Google Sheets trước!');
@@ -4070,6 +4083,7 @@ async function gsSyncNow(fullReplace = false, silent = false) {
   gsState.syncing = true;
   gsUpdateTopbarUI();
   if (!silent) gsShowLoading(true, `Đang đồng bộ Tab "${gsState.activeSheet}"...`, 'Đang gộp dòng 2 chiều & kiểm tra trùng...');
+  const syncStartGen = gsLocalEditGen;
   try {
     const payload = collectPayload(currentMold);
     const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
@@ -4083,28 +4097,41 @@ async function gsSyncNow(fullReplace = false, silent = false) {
       deleted_ids: deletedArr,
       full_replace: fullReplace,
     });
-    // Clear only IDs that were sent in this sync
-    dirtyArr.forEach(id => gsState.dirtyIds.delete(id));
-    deletedArr.forEach(id => gsState.deletedIds.delete(id));
+
     gsState.lastVersion = data.version || gsState.lastVersion;
     gsState.lastSyncText = data.last_sync || '';
     if (Array.isArray(data.cross_conflicts)) gsState.crossConflicts = data.cross_conflicts;
 
-    // Only re-render DOM if server actually has different rows (e.g. merged teammate rows)
-    // so we NEVER yank the user's cursor or wipe a blank row they just created!
-    if (data.payload) {
-      const m = data.mold || currentMold;
-      const srvRows = (m === 'dangay' || m === 'nhanhop') ? (data.payload.labels || []) : (data.payload.rows || []);
-      const locRows = (m === 'dangay' || m === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
-      const locNonEmpty = locRows.filter(r => r && (r.is_group ? String(r.ten_dvbq || '').trim() : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '')));
-      const srvSig = JSON.stringify(srvRows.map(gsRowSig));
-      const locSig = JSON.stringify(locNonEmpty.map(gsRowSig));
-      if (srvSig !== locSig) {
-        gsApplyRemotePayload(m, data.payload, true);
+    // CRITICAL ANTI-REVERT GUARD:
+    // If the user kept typing/editing WHILE this sync request was in flight,
+    // NEVER overwrite the DOM with the stale response and NEVER clear their new dirty edits!
+    const userEditedDuringSync = (gsLocalEditGen !== syncStartGen);
+    if (userEditedDuringSync) {
+      if (data.payload) gsSnapshotBase(data.mold || currentMold, data.payload);
+      // Schedule a clean follow-up sync once the user pauses typing
+      if (gsState.autoSync) {
+        clearTimeout(gsState.pushTimer);
+        gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 3500);
       }
-      gsSnapshotBase(m, data.payload);
+    } else {
+      dirtyArr.forEach(id => gsState.dirtyIds.delete(id));
+      deletedArr.forEach(id => gsState.deletedIds.delete(id));
+      // Only re-render DOM if server actually has different rows (e.g. merged teammate rows)
+      // AND the user is not actively typing right now!
+      if (data.payload) {
+        const m = data.mold || currentMold;
+        const srvRows = (m === 'dangay' || m === 'nhanhop') ? (data.payload.labels || []) : (data.payload.rows || []);
+        const locRows = (m === 'dangay' || m === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
+        const locNonEmpty = locRows.filter(r => r && (r.is_group ? String(r.ten_dvbq || '').trim() : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '')));
+        const srvSig = JSON.stringify(srvRows.map(gsRowSig));
+        const locSig = JSON.stringify(locNonEmpty.map(gsRowSig));
+        if (srvSig !== locSig && (Date.now() - gsLastEditTs > 3000 || !silent)) {
+          gsApplyRemotePayload(m, data.payload, true);
+        }
+        gsSnapshotBase(m, data.payload);
+      }
     }
-    checkDuplicates(data.mold || currentMold);
+    scheduleDupCheck(data.mold || currentMold);
     const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
     const crossMsg = crossCnt ? ` · ⚠ ${crossCnt} trùng với Tab khác!` : '';
     gsSetDetail(`Đã đồng bộ Tab "${gsState.activeSheet}" · v${gsState.lastVersion} · ${gsState.lastSyncText}${crossMsg}`);
@@ -4121,17 +4148,22 @@ async function gsSyncNow(fullReplace = false, silent = false) {
 
 async function gsPollRemote() {
   if (!gsState.connected || !gsState.activeSheet || gsState.loadedSheet !== gsState.activeSheet || !gsState.autoSync || gsState.syncing || document.hidden) return;
+  // Never interrupt or overwrite while the user is actively typing!
+  if (Date.now() - gsLastEditTs < 4000) return;
   const payload = collectPayload(currentMold);
   const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
   // If we have local unsynced changes, push-merge instead of plain pull!
   if (dirtyArr.length > 0 || deletedArr.length > 0) {
     return gsSyncNow(false, true);
   }
+  const pollStartGen = gsLocalEditGen;
   try {
     const data = await gsCallApi({ action: 'load_sheet', sheet_name: gsState.activeSheet });
+    // Abort applying if the user started typing while load_sheet was in flight!
+    if (gsLocalEditGen !== pollStartGen || Date.now() - gsLastEditTs < 4000) return;
     if (Array.isArray(data.cross_conflicts)) {
       gsState.crossConflicts = data.cross_conflicts;
-      checkDuplicates(currentMold);
+      scheduleDupCheck(currentMold);
     }
     if ((data.version || 0) > gsState.lastVersion) {
       gsState.lastVersion = data.version;
@@ -4145,20 +4177,25 @@ async function gsPollRemote() {
 
 function gsStartPolling() {
   clearInterval(gsState.pollTimer);
-  gsState.pollTimer = setInterval(gsPollRemote, 6000);
+  gsState.pollTimer = setInterval(gsPollRemote, 10000);
 }
 
 function gsOnLocalChange() {
-  if (gsState.isApplyingRemote || !gsState.connected || !gsState.activeSheet || !gsState.autoSync) return;
+  if (gsState.isApplyingRemote) return;
+  gsLocalEditGen++;
+  gsLastEditTs = Date.now();
+  if (!gsState.connected || !gsState.activeSheet || !gsState.autoSync) return;
   // Safety guard: never auto-push to a tab that hasn't been loaded first!
   if (gsState.loadedSheet !== gsState.activeSheet) return;
   clearTimeout(gsState.pushTimer);
-  gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 2000);
+  gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 3500);
 }
 
 // Track dirty row IDs on any edit inside active sheet
 document.addEventListener('input', (e) => {
   if (gsState.isApplyingRemote) return;
+  gsLocalEditGen++;
+  gsLastEditTs = Date.now();
   const tr = e.target?.closest?.('tbody tr');
   if (tr) {
     if (!tr.dataset.rowId) tr.dataset.rowId = gsGenRowId();
