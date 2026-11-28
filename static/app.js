@@ -2765,12 +2765,73 @@ document.getElementById('btnOpenPrint').onclick = () => {
 
 document.getElementById('btnRefreshPreview').onclick = loadPrintPreviewAndInfo;
 
+function buildCleanPrintClone(mold = currentMold) {
+  const src = document.getElementById(`sheet-${mold}`);
+  if (!src) return null;
+  const clone = src.cloneNode(true);
+  clone.removeAttribute('id');
+  clone.classList.add('active');
+  clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del, .no-print').forEach(x => x.remove());
+  clone.querySelectorAll('.row-dup, .row-dup-hidden, .cell-dup-key').forEach(x => {
+    x.classList.remove('row-dup', 'row-dup-hidden', 'cell-dup-key');
+  });
+
+  // Remove completely blank trailing rows in table molds so printed pages stay neat
+  const tbody = clone.querySelector('tbody');
+  if (tbody) {
+    const trs = [...tbody.querySelectorAll('tr')];
+    for (let i = trs.length - 1; i >= 0; i--) {
+      const inputs = [...trs[i].querySelectorAll('textarea, input')];
+      const hasAny = inputs.some(el => (el.value || '').trim() !== '');
+      if (!hasAny) trs[i].remove();
+      else break;
+    }
+  }
+
+  // Convert all <textarea>/<input> to crisp static <div> so Chrome/Edge USB printing NEVER clips text
+  clone.querySelectorAll('textarea, input').forEach(el => {
+    const div = document.createElement('div');
+    div.textContent = el.value || '';
+    div.className = (el.className || '') + ' print-static-text';
+    div.style.cssText = el.style.cssText;
+    div.style.height = 'auto';
+    div.style.minHeight = '0';
+    el.replaceWith(div);
+  });
+  return clone;
+}
+
 function triggerBrowserPrint(guideToast = '') {
   closeModal('modalPrint');
   const isLand = getMoldOrientation(currentMold) === 'landscape';
   setPrintPageOrientation(isLand);
+
+  let stage = document.getElementById('printStageRoot');
+  if (!stage) {
+    stage = document.createElement('div');
+    stage.id = 'printStageRoot';
+    document.body.appendChild(stage);
+  }
+  stage.innerHTML = '';
+  const cleanClone = buildCleanPrintClone(currentMold);
+  if (cleanClone) {
+    stage.appendChild(cleanClone);
+    document.body.classList.add('printing-stage');
+  }
+
+  const cleanup = () => {
+    document.body.classList.remove('printing-stage');
+    if (stage) stage.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+
   if (guideToast) toast(guideToast);
-  setTimeout(() => window.print(), 60);
+  setTimeout(() => {
+    window.print();
+    // Fallback cleanup for browsers where afterprint doesn't fire
+    setTimeout(cleanup, 1500);
+  }, 80);
 }
 
 document.getElementById('btnPrintOnePage').onclick = async () => {

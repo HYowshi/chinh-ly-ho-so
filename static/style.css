@@ -1401,14 +1401,22 @@ body.col-resizing, body.col-resizing * {
   }
 }
 
-/* PRINT STYLES — exact symmetric A4 (2cm left/right, balanced top/bottom) */
+/* PRINT STYLES — crisp static A4 sheet for wired USB / LAN / Wi-Fi printers from Web Online */
+#printStageRoot { display: none; }
 @page {
   size: A4 portrait;
-  margin: 20mm 20mm 20mm 20mm;
+  margin: 1.5cm 1.5cm 1.5cm 1.5cm;
 }
 @media print {
   body { background: #fff !important; }
-  .topbar, .unified-bar, .col-act, .btn-del-row, .dangay-del, .modal, .toast, .no-print { display: none !important; }
+  body.printing-stage > *:not(#printStageRoot) { display: none !important; }
+  body.printing-stage #printStageRoot {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .topbar, .unified-bar, .find-bar, .col-act, .btn-del-row, .dangay-del, .modal, .toast, .no-print { display: none !important; }
   .desk { padding: 0 !important; display: block !important; }
   .paper {
     box-shadow: none !important;
@@ -1416,8 +1424,20 @@ body.col-resizing, body.col-resizing * {
     padding: 0 !important;
     width: 100% !important;
     min-height: auto !important;
+    border: none !important;
+  }
+  .print-static-text {
+    white-space: pre-wrap;
+    word-break: normal;
+    overflow-wrap: break-word;
+    border: none !important;
+    background: transparent !important;
+    outline: none !important;
+    height: auto !important;
+    overflow: visible !important;
   }
   .title-input, .bia-input, .bia-inline { border-color: transparent !important; background: transparent !important; }
+  .word-table { width: 100% !important; table-layout: fixed !important; border-collapse: collapse !important; }
   .word-table thead { display: table-header-group; }
   .word-table tr { break-inside: avoid; page-break-inside: avoid; }
   .bia-frame { min-height: 175mm; }
