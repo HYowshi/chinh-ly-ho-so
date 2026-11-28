@@ -506,6 +506,16 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
         saveLocal();
       });
     }
+    if (ta.dataset.k === 'ban_chinh_sao') {
+      const normBcBs = (el, onBlur = false) => {
+        const v = el.value.trim();
+        if (v === '0') el.value = 'BC';
+        else if (v === '1') el.value = 'BS';
+        else if (onBlur && (v.toLowerCase() === 'bc' || v.toLowerCase() === 'bs')) el.value = v.toUpperCase();
+      };
+      ta.addEventListener('input', () => { normBcBs(ta, false); autoResize(ta); });
+      ta.addEventListener('blur', () => { normBcBs(ta, true); autoResize(ta); saveLocal(); });
+    }
   });
 
   // Tab in the last cell of last row adds a new row (like Microsoft Word!)
