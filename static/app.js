@@ -2624,9 +2624,10 @@ async function loadPrintPreviewAndInfo() {
   showInstantSheetPreview(); // Instant 0ms preview!
 
   if (isCloudMode) {
-    infoBar.innerHTML = `<b>Chế độ Web Online:</b> Bấm nút <b>In trình duyệt</b> bên dưới để chọn máy in của máy bạn (hỗ trợ in từng trang / 2 mặt), hoặc bấm <b>Xuất Word</b> để in bằng Microsoft Word.`;
-    statusLbl.textContent = 'Bản xem trước trực tiếp A4 (Web Online)';
-    document.getElementById('selPrinter').innerHTML = '<option value="">Chọn trong hộp thoại in trình duyệt</option>';
+    infoBar.innerHTML = `✅ <b>Hỗ trợ đầy đủ máy in cắm dây USB / LAN / Wi-Fi:</b> Bấm nút <b>In</b> bên dưới để mở hộp thoại chọn đúng máy in cắm dây của máy bạn (đã tự căn chuẩn A4 dọc/ngang), hoặc bấm <b>Mở Word</b> để tải file <code>.docx</code> in qua Word.`;
+    statusLbl.textContent = 'Bản xem trước trực tiếp A4 (Web Online · Máy in USB / Mạng)';
+    document.getElementById('selPrinter').innerHTML = '<option value="">Máy in cắm dây USB / LAN / Wi-Fi (chọn khi bấm In)</option>';
+    document.getElementById('lblBtnOnePage').textContent = 'IN NGAY (CHỌN MÁY IN USB / MẠNG)';
     return;
   }
 
@@ -2694,7 +2695,18 @@ document.getElementById('btnOpenPrint').onclick = () => {
 
 document.getElementById('btnRefreshPreview').onclick = loadPrintPreviewAndInfo;
 
+function triggerBrowserPrint(guideToast = '') {
+  closeModal('modalPrint');
+  const isLand = getMoldOrientation(currentMold) === 'landscape';
+  setPrintPageOrientation(isLand);
+  if (guideToast) toast(guideToast);
+  setTimeout(() => window.print(), 60);
+}
+
 document.getElementById('btnPrintOnePage').onclick = async () => {
+  if (isCloudMode) {
+    return triggerBrowserPrint('Chọn máy in cắm dây (USB) trong mục "Đích" của hộp thoại in!');
+  }
   const pg = parseInt(document.getElementById('inpPageNum').value || '1', 10) || 1;
   toast(`Đang gửi in đúng 1 tờ: Trang ${pg}...`);
   const d = await sendPrintRequest('single_page', 'all', pg);
@@ -2710,18 +2722,27 @@ document.getElementById('btnPrintOnePage').onclick = async () => {
 };
 
 document.getElementById('btnPrintOdd').onclick = async () => {
+  if (isCloudMode) {
+    return triggerBrowserPrint('Chọn máy in USB → mục "Trang" chọn "Chỉ các trang lẻ" để in Bước 1!');
+  }
   toast('Đang gửi lệnh in mặt LẺ (1, 3, 5...)...');
   const d = await sendPrintRequest('manual_duplex', 'odd');
   toast(d.ok ? 'Đã gửi in mặt LẺ! Đợi in xong rồi lật giấy bấm Bước 2.' : 'Lỗi: ' + d.error);
 };
 
 document.getElementById('btnPrintEven').onclick = async () => {
+  if (isCloudMode) {
+    return triggerBrowserPrint('Chọn máy in USB → mục "Trang" chọn "Chỉ các trang chẵn" để in Bước 2!');
+  }
   toast('Đang gửi lệnh in mặt CHẴN (2, 4, 6...)...');
   const d = await sendPrintRequest('manual_duplex', 'even');
   toast(d.ok ? 'Đã gửi in mặt CHẴN thành công!' : d.error);
 };
 
 document.getElementById('btnPrintAll').onclick = async () => {
+  if (isCloudMode) {
+    return triggerBrowserPrint('Chọn máy in cắm dây (USB) → bật "In trên cả hai mặt" rồi bấm In!');
+  }
   const mode = getSelectedPrintMode();
   toast(mode === 'auto_duplex' ? 'Đang gửi in 2 mặt tự động...' : 'Đang gửi in 1 mặt toàn bộ...');
   const d = await sendPrintRequest(mode, 'all');
@@ -2729,15 +2750,17 @@ document.getElementById('btnPrintAll').onclick = async () => {
 };
 
 document.getElementById('btnOpenInWord').onclick = async () => {
+  if (isCloudMode) {
+    closeModal('modalPrint');
+    document.getElementById('btnExportWord').click();
+    return;
+  }
   const d = await sendPrintRequest('open');
   toast(d.ok ? 'Đang mở trong Microsoft Word...' : 'Lỗi: ' + d.error);
 };
 
 document.getElementById('btnPrintBrowser').onclick = () => {
-  closeModal('modalPrint');
-  const isLand = getMoldOrientation(currentMold) === 'landscape';
-  setPrintPageOrientation(isLand);
-  window.print();
+  triggerBrowserPrint();
 };
 
 // ---- Import Excel (.xlsx) ----

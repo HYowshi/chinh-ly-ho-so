@@ -147,11 +147,12 @@ def safe_filename(name):
 
 
 def list_windows_printers():
-    """Return list of installed Windows printers and the default printer name."""
+    """Return list of all installed Windows printers (USB, LPT, LAN, Wi-Fi) and the default printer name."""
     ps = (
         '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; '
-        '$def = (Get-CimInstance Win32_Printer | Where-Object {$_.Default} | Select-Object -First 1 -ExpandProperty Name); '
-        '$all = @(Get-CimInstance Win32_Printer | Select-Object -ExpandProperty Name); '
+        '$plist = @(Get-CimInstance Win32_Printer); '
+        '$def = ($plist | Where-Object {$_.Default} | Select-Object -First 1 -ExpandProperty Name); '
+        '$all = @($plist | Sort-Object -Property @{Expression={$_.PortName -match "USB|LPT"}; Descending=$true}, Name | Select-Object -ExpandProperty Name); '
         '@{ default = $def; printers = $all } | ConvertTo-Json -Compress'
     )
     try:
