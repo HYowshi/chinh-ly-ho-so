@@ -994,7 +994,7 @@ function checkDuplicates(mold = currentMold) {
           const a = bucket[i];
           const b = bucket[j];
           const sim = titleSimilarity(a.titleRaw, b.titleRaw);
-          if (sim > 0.5) {
+          if (sim > 0.9) {
             const pct = Math.round(sim * 100);
             a.reasons.push(`Trùng hàng #${b.idx + 1} (giống ${pct}%): "${b.titleRaw || b.codeRaw}"`);
             b.reasons.push(`Trùng hàng #${a.idx + 1} (giống ${pct}%): "${a.titleRaw || a.codeRaw}"`);
@@ -1011,7 +1011,7 @@ function checkDuplicates(mold = currentMold) {
         crossList.forEach(c => {
           if (!c.cross_sheet) return;
           const sameId = it.rowId && c.row_id && it.rowId === c.row_id;
-          const sameCodeAndSim = normDocCode(c.code) === it.code && titleSimilarity(it.titleRaw, c.match_title) > 0.5;
+          const sameCodeAndSim = normDocCode(c.code) === it.code && titleSimilarity(it.titleRaw, c.match_title) > 0.9;
           if (sameId || sameCodeAndSim) {
             const msg = `TRÙNG TAB "${c.match_sheet}" (dòng ${c.match_row} · giống ${c.similarity}%): "${c.match_title || c.code}"`;
             if (!it.reasons.includes(msg)) it.reasons.push(msg);

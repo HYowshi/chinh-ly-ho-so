@@ -458,7 +458,7 @@ function handleScanAllDuplicates(focusSheetName, paintSheet) {
         var a = arr[i];
         var b = arr[j];
         var sim = titleSimilarity(a.title, b.title);
-        if (sim > 0.5) {
+        if (sim > 0.9) {
           var pct = Math.round(sim * 100);
           if (sheetInfoMap[a.sheet]) sheetInfoMap[a.sheet].dupRows[a.sheet_row] = true;
           if (sheetInfoMap[b.sheet]) sheetInfoMap[b.sheet].dupRows[b.sheet_row] = true;
@@ -748,6 +748,6 @@ function menuScanAllDuplicates() {
   var res = handleScanAllDuplicates('', true);
   SpreadsheetApp.getUi().alert(
     'Đã quét xong ' + res.total_sheets_scanned + ' Tab!\n' +
-    'Phát hiện ' + res.conflict_count + ' lượt trùng (Mã trùng + Trích yếu giống > 50%) và đã tô đỏ trực tiếp trên bảng.'
+    'Phát hiện ' + res.conflict_count + ' lượt trùng (Mã trùng + Trích yếu giống > 90%) và đã tô đỏ trực tiếp trên bảng.'
   );
 }
