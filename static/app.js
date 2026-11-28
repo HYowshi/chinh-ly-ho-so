@@ -1,0 +1,2402 @@
+let currentMold = 'mlvb';
+let currentDraftId = null;
+let activeTitleEl = null;
+let activeCursorEl = null; // Tracks exact focused element inside active sheet (title, table cell, or dangay cell)
+
+// ---- Undo / Redo History (Ctrl+Z / Ctrl+Y) ----
+const historyByMold = {};
+let isRestoringHistory = false;
+let typingSnapTimer = null;
+
+function getMoldHistory(mold = currentMold) {
+  if (!historyByMold[mold]) historyByMold[mold] = { undo: [], redo: [], lastSnap: null };
+  return historyByMold[mold];
+}
+
+function recordSnapshot(immediate = false) {
+  if (isRestoringHistory) return;
+  const doRecord = () => {
+    const h = getMoldHistory(currentMold);
+    const cur = JSON.stringify(collectPayload(currentMold));
+    if (h.lastSnap === null) {
+      h.lastSnap = cur;
+      return;
+    }
+    if (cur === h.lastSnap) return;
+    h.undo.push(h.lastSnap);
+    if (h.undo.length > 60) h.undo.shift();
+    h.lastSnap = cur;
+    h.redo = [];
+  };
+  clearTimeout(typingSnapTimer);
+  if (immediate) doRecord();
+  else typingSnapTimer = setTimeout(doRecord, 350);
+}
+
+function performUndo() {
+  clearTimeout(typingSnapTimer);
+  const h = getMoldHistory(currentMold);
+  // Flush any pending unsaved typing difference first
+  const cur = JSON.stringify(collectPayload(currentMold));
+  if (h.lastSnap !== null && cur !== h.lastSnap) {
+    h.undo.push(h.lastSnap);
+    h.lastSnap = cur;
+  }
+  if (!h.undo.length) return toast('Không còn thao tác nào để hoàn tác');
+  const prev = h.undo.pop();
+  h.redo.push(cur);
+  h.lastSnap = prev;
+  isRestoringHistory = true;
+  applyPayload(currentMold, JSON.parse(prev));
+  saveLocal();
+  isRestoringHistory = false;
+  toast('Đã hoàn tác (Ctrl+Z)');
+}
+
+function performRedo() {
+  const h = getMoldHistory(currentMold);
+  if (!h.redo.length) return toast('Không có thao tác để làm lại');
+  const next = h.redo.pop();
+  h.undo.push(h.lastSnap || JSON.stringify(collectPayload(currentMold)));
+  h.lastSnap = next;
+  isRestoringHistory = true;
+  applyPayload(currentMold, JSON.parse(next));
+  saveLocal();
+  isRestoringHistory = false;
+  toast('Đã làm lại (Ctrl+Y)');
+}
+
+// Track cursor placement strictly inside the active sheet
+document.addEventListener('focusin', (e) => {
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  if (sheet && sheet.contains(e.target) && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+    activeCursorEl = e.target;
+    syncRibbonFromEl(e.target);
+  }
+});
+
+document.addEventListener('mousedown', (e) => {
+  // Clicking empty desk outside the paper clears cursor so Add/Delete won't act blindly
+  if (e.target.classList?.contains('desk')) {
+    activeCursorEl = null;
+  }
+});
+
+// ---- Word-Style Formatting Helpers (Works on BOTH Header lines AND Table cells!) ----
+function getElStyle(el) {
+  const isTitle = el.classList.contains('title-input');
+  const isBia = el.classList.contains('bia-input');
+  const defaultBold = isTitle || el.classList.contains('bold') || el.closest('.group-row') !== null;
+  let defaultSize = 12.5;
+  if (isTitle) defaultSize = el.classList.contains('title-lg') ? 16 : 14;
+  else if (isBia) defaultSize = el.classList.contains('bia-26') ? 26 : (el.classList.contains('bia-20') ? 20 : 18);
+  const defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
+  return {
+    text: el.value,
+    bold: el.dataset.bold !== undefined ? el.dataset.bold === '1' : defaultBold,
+    italic: el.dataset.italic === '1',
+    underline: el.dataset.underline === '1',
+    size: parseFloat(el.dataset.size || String(defaultSize)),
+    align: el.dataset.align || defaultAlign,
+    color: el.dataset.color || '#000000',
+  };
+}
+const getTitleStyle = getElStyle;
+
+function applyElStyle(el, st) {
+  el.dataset.bold = st.bold ? '1' : '0';
+  el.dataset.italic = st.italic ? '1' : '0';
+  el.dataset.underline = st.underline ? '1' : '0';
+  if (st.size) el.dataset.size = String(st.size);
+  if (st.align) el.dataset.align = st.align;
+  if (st.color) el.dataset.color = st.color;
+
+  el.style.fontWeight = st.bold ? '700' : '400';
+  el.style.fontStyle = st.italic ? 'italic' : 'normal';
+  el.style.textDecoration = st.underline ? 'underline' : 'none';
+  if (st.size) el.style.fontSize = st.size + 'pt';
+  if (st.color) el.style.color = st.color;
+  if (st.align) {
+    el.classList.remove('center');
+    el.style.textAlign = st.align;
+  }
+  if (el.tagName === 'TEXTAREA') autoResize(el);
+}
+const applyTitleStyleToEl = applyElStyle;
+
+function syncRibbonFromEl(el) {
+  if (!el) return;
+  if (el.classList.contains('title-input')) activeTitleEl = el;
+  const st = getElStyle(el);
+  document.getElementById('rbBold').classList.toggle('active', st.bold);
+  document.getElementById('rbItalic').classList.toggle('active', st.italic);
+  document.getElementById('rbUnderline').classList.toggle('active', st.underline);
+  const cbar = document.getElementById('rbColorBar');
+  if (cbar) cbar.style.background = st.color || '#000000';
+  const cInp = document.getElementById('rbColorCustom');
+  if (cInp) cInp.value = st.color || '#000000';
+  const sz = String(Math.round(st.size));
+  const sel = document.getElementById('rbSize');
+  if ([...sel.options].some(o => o.value === sz)) sel.value = sz;
+  document.querySelectorAll('#headerRibbon [data-align]').forEach(b => {
+    b.classList.toggle('active', b.dataset.align === st.align);
+  });
+}
+const syncRibbonFromTitle = syncRibbonFromEl;
+
+function bindTitleElement(el) {
+  if (el._boundTitle) return;
+  el._boundTitle = true;
+  if (el.tagName === 'TEXTAREA') autoResize(el);
+  el.addEventListener('focus', () => syncRibbonFromEl(el));
+  el.addEventListener('input', () => {
+    if (el.tagName === 'TEXTAREA') autoResize(el);
+    saveLocal();
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('rbBold').click(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); document.getElementById('rbItalic').click(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('rbUnderline').click(); return; }
+    // Enter works like Word (inserts line break); ArrowUp/ArrowDown moves between header lines when at edge
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const val = el.value || '';
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const container = el.closest('.paper-titles, .bia-frame');
+    if (!container) return;
+    const fields = [...container.querySelectorAll('textarea, input')];
+    const idx = fields.indexOf(el);
+    if (e.key === 'ArrowUp' && !val.slice(0, start).includes('\n') && idx > 0) {
+      e.preventDefault();
+      fields[idx - 1].focus();
+    } else if (e.key === 'ArrowDown' && !val.slice(end).includes('\n')) {
+      e.preventDefault();
+      if (idx + 1 < fields.length) {
+        fields[idx + 1].focus();
+      } else {
+        el.closest('.paper')?.querySelector('tbody .cell-area')?.focus();
+      }
+    }
+  });
+}
+
+function getFormatTargets() {
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  if (!sheet) return [];
+  // 1. If multi-cell selection is active -> apply to all selected cells!
+  if (typeof isMultiSelected === 'function' && isMultiSelected()) {
+    const grid = getSelectedCells();
+    const list = [];
+    grid.forEach(row => row.forEach(cell => list.push(cell.area)));
+    if (list.length) return list;
+  }
+  // 2. If cursor is inside active sheet (table cell OR header line) -> apply to it!
+  if (activeCursorEl && sheet.contains(activeCursorEl)) return [activeCursorEl];
+  return [];
+}
+
+// Prevent ribbon buttons from stealing focus out of the table cell!
+document.querySelectorAll('#headerRibbon button').forEach(btn => {
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+});
+
+function applyFormatChange(mutator) {
+  const targets = getFormatTargets();
+  if (!targets.length) return toast('Hãy bấm vào 1 ô trong bảng hoặc dòng tiêu đề trước!');
+  recordSnapshot(true);
+  const baseSt = getElStyle(targets[0]);
+  const updatedBase = mutator({ ...baseSt });
+  targets.forEach(el => {
+    const cur = getElStyle(el);
+    applyElStyle(el, { ...cur, ...updatedBase });
+  });
+  syncRibbonFromEl(targets[0]);
+  saveLocal();
+  recordSnapshot(true);
+}
+
+document.getElementById('rbBold').onclick = () => applyFormatChange(st => ({ bold: !st.bold }));
+document.getElementById('rbItalic').onclick = () => applyFormatChange(st => ({ italic: !st.italic }));
+document.getElementById('rbUnderline').onclick = () => applyFormatChange(st => ({ underline: !st.underline }));
+document.getElementById('rbColorBtn').onclick = (e) => {
+  e.stopPropagation();
+  document.getElementById('colorPopup').classList.toggle('hidden');
+};
+document.querySelectorAll('#colorSwatches .swatch').forEach(sw => {
+  sw.addEventListener('mousedown', (e) => e.preventDefault());
+  sw.onclick = () => {
+    applyFormatChange(() => ({ color: sw.dataset.color }));
+    document.getElementById('colorPopup').classList.add('hidden');
+  };
+});
+document.getElementById('rbColorCustom').oninput = (e) => {
+  applyFormatChange(() => ({ color: e.target.value }));
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#colorPickerWrap')) {
+    document.getElementById('colorPopup')?.classList.add('hidden');
+  }
+});
+document.getElementById('rbSize').onchange = (e) => {
+  const sz = parseFloat(e.target.value);
+  applyFormatChange(() => ({ size: sz }));
+  if (activeCursorEl) activeCursorEl.focus();
+};
+document.querySelectorAll('#headerRibbon [data-align]').forEach(btn => {
+  btn.onclick = () => applyFormatChange(() => ({ align: btn.dataset.align }));
+});
+document.getElementById('rbUpper').onclick = () => {
+  const targets = getFormatTargets();
+  if (!targets.length) return toast('Hãy bấm vào 1 ô trong bảng hoặc dòng tiêu đề trước!');
+  recordSnapshot(true);
+  targets.forEach(el => {
+    const cur = el.value;
+    el.value = (cur === cur.toUpperCase()) ? cur.toLowerCase() : cur.toUpperCase();
+    if (el.tagName === 'TEXTAREA') autoResize(el);
+  });
+  saveLocal();
+  recordSnapshot(true);
+};
+
+// ---- Utilities ----
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.add('hidden'), 2400);
+}
+function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+function normalizeDate(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\d{8}$/.test(s)) return `${s.slice(0,2)}/${s.slice(2,4)}/${s.slice(4,8)}`;
+  const m = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/);
+  if (m) {
+    const dd = m[1].padStart(2, '0');
+    const mm = m[2].padStart(2, '0');
+    const yy = m[3].length === 2 ? '20' + m[3] : m[3];
+    return `${dd}/${mm}/${yy}`;
+  }
+  return s;
+}
+
+function normalizeDocNumber(skh) {
+  const s = String(skh || '').trim();
+  const m = s.match(/^(\d+)([\-\/\s].*|$)/);
+  if (!m) return s;
+  const num = m[1].length === 1 ? '0' + m[1] : m[1];
+  return num + m[2];
+}
+
+function nextDocNumber(skh) {
+  const m = String(skh || '').trim().match(/^(\d+)(.*)$/);
+  if (!m) return '';
+  const width = Math.max(2, m[1].length);
+  return String(parseInt(m[1], 10) + 1).padStart(width, '0') + m[2];
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.max(24, el.scrollHeight) + 'px';
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ---- Tab Switching ----
+function switchMold(mold) {
+  currentMold = mold;
+  activeCursorEl = null;
+  document.querySelectorAll('.mold-tab').forEach(b => b.classList.toggle('active', b.dataset.mold === mold));
+  document.querySelectorAll('.paper').forEach(p => p.classList.toggle('active', p.id === `sheet-${mold}`));
+  const isTableMold = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
+  document.getElementById('mlvbOptions').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
+  document.getElementById('btnOcrPhoto').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
+  document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
+  document.getElementById('btnAddRow').style.display = 'inline-flex';
+  document.getElementById('btnDelRow').style.display = 'inline-flex';
+  document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay') ? 'inline-flex' : 'none';
+  document.getElementById('btnAddCol').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('btnDelCol').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('headerRibbon').style.display = 'inline-flex';
+  const fmtSep = document.getElementById('fmtSep');
+  if (fmtSep) fmtSep.style.display = 'block';
+  // Recalculate textarea heights now that the active sheet is visible
+  requestAnimationFrame(() => {
+    document.querySelectorAll(`#sheet-${mold} textarea`).forEach(autoResize);
+  });
+  saveLocal();
+}
+
+document.querySelectorAll('.mold-tab').forEach(b => {
+  b.onclick = () => switchMold(b.dataset.mold);
+});
+
+// ---- Smart Dynamic Column Engine (mlvb, hop, bangke) ----
+const DEFAULT_COLUMNS = {
+  mlvb: [
+    { key: 'stt', label: 'Số\nTT', width_pct: 5.8, align: 'center', is_stt: true },
+    { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 14.1, align: 'center' },
+    { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 12.4, align: 'center' },
+    { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 36.8, align: 'left' },
+    { key: 'tac_gia', label: 'Tác giả\nvăn bản', width_pct: 9.8, align: 'center' },
+    { key: 'so_trang', label: 'Số\ntrang', width_pct: 7.2, align: 'center' },
+    { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 7.4, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.5, align: 'center' },
+  ],
+  hop: [
+    { key: 'stt', label: 'STT', width_pct: 12, align: 'center', is_stt: true },
+    { key: 'noi_dung', label: 'NỘI DUNG', width_pct: 68, align: 'left' },
+    { key: 'so_dvbq', label: 'HỒ SƠ\n(ĐVBQ)', width_pct: 20, align: 'center' },
+  ],
+  bangke: [
+    { key: 'so_dvbq', label: 'Số ĐVBQ', width_pct: 8, align: 'center' },
+    { key: 'ten_dvbq', label: 'TÊN ĐƠN VỊ BẢO QUẢN', width_pct: 39, align: 'left' },
+    { key: 'ngay', label: 'NGÀY BẮT ĐẦU\nVÀ KẾT THÚC', width_pct: 18, align: 'center' },
+    { key: 'so_to', label: 'SỐ TỜ', width_pct: 6, align: 'center' },
+    { key: 'thoi_han', label: 'THỜI HẠN\nBẢO QUẢN', width_pct: 10, align: 'center' },
+    { key: 'so_hop', label: 'SỐ HỘP', width_pct: 7, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi chú', width_pct: 12, align: 'left' },
+  ],
+};
+
+const tableColumns = {
+  mlvb: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb)),
+  hop: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.hop)),
+  bangke: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.bangke)),
+};
+
+function rebalanceColumnWidths(cols) {
+  const sum = cols.reduce((s, c) => s + (parseFloat(c.width_pct) || 10), 0) || 100;
+  cols.forEach(c => {
+    c.width_pct = Math.round(((parseFloat(c.width_pct) || 10) * 100 / sum) * 10) / 10;
+  });
+}
+
+function renderTableHead(mold) {
+  const headId = mold === 'mlvb' ? 'mlvbHead' : (mold === 'hop' ? 'hopHead' : 'bkHead');
+  const thead = document.getElementById(headId);
+  if (!thead) return;
+  const cols = tableColumns[mold];
+  rebalanceColumnWidths(cols);
+  thead.innerHTML = `<tr>${cols.map((c, idx) => `
+    <th style="width:${c.width_pct}%" data-col-idx="${idx}" data-col-key="${esc(c.key)}">
+      <textarea rows="1" class="th-area" data-col-idx="${idx}">${esc(c.label)}</textarea>
+    </th>`).join('')}<th class="col-act no-print" style="width:26px"></th></tr>`;
+
+  thead.querySelectorAll('.th-area').forEach(ta => {
+    autoResize(ta);
+    ta.addEventListener('input', () => {
+      const idx = Number(ta.dataset.colIdx);
+      if (tableColumns[mold][idx]) tableColumns[mold][idx].label = ta.value;
+      autoResize(ta);
+      saveLocal();
+    });
+  });
+}
+
+function getCursorColumnIndex(mold) {
+  const sheet = document.getElementById(`sheet-${mold}`);
+  if (!activeCursorEl || !sheet || !sheet.contains(activeCursorEl)) return -1;
+  // 1. Inside <th> header
+  const th = activeCursorEl.closest('th[data-col-idx]');
+  if (th) return Number(th.dataset.colIdx);
+  // 2. Inside <td> data cell
+  const td = activeCursorEl.closest('td');
+  const tr = td?.closest('tr');
+  if (td && tr && !tr.dataset.group) {
+    const k = activeCursorEl.dataset.k;
+    if (k) return tableColumns[mold].findIndex(c => c.key === k);
+  }
+  return -1;
+}
+
+// Keep cursor alive when clicking + Cột / − Cột
+['btnAddCol', 'btnDelCol'].forEach(id => {
+  const b = document.getElementById(id);
+  if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
+});
+
+document.getElementById('btnAddCol').onclick = () => {
+  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  const colIdx = getCursorColumnIndex(currentMold);
+  if (colIdx < 0) return toast('Hãy đặt trỏ chuột vào 1 cột trong bảng trước khi thêm cột!');
+
+  recordSnapshot(true);
+  const saved = collectPayload(currentMold);
+  const cols = tableColumns[currentMold];
+  const newKey = 'col_' + Date.now().toString(36);
+  const insertAt = colIdx + 1;
+  cols.splice(insertAt, 0, { key: newKey, label: 'Cột mới', width_pct: 12, align: 'center' });
+  rebalanceColumnWidths(cols);
+  saved.columns = JSON.parse(JSON.stringify(cols));
+  applyPayload(currentMold, saved);
+  saveLocal();
+  recordSnapshot(true);
+  // Focus new column header so user can name it immediately!
+  const headId = currentMold === 'mlvb' ? 'mlvbHead' : (currentMold === 'hop' ? 'hopHead' : 'bkHead');
+  const newTh = document.querySelector(`#${headId} .th-area[data-col-idx="${insertAt}"]`);
+  if (newTh) { newTh.focus(); newTh.select(); }
+  toast('Đã thêm cột mới — gõ tên cột rồi tiếp tục nhập!');
+};
+
+document.getElementById('btnDelCol').onclick = () => {
+  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  const colIdx = getCursorColumnIndex(currentMold);
+  if (colIdx < 0) return toast('Hãy đặt trỏ chuột vào cột muốn xóa!');
+  const cols = tableColumns[currentMold];
+  const target = cols[colIdx];
+  if (!target) return;
+  if (target.is_stt) return toast('Không thể xóa cột Số TT tự động!');
+  const editableCols = cols.filter(c => !c.is_stt);
+  if (editableCols.length <= 1) return toast('Bảng phải giữ lại ít nhất 1 cột dữ liệu!');
+
+  recordSnapshot(true);
+  const saved = collectPayload(currentMold);
+  cols.splice(colIdx, 1);
+  rebalanceColumnWidths(cols);
+  saved.columns = JSON.parse(JSON.stringify(cols));
+  applyPayload(currentMold, saved);
+  activeCursorEl = null;
+  saveLocal();
+  recordSnapshot(true);
+  toast(`Đã xóa cột "${target.label.replace(/\n/g, ' ')}"`);
+};
+
+// ---- KHUÔN 1: MLVB ----
+function renumberMlvbs() {
+  document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
+    const c = tr.querySelector('.stt-cell');
+    if (c) c.textContent = `${i + 1}.`;
+  });
+}
+
+function addMlvbRow(data = {}, focusField = null, targetParent = null) {
+  const tbody = document.getElementById('mlvbBody');
+  const cols = tableColumns.mlvb;
+  const tr = document.createElement('tr');
+  tr.innerHTML = cols.map(c => {
+    if (c.is_stt) return `<td class="stt-cell"></td>`;
+    const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
+    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+  }).join('') + `<td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  (targetParent || tbody).appendChild(tr);
+  applyRowStyles(tr, data);
+  if (!targetParent) renumberMlvbs();
+
+  const textareas = [...tr.querySelectorAll('textarea')];
+  textareas.forEach(ta => {
+    if (!targetParent) autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+    if (ta.dataset.k === 'ngay_thang') {
+      ta.addEventListener('blur', () => { ta.value = normalizeDate(ta.value); autoResize(ta); saveLocal(); });
+    }
+    if (ta.dataset.k === 'so_ky_hieu') {
+      ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); saveLocal(); });
+    }
+    if (ta.dataset.k === 'so_trang') {
+      ta.addEventListener('blur', () => {
+        const v = ta.value.trim();
+        if (/^\d$/.test(v) && v !== '0') ta.value = '0' + v;
+        autoResize(ta);
+        saveLocal();
+      });
+    }
+  });
+
+  // Tab in the last cell of last row adds a new row (like Microsoft Word!)
+  const lastCellInRow = textareas[textareas.length - 1];
+  if (lastCellInRow) {
+    lastCellInRow.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && tr === tbody.lastElementChild) {
+        e.preventDefault();
+        recordSnapshot(true);
+        const cur = readMlvbRow(tr);
+        const autoInc = document.getElementById('chkAutoInc').checked;
+        const next = {
+          so_ky_hieu: autoInc ? nextDocNumber(cur.so_ky_hieu) : '',
+          ngay_thang: cur.ngay_thang || '',
+          trich_yeu: '',
+          tac_gia: cur.tac_gia || '',
+          so_trang: cur.so_trang || '02',
+          ban_chinh_sao: cur.ban_chinh_sao || 'BC',
+          ghi_chu: '',
+        };
+        const firstKey = (cols.find(c => !c.is_stt) || {}).key;
+        addMlvbRow(next, firstKey);
+        saveLocal();
+        recordSnapshot(true);
+      }
+    });
+  }
+
+  tr.querySelector('.btn-del-row').onclick = () => {
+    recordSnapshot(true);
+    tr.remove();
+    renumberMlvbs();
+    saveLocal();
+    recordSnapshot(true);
+  };
+
+  if (focusField) {
+    const f = tr.querySelector(`[data-k="${focusField}"]`) || tr.querySelector('.cell-area');
+    if (f) { f.focus(); if (f.select) f.select(); }
+  }
+}
+
+function batchAutoResize(container) {
+  if (!container) return;
+  requestAnimationFrame(() => {
+    const tas = [...container.querySelectorAll('textarea')];
+    tas.forEach(ta => { ta.style.height = 'auto'; });
+    const heights = tas.map(ta => Math.max(24, ta.scrollHeight));
+    tas.forEach((ta, i) => { ta.style.height = heights[i] + 'px'; });
+  });
+}
+
+function readRowWithStyles(tr) {
+  const obj = {};
+  const styles = {};
+  tr.querySelectorAll('[data-k]').forEach(el => {
+    const k = el.dataset.k;
+    obj[k] = el.value.trim();
+    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.size) {
+      const st = getElStyle(el);
+      styles[k] = {
+        bold: st.bold,
+        italic: st.italic,
+        underline: st.underline,
+        color: st.color,
+        align: st.align,
+        size: st.size,
+      };
+    }
+  });
+  if (Object.keys(styles).length) obj._styles = styles;
+  return obj;
+}
+
+function applyRowStyles(tr, data) {
+  const styles = data && data._styles;
+  if (!styles) return;
+  Object.entries(styles).forEach(([k, st]) => {
+    const el = tr.querySelector(`[data-k="${k}"]`);
+    if (el) applyElStyle(el, st);
+  });
+}
+
+function readMlvbRow(tr) {
+  return readRowWithStyles(tr);
+}
+
+// ---- KHUÔN 2: HOP ----
+function renumberHops() {
+  document.querySelectorAll('#hopBody tr').forEach((tr, i) => {
+    const c = tr.querySelector('.stt-cell');
+    if (c) c.textContent = `${i + 1}`;
+  });
+}
+
+function addHopRow(data = {}, focus = false, targetParent = null) {
+  const tbody = document.getElementById('hopBody');
+  const cols = tableColumns.hop;
+  const tr = document.createElement('tr');
+  tr.innerHTML = cols.map(c => {
+    if (c.is_stt) return `<td class="stt-cell"></td>`;
+    const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
+    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+  }).join('') + `<td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  (targetParent || tbody).appendChild(tr);
+  applyRowStyles(tr, data);
+  if (!targetParent) renumberHops();
+  const textareas = [...tr.querySelectorAll('textarea')];
+  textareas.forEach(ta => {
+    if (!targetParent) autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+  });
+  const lastHopCell = textareas[textareas.length - 1];
+  if (lastHopCell) {
+    lastHopCell.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && tr === tbody.lastElementChild) {
+        e.preventDefault();
+        recordSnapshot(true);
+        addHopRow({}, true);
+        saveLocal();
+        recordSnapshot(true);
+      }
+    });
+  }
+  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); renumberHops(); saveLocal(); recordSnapshot(true); };
+  if (focus) textareas[0]?.focus();
+}
+
+// ---- KHUÔN 3: BANG KE ----
+function addBkRow(data = {}, focus = false, targetParent = null) {
+  const tbody = document.getElementById('bkBody');
+  const cols = tableColumns.bangke;
+  const tr = document.createElement('tr');
+  if (data.is_group) {
+    tr.className = 'group-row';
+    tr.dataset.group = '1';
+    const span = Math.max(1, cols.length - 1);
+    tr.innerHTML = cols.length > 1
+      ? `<td></td><td colspan="${span}"><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`
+      : `<td><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  } else {
+    tr.innerHTML = cols.map(c => {
+      const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
+      return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+    }).join('') + `<td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  }
+  (targetParent || tbody).appendChild(tr);
+  applyRowStyles(tr, data);
+  const textareas = [...tr.querySelectorAll('textarea')];
+  textareas.forEach(ta => {
+    if (!targetParent) autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+  });
+  const lastBkCell = textareas[textareas.length - 1];
+  if (lastBkCell) {
+    lastBkCell.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && tr === tbody.lastElementChild) {
+        e.preventDefault();
+        recordSnapshot(true);
+        addBkRow({}, true);
+        saveLocal();
+        recordSnapshot(true);
+      }
+    });
+  }
+  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); saveLocal(); recordSnapshot(true); };
+  if (focus) (tr.querySelector('[data-k="ten_dvbq"]') || textareas[0])?.focus();
+}
+
+// ---- KHUÔN 5: DAN GAY ----
+function addDanGayLabel(data = {}) {
+  const grid = document.getElementById('dangayGrid');
+  const div = document.createElement('div');
+  div.className = 'dangay-cell';
+  div.innerHTML = `
+    <button class="btn-del-row dangay-del" title="Xóa nhãn">✕</button>
+    <textarea rows="1" class="title-input" data-k="l1">${esc(data.l1 ?? 'TÀI LIỆU LƯU TRỮ')}</textarea>
+    <textarea rows="1" class="title-input" data-k="l2">${esc(data.l2 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH')}</textarea>
+    <textarea rows="1" class="title-input" data-k="l3">${esc(data.l3 ?? 'NHIỆM KỲ 2020-2025')}</textarea>
+    <input class="title-input" data-k="l4" value="${esc(data.l4 ?? '-----')}" />
+    <textarea rows="1" class="title-input" data-k="l5">${esc(data.l5 ?? 'HỘP SỐ 01')}</textarea>
+  `;
+  grid.appendChild(div);
+  div.querySelectorAll('textarea').forEach(ta => {
+    autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+  });
+  div.querySelectorAll('input').forEach(i => i.addEventListener('input', saveLocal));
+  div.querySelector('.dangay-del').onclick = () => { div.remove(); saveLocal(); };
+}
+
+// ---- KHUÔN 6: DÁN NHÃN HỘP ----
+function addNhanHopLabel(data = {}) {
+  const grid = document.getElementById('nhanhopGrid');
+  const div = document.createElement('div');
+  div.className = 'dangay-cell';
+  div.innerHTML = `
+    <button class="btn-del-row dangay-del" title="Xóa nhãn">✕</button>
+    <textarea rows="1" class="title-input" data-k="l1">${esc(data.l1 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH')}</textarea>
+    <textarea rows="1" class="title-input" data-k="l2">${esc(data.l2 ?? 'Phông số: 01')}</textarea>
+    <textarea rows="1" class="title-input" data-k="l3">${esc(data.l3 ?? 'ĐVBQ: 01-10')}</textarea>
+    <textarea rows="1" class="title-input" data-k="l4">${esc(data.l4 ?? 'Hộp số: 01')}</textarea>
+  `;
+  grid.appendChild(div);
+  div.querySelectorAll('textarea').forEach(ta => {
+    autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+  });
+  div.querySelector('.dangay-del').onclick = () => { recordSnapshot(true); div.remove(); saveLocal(); recordSnapshot(true); };
+}
+
+function collectTitles(sheetId) {
+  return [...document.querySelectorAll(`#${sheetId} .paper-titles .title-input`)].map(getTitleStyle);
+}
+
+function renderTitles(sheetId, titlesArr, defaults) {
+  const cont = document.querySelector(`#${sheetId} .paper-titles`);
+  if (!cont) return;
+  const list = (titlesArr && titlesArr.length) ? titlesArr : defaults;
+  cont.innerHTML = '';
+  list.forEach(item => {
+    const ta = document.createElement('textarea');
+    ta.rows = 1;
+    ta.className = 'title-input';
+    ta.value = item.text ?? '';
+    if (item.placeholder) ta.placeholder = item.placeholder;
+    cont.appendChild(ta);
+    applyTitleStyleToEl(ta, item);
+    bindTitleElement(ta);
+  });
+}
+
+// ---- Collect / Restore Payload ----
+function collectPayload(mold = currentMold) {
+  if (mold === 'mlvb') {
+    const titles = collectTitles('sheet-mlvb');
+    const rows = [...document.querySelectorAll('#mlvbBody tr')].map(readMlvbRow);
+    return {
+      titles,
+      columns: JSON.parse(JSON.stringify(tableColumns.mlvb)),
+      title1: titles[0]?.text || '',
+      title2: titles[1]?.text || '',
+      title3: titles[2]?.text || '',
+      use_ditto: document.getElementById('chkDitto').checked,
+      filename: titles[1]?.text || titles[0]?.text || 'MUC_LUC_VAN_BAN',
+      rows,
+    };
+  }
+  if (mold === 'hop') {
+    const titles = collectTitles('sheet-hop');
+    const rows = [...document.querySelectorAll('#hopBody tr')].map(readMlvbRow);
+    return {
+      titles,
+      columns: JSON.parse(JSON.stringify(tableColumns.hop)),
+      filename: titles[titles.length - 1]?.text || 'HOP_SO',
+      rows,
+    };
+  }
+  if (mold === 'bangke') {
+    const titles = collectTitles('sheet-bangke');
+    const rows = [...document.querySelectorAll('#bkBody tr')].map(tr => {
+      if (tr.dataset.group === '1') {
+        return { is_group: true, ten_dvbq: tr.querySelector('[data-k="ten_dvbq"]').value.trim() };
+      }
+      return { is_group: false, ...readMlvbRow(tr) };
+    });
+    return {
+      titles,
+      columns: JSON.parse(JSON.stringify(tableColumns.bangke)),
+      group_num_style: groupNumStyle,
+      group_sub_prefix: groupSubPrefix,
+      filename: titles[1]?.text || 'BANG_KE_DVBQ',
+      rows,
+    };
+  }
+  if (mold === 'bia') {
+    const topLines = [...document.querySelectorAll('#sheet-bia .bia-top .bia-input')].map(getElStyle);
+    const midLines = [...document.querySelectorAll('#sheet-bia .bia-mid .bia-input')].map(getElStyle);
+    return {
+      top_lines: topLines,
+      mid_lines: midLines,
+      line1: topLines[0]?.text || '',
+      line2: topLines[1]?.text || '',
+      line3: topLines[2]?.text || '',
+      line4: midLines[0]?.text || '',
+      line5: midLines[1]?.text || '',
+      line6: midLines[2]?.text || '',
+      phong_so: document.getElementById('bia_phong').value,
+      mlhs: document.getElementById('bia_mlhs').value,
+      so_trang: document.getElementById('bia_trang').value,
+      thoi_han: document.getElementById('bia_thoihan').value,
+      filename: 'BIA_' + (topLines[1]?.text || 'MUC_LUC'),
+    };
+  }
+  if (mold === 'dangay') {
+    const labels = [...document.querySelectorAll('#dangayGrid .dangay-cell')].map(div => {
+      const o = {};
+      div.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; });
+      return o;
+    });
+    return { filename: 'DAN_GAY_HO_SO', labels };
+  }
+  if (mold === 'nhanhop') {
+    const labels = [...document.querySelectorAll('#nhanhopGrid .dangay-cell')].map(div => {
+      const o = {};
+      div.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; });
+      return o;
+    });
+    return { filename: 'DAN_NHAN_HOP', labels };
+  }
+  return {};
+}
+
+function applyPayload(mold, data) {
+  if (mold === 'mlvb') {
+    tableColumns.mlvb = (data.columns && data.columns.length)
+      ? JSON.parse(JSON.stringify(data.columns))
+      : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb));
+    renderTableHead('mlvb');
+    const defT = [
+      { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
+      { text: data.title2 ?? '', bold: true, size: 14, align: 'center', placeholder: 'NHẬP TÊN LOẠI TÀI LIỆU / TIÊU ĐỀ (VD: KẾ HOẠCH CHUNG NĂM 2025)' },
+      { text: data.title3 ?? '', bold: true, size: 14, align: 'center', placeholder: 'NHẬP TÊN CƠ QUAN / NHIỆM KỲ (VD: CỦA ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH)' },
+    ];
+    renderTitles('sheet-mlvb', data.titles, defT);
+    const tbody = document.getElementById('mlvbBody');
+    tbody.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}, {}];
+    rows.forEach(r => addMlvbRow(r, null, frag));
+    tbody.appendChild(frag);
+    renumberMlvbs();
+    batchAutoResize(tbody);
+  } else if (mold === 'hop') {
+    tableColumns.hop = (data.columns && data.columns.length)
+      ? JSON.parse(JSON.stringify(data.columns))
+      : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.hop));
+    renderTableHead('hop');
+    const defT = [
+      { text: data.title1 ?? 'TÀI LIỆU LƯU TRỮ', bold: true, size: 16, align: 'center' },
+      { text: data.title2 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: true, size: 16, align: 'center' },
+      { text: data.title3 ?? 'NHIỆM KỲ (2020-2025)', bold: true, size: 15, align: 'center' },
+      { text: data.title4 ?? '-----', bold: true, size: 14, align: 'center' },
+      { text: data.title5 ?? 'HỘP SỐ 01', bold: true, size: 16, align: 'center' },
+    ];
+    renderTitles('sheet-hop', data.titles, defT);
+    const tbody = document.getElementById('hopBody');
+    tbody.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}];
+    rows.forEach(r => addHopRow(r, false, frag));
+    tbody.appendChild(frag);
+    renumberHops();
+    batchAutoResize(tbody);
+  } else if (mold === 'bangke') {
+    if (data.group_num_style) {
+      groupNumStyle = data.group_num_style;
+      document.getElementById('lblAddGroup').textContent = STYLE_LABELS[groupNumStyle] || 'Mục';
+      document.querySelectorAll('#numGrid .num-card').forEach(c => c.classList.toggle('active', c.dataset.style === groupNumStyle));
+    }
+    if (data.group_sub_prefix) {
+      groupSubPrefix = data.group_sub_prefix;
+      const inpP = document.getElementById('inpSubPrefix');
+      if (inpP) inpP.value = groupSubPrefix;
+    }
+    tableColumns.bangke = (data.columns && data.columns.length)
+      ? JSON.parse(JSON.stringify(data.columns))
+      : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.bangke));
+    renderTableHead('bangke');
+    const defT = [
+      { text: data.title1 ?? 'BẢNG KÊ ĐƠN VỊ BẢO QUẢN PHÔNG LƯU TRỮ', bold: true, size: 16, align: 'center' },
+      { text: data.title2 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH NHIỆM KỲ (2020-2025)', bold: true, size: 14, align: 'center' },
+    ];
+    renderTitles('sheet-bangke', data.titles, defT);
+    const tbody = document.getElementById('bkBody');
+    tbody.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    const rows = data.rows && data.rows.length ? data.rows : [{ is_group: true, ten_dvbq: 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH' }, {}, {}, {}];
+    rows.forEach(r => addBkRow(r, false, frag));
+    tbody.appendChild(frag);
+    batchAutoResize(tbody);
+  } else if (mold === 'bia') {
+    const defTop = [
+      { text: data.line1 ?? 'ĐẢNG BỘ TỈNH BÌNH PHƯỚC', bold: false, size: 18, align: 'center' },
+      { text: data.line2 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: true, size: 18, align: 'center' },
+      { text: data.line3 ?? '***********************', bold: true, size: 18, align: 'center' },
+    ];
+    const defMid = [
+      { text: data.line4 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 24, align: 'center' },
+      { text: data.line5 ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: false, size: 20, align: 'center' },
+      { text: data.line6 ?? '(NHIỆM KỲ 2020-2025)', bold: false, size: 20, align: 'center' },
+    ];
+    const fillBiaBlock = (sel, arr, defs) => {
+      const cont = document.querySelector(sel);
+      if (!cont) return;
+      cont.innerHTML = '';
+      (arr && arr.length ? arr : defs).forEach(item => {
+        const ta = document.createElement('textarea');
+        ta.rows = 1;
+        ta.className = 'bia-input';
+        ta.value = item.text ?? '';
+        cont.appendChild(ta);
+        applyElStyle(ta, item);
+        bindTitleElement(ta);
+      });
+    };
+    fillBiaBlock('#sheet-bia .bia-top', data.top_lines, defTop);
+    fillBiaBlock('#sheet-bia .bia-mid', data.mid_lines, defMid);
+    if (data.phong_so !== undefined) document.getElementById('bia_phong').value = data.phong_so;
+    if (data.mlhs !== undefined) document.getElementById('bia_mlhs').value = data.mlhs;
+    if (data.so_trang !== undefined) document.getElementById('bia_trang').value = data.so_trang;
+    if (data.thoi_han !== undefined) document.getElementById('bia_thoihan').value = data.thoi_han;
+  } else if (mold === 'dangay') {
+    document.getElementById('dangayGrid').innerHTML = '';
+    const labels = data.labels && data.labels.length ? data.labels : [
+      { l5: 'HỘP SỐ 01' }, { l5: 'HỘP SỐ 02' }, { l5: 'HỘP SỐ 03' }, { l5: 'HỘP SỐ 04' },
+    ];
+    labels.forEach(l => addDanGayLabel(l));
+  } else if (mold === 'nhanhop') {
+    document.getElementById('nhanhopGrid').innerHTML = '';
+    const labels = data.labels && data.labels.length ? data.labels : [
+      { l4: 'Hộp số: 01' }, { l4: 'Hộp số: 02' }, { l4: 'Hộp số: 03' }, { l4: 'Hộp số: 04' },
+    ];
+    labels.forEach(l => addNhanHopLabel(l));
+  }
+}
+
+let _saveLocalTimer = null;
+function flushSaveLocal() {
+  clearTimeout(_saveLocalTimer);
+  try {
+    const all = JSON.parse(localStorage.getItem('chinhly_v3') || '{}');
+    all[currentMold] = collectPayload(currentMold);
+    all._active = currentMold;
+    localStorage.setItem('chinhly_v3', JSON.stringify(all));
+  } catch (_) {}
+}
+
+function saveLocal(immediate = false) {
+  if (immediate) {
+    flushSaveLocal();
+  } else {
+    clearTimeout(_saveLocalTimer);
+    _saveLocalTimer = setTimeout(flushSaveLocal, 400);
+  }
+  recordSnapshot(false);
+}
+
+window.addEventListener('beforeunload', flushSaveLocal);
+
+// Keep cursor alive when clicking toolbar Add / Delete / Undo buttons
+['btnAddRow', 'btnDelRow', 'btnUndo'].forEach(id => {
+  const b = document.getElementById(id);
+  if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
+});
+
+document.getElementById('btnUndo').onclick = performUndo;
+
+// ---- Smart Cursor-Aware Add Row (Header OR Table OR Dan Gay; does nothing if no cursor!) ----
+document.getElementById('btnAddRow').onclick = () => {
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  if (!activeCursorEl || !sheet || !sheet.contains(activeCursorEl)) {
+    return toast('Hãy đặt trỏ chuột vào 1 dòng tiêu đề hoặc 1 dòng trong bảng trước!');
+  }
+
+  // Case 1: Cursor is inside Header (.paper-titles) OR Cover block (.bia-top / .bia-mid) -> insert new line right below cursor
+  const titlesCont = activeCursorEl.closest('.paper-titles, .bia-top, .bia-mid');
+  if (titlesCont) {
+    recordSnapshot(true);
+    const curStyle = getElStyle(activeCursorEl);
+    const isBia = titlesCont.classList.contains('bia-top') || titlesCont.classList.contains('bia-mid');
+    const ta = document.createElement('textarea');
+    ta.rows = 1;
+    ta.className = isBia ? 'bia-input' : 'title-input';
+    ta.placeholder = 'Nhập dòng mới...';
+    activeCursorEl.insertAdjacentElement('afterend', ta);
+    applyElStyle(ta, { ...curStyle, text: '' });
+    bindTitleElement(ta);
+    ta.focus();
+    saveLocal();
+    recordSnapshot(true);
+    return;
+  }
+
+  // Case 2: Cursor is inside a Table row -> insert new row right below cursor's row
+  const tr = activeCursorEl.closest('tbody tr');
+  if (tr) {
+    recordSnapshot(true);
+    const tbody = tr.parentElement;
+    if (tbody.id === 'mlvbBody') {
+      addMlvbRow({}, null);
+      const newTr = tbody.lastElementChild;
+      tr.insertAdjacentElement('afterend', newTr);
+      renumberMlvbs();
+      newTr.querySelector('[data-k="so_ky_hieu"]')?.focus();
+    } else if (tbody.id === 'hopBody') {
+      addHopRow({}, false);
+      const newTr = tbody.lastElementChild;
+      tr.insertAdjacentElement('afterend', newTr);
+      renumberHops();
+      newTr.querySelector('[data-k="noi_dung"]')?.focus();
+    } else if (tbody.id === 'bkBody') {
+      addBkRow({}, false);
+      const newTr = tbody.lastElementChild;
+      tr.insertAdjacentElement('afterend', newTr);
+      newTr.querySelector('[data-k="ten_dvbq"]')?.focus();
+    }
+    saveLocal();
+    recordSnapshot(true);
+    return;
+  }
+
+  // Case 3: Cursor is inside Dán gáy / Nhãn hộp cell -> insert new label right after it
+  const dgCell = activeCursorEl.closest('.dangay-cell');
+  if (dgCell) {
+    recordSnapshot(true);
+    const isNhanHop = currentMold === 'nhanhop';
+    const grid = document.getElementById(isNhanHop ? 'nhanhopGrid' : 'dangayGrid');
+    const nextNum = String(grid.children.length + 1).padStart(2, '0');
+    if (isNhanHop) {
+      addNhanHopLabel({
+        l1: dgCell.querySelector('[data-k="l1"]')?.value || 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH',
+        l2: dgCell.querySelector('[data-k="l2"]')?.value || 'Phông số: 01',
+        l3: dgCell.querySelector('[data-k="l3"]')?.value || 'ĐVBQ: ...',
+        l4: `Hộp số: ${nextNum}`,
+      });
+    } else {
+      addDanGayLabel({
+        l1: dgCell.querySelector('[data-k="l1"]')?.value || 'TÀI LIỆU LƯU TRỮ',
+        l2: dgCell.querySelector('[data-k="l2"]')?.value || 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH',
+        l3: dgCell.querySelector('[data-k="l3"]')?.value || 'NHIỆM KỲ 2020-2025',
+        l4: '-----',
+        l5: `HỘP SỐ ${nextNum}`,
+      });
+    }
+    const newCell = grid.lastElementChild;
+    dgCell.insertAdjacentElement('afterend', newCell);
+    newCell.querySelector(isNhanHop ? '[data-k="l4"]' : '[data-k="l5"]')?.focus();
+    saveLocal(true);
+    recordSnapshot(true);
+    return;
+  }
+
+  toast('Hãy đặt trỏ chuột vào 1 dòng tiêu đề hoặc 1 dòng trong bảng trước!');
+};
+
+// ---- Smart Cursor-Aware Delete Row (Header OR Table OR Dan Gay) ----
+document.getElementById('btnDelRow').onclick = () => {
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  if (!activeCursorEl || !sheet || !sheet.contains(activeCursorEl)) {
+    return toast('Hãy đặt trỏ chuột vào dòng muốn xóa!');
+  }
+
+  const titlesCont = activeCursorEl.closest('.paper-titles, .bia-top, .bia-mid');
+  if (titlesCont) {
+    const items = titlesCont.querySelectorAll('.title-input, .bia-input');
+    if (items.length <= 1) return toast('Phải giữ ít nhất 1 dòng!');
+    recordSnapshot(true);
+    const nextFocus = activeCursorEl.previousElementSibling || activeCursorEl.nextElementSibling;
+    activeCursorEl.remove();
+    activeCursorEl = nextFocus;
+    activeTitleEl = nextFocus;
+    nextFocus?.focus();
+    saveLocal();
+    recordSnapshot(true);
+    return;
+  }
+
+  const tr = activeCursorEl.closest('tbody tr');
+  if (tr) {
+    const tbody = tr.parentElement;
+    recordSnapshot(true);
+    const nextTr = tr.nextElementSibling || tr.previousElementSibling;
+    tr.remove();
+    if (tbody.id === 'mlvbBody') renumberMlvbs();
+    else if (tbody.id === 'hopBody') renumberHops();
+    const nextField = nextTr?.querySelector('.cell-area') || null;
+    activeCursorEl = nextField;
+    nextField?.focus();
+    saveLocal();
+    recordSnapshot(true);
+    return;
+  }
+
+  const dgCell = activeCursorEl.closest('.dangay-cell');
+  if (dgCell) {
+    recordSnapshot(true);
+    const nextCell = dgCell.nextElementSibling || dgCell.previousElementSibling;
+    dgCell.remove();
+    const nextField = nextCell?.querySelector('[data-k="l1"]') || null;
+    activeCursorEl = nextField;
+    nextField?.focus();
+    saveLocal();
+    recordSnapshot(true);
+    return;
+  }
+};
+
+// ---- Word-Style Group Numbering Library (I., 1., 1), A., a), a., i., 1.1, None) ----
+let groupNumStyle = 'roman_upper';
+let groupSubPrefix = '1';
+
+const STYLE_LABELS = {
+  none: 'Mục (Không số)',
+  roman_upper: 'Mục (I, II)',
+  num_dot: 'Mục (1. 2.)',
+  num_paren: 'Mục (1) 2))',
+  alpha_upper: 'Mục (A. B.)',
+  alpha_paren: 'Mục (a) b))',
+  alpha_dot: 'Mục (a. b.)',
+  roman_lower: 'Mục (i. ii.)',
+  sub_dot: 'Mục (1.1, 1.2)',
+};
+
+function toRoman(n) {
+  const vals = [[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];
+  let res = '';
+  for (const [v, s] of vals) { while (n >= v) { res += s; n -= v; } }
+  return res || String(n);
+}
+
+function toAlpha(n) {
+  let s = '';
+  while (n > 0) {
+    n--;
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26);
+  }
+  return s;
+}
+
+function formatGroupPrefix(style, idx) {
+  if (style === 'none') return '';
+  if (style === 'roman_upper') return `${toRoman(idx)}. `;
+  if (style === 'roman_lower') return `${toRoman(idx).toLowerCase()}. `;
+  if (style === 'num_dot') return `${idx}. `;
+  if (style === 'num_paren') return `${idx}) `;
+  if (style === 'alpha_upper') return `${toAlpha(idx)}. `;
+  if (style === 'alpha_dot') return `${toAlpha(idx).toLowerCase()}. `;
+  if (style === 'alpha_paren') return `${toAlpha(idx).toLowerCase()}) `;
+  if (style === 'sub_dot') return `${groupSubPrefix || '1'}.${idx} `;
+  return '';
+}
+
+function stripGroupPrefix(text) {
+  return String(text || '').replace(/^\s*(?:[IVXLCDMivxlcdm]+\.|[A-Za-z][.)]|\d+\.\d+\.?|\d+[.)])\s*/, '');
+}
+
+function renumberAllGroups() {
+  const rows = [...document.querySelectorAll('#bkBody tr.group-row')];
+  rows.forEach((tr, i) => {
+    const ta = tr.querySelector('[data-k="ten_dvbq"]');
+    if (!ta) return;
+    const bodyText = stripGroupPrefix(ta.value);
+    ta.value = formatGroupPrefix(groupNumStyle, i + 1) + bodyText;
+    autoResize(ta);
+  });
+}
+
+document.getElementById('btnGroupStyleMenu').onclick = (e) => {
+  e.stopPropagation();
+  document.getElementById('numLibraryPopup').classList.toggle('hidden');
+};
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#groupNumWrap')) {
+    document.getElementById('numLibraryPopup')?.classList.add('hidden');
+  }
+});
+
+document.querySelectorAll('#numGrid .num-card').forEach(card => {
+  card.onclick = () => {
+    recordSnapshot(true);
+    groupNumStyle = card.dataset.style;
+    document.querySelectorAll('#numGrid .num-card').forEach(c => c.classList.toggle('active', c === card));
+    document.getElementById('lblAddGroup').textContent = STYLE_LABELS[groupNumStyle] || 'Mục';
+    renumberAllGroups();
+    document.getElementById('numLibraryPopup').classList.add('hidden');
+    saveLocal();
+    recordSnapshot(true);
+    toast(`Đã đổi kiểu đánh số: ${STYLE_LABELS[groupNumStyle]}`);
+  };
+});
+
+document.getElementById('inpSubPrefix').oninput = (e) => {
+  groupSubPrefix = e.target.value.trim() || '1';
+  if (groupNumStyle === 'sub_dot') {
+    renumberAllGroups();
+    saveLocal();
+  }
+};
+
+document.getElementById('btnAddGroup').onclick = () => {
+  recordSnapshot(true);
+  const existingCount = document.querySelectorAll('#bkBody tr.group-row').length;
+  const prefix = formatGroupPrefix(groupNumStyle, existingCount + 1);
+  addBkRow({ is_group: true, ten_dvbq: prefix }, true);
+  // If cursor was in a Bảng kê row, insert right below cursor and renumber!
+  const sheet = document.getElementById('sheet-bangke');
+  const curTr = (activeCursorEl && sheet && sheet.contains(activeCursorEl)) ? activeCursorEl.closest('#bkBody tr') : null;
+  if (curTr) {
+    const tbody = document.getElementById('bkBody');
+    const newTr = tbody.lastElementChild;
+    curTr.insertAdjacentElement('afterend', newTr);
+    renumberAllGroups();
+    newTr.querySelector('[data-k="ten_dvbq"]')?.focus();
+  }
+  saveLocal();
+  recordSnapshot(true);
+};
+
+function duplicateLast() {
+  if (currentMold === 'mlvb') {
+    const rows = document.querySelectorAll('#mlvbBody tr');
+    if (!rows.length) return addMlvbRow({}, 'so_ky_hieu');
+    const last = readMlvbRow(rows[rows.length - 1]);
+    const autoInc = document.getElementById('chkAutoInc').checked;
+    addMlvbRow({
+      ...last,
+      so_ky_hieu: autoInc ? (nextDocNumber(last.so_ky_hieu) || last.so_ky_hieu) : last.so_ky_hieu,
+    }, 'trich_yeu');
+    toast('Đã nhân bản dòng cuối!');
+  } else if (currentMold === 'hop') {
+    const rows = document.querySelectorAll('#hopBody tr');
+    const last = rows[rows.length - 1];
+    addHopRow({
+      noi_dung: last?.querySelector('[data-k="noi_dung"]')?.value || '',
+      so_dvbq: '',
+    }, true);
+  } else if (currentMold === 'bangke') {
+    const rows = document.querySelectorAll('#bkBody tr:not(.group-row)');
+    const last = rows[rows.length - 1];
+    const obj = {};
+    last?.querySelectorAll('[data-k]').forEach(el => { obj[el.dataset.k] = el.value; });
+    obj.so_dvbq = '';
+    addBkRow(obj, true);
+  } else if (currentMold === 'dangay') {
+    document.getElementById('btnAddRow').click();
+  }
+  saveLocal();
+}
+document.getElementById('btnDupRow').onclick = duplicateLast;
+
+// ---- Multi-Cell Selection (Word / Excel style: Drag, Shift+Click, Shift+Arrow, Copy/Paste/Delete) ----
+const selState = {
+  tbody: null,
+  anchor: null,   // { r, c }
+  focus: null,    // { r, c }
+  dragging: false,
+  movedToOtherCell: false,
+};
+
+function getCellCoords(el) {
+  const td = el?.closest?.('td');
+  const tr = td?.closest?.('tr');
+  const tbody = tr?.parentElement;
+  if (!td || !tr || !tbody || !['mlvbBody', 'hopBody', 'bkBody'].includes(tbody.id)) return null;
+  const rows = [...tbody.children];
+  const r = rows.indexOf(tr);
+  const areas = [...tr.querySelectorAll('.cell-area')];
+  const area = td.querySelector('.cell-area');
+  if (!area) return null;
+  const c = areas.indexOf(area);
+  return { tbody, tr, td, area, r, c };
+}
+
+function getSelectedCells() {
+  if (!selState.tbody || !selState.anchor || !selState.focus) return [];
+  const r1 = Math.min(selState.anchor.r, selState.focus.r);
+  const r2 = Math.max(selState.anchor.r, selState.focus.r);
+  const c1 = Math.min(selState.anchor.c, selState.focus.c);
+  const c2 = Math.max(selState.anchor.c, selState.focus.c);
+  const rows = [...selState.tbody.children];
+  const out = [];
+  for (let r = r1; r <= r2 && r < rows.length; r++) {
+    const areas = [...rows[r].querySelectorAll('.cell-area')];
+    const rowCells = [];
+    for (let c = c1; c <= c2 && c < areas.length; c++) {
+      rowCells.push({ td: areas[c].closest('td'), area: areas[c], r, c });
+    }
+    if (rowCells.length) out.push(rowCells);
+  }
+  return out;
+}
+
+function clearCellSelection() {
+  document.querySelectorAll('td.cell-selected').forEach(td => td.classList.remove('cell-selected'));
+  selState.tbody = null;
+  selState.anchor = null;
+  selState.focus = null;
+}
+
+function renderCellSelection() {
+  document.querySelectorAll('td.cell-selected').forEach(td => td.classList.remove('cell-selected'));
+  const grid = getSelectedCells();
+  const total = grid.reduce((s, row) => s + row.length, 0);
+  if (total <= 1) return; // Single cell uses normal caret editing
+  grid.forEach(row => row.forEach(cell => cell.td.classList.add('cell-selected')));
+}
+
+function isMultiSelected() {
+  const grid = getSelectedCells();
+  return grid.reduce((s, row) => s + row.length, 0) > 1;
+}
+
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const pos = getCellCoords(e.target);
+  if (!pos) {
+    if (!e.target.closest('.modal')) clearCellSelection();
+    return;
+  }
+  if (e.shiftKey && selState.tbody === pos.tbody && selState.anchor) {
+    e.preventDefault();
+    selState.focus = { r: pos.r, c: pos.c };
+    renderCellSelection();
+    return;
+  }
+  clearCellSelection();
+  selState.tbody = pos.tbody;
+  selState.anchor = { r: pos.r, c: pos.c };
+  selState.focus = { r: pos.r, c: pos.c };
+  selState.dragging = true;
+  selState.movedToOtherCell = false;
+});
+
+document.addEventListener('mouseover', (e) => {
+  if (!selState.dragging || !selState.anchor) return;
+  const pos = getCellCoords(e.target);
+  if (!pos || pos.tbody !== selState.tbody) return;
+  if (pos.r !== selState.anchor.r || pos.c !== selState.anchor.c) {
+    selState.movedToOtherCell = true;
+    document.body.classList.add('is-selecting-cells');
+    window.getSelection?.().removeAllRanges?.();
+  }
+  if (selState.movedToOtherCell) {
+    selState.focus = { r: pos.r, c: pos.c };
+    renderCellSelection();
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  if (selState.dragging) {
+    selState.dragging = false;
+    document.body.classList.remove('is-selecting-cells');
+    if (selState.movedToOtherCell) {
+      window.getSelection?.().removeAllRanges?.();
+    }
+  }
+});
+
+// Copy multi-cell selection as TSV (compatible with Excel & Word)
+document.addEventListener('copy', (e) => {
+  if (!isMultiSelected()) return;
+  e.preventDefault();
+  const grid = getSelectedCells();
+  const tsv = grid.map(row => row.map(cell => cell.area.value.replace(/\t/g, ' ')).join('\t')).join('\n');
+  e.clipboardData.setData('text/plain', tsv);
+  toast(`Đã copy ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
+});
+
+// Paste into multi-cell selection (fill all selected cells if 1 value, or paste matrix!)
+document.addEventListener('paste', (e) => {
+  const pos = getCellCoords(e.target);
+  const multi = isMultiSelected();
+  if (!multi && !pos) return;
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (!text) return;
+
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  const matrix = lines.map(l => l.split('\t'));
+  const isSingleVal = (matrix.length === 1 && matrix[0].length === 1);
+
+  if (multi && isSingleVal) {
+    // Fill every selected cell with the single copied value (e.g. "BC" or "ĐUCCQ ĐẢNG")
+    e.preventDefault();
+    const val = matrix[0][0];
+    const grid = getSelectedCells();
+    grid.forEach(row => row.forEach(cell => {
+      cell.area.value = val;
+      autoResize(cell.area);
+    }));
+    saveLocal();
+    toast(`Đã điền vào ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
+    return;
+  }
+
+  if (matrix.length > 1 || matrix[0].length > 1) {
+    // Matrix paste starting from top-left selected cell (or focused cell)
+    e.preventDefault();
+    const tbody = multi ? selState.tbody : pos.tbody;
+    const startR = multi ? Math.min(selState.anchor.r, selState.focus.r) : pos.r;
+    const startC = multi ? Math.min(selState.anchor.c, selState.focus.c) : pos.c;
+
+    // Auto-add missing rows if pasted matrix exceeds current row count
+    while (tbody.children.length < startR + matrix.length) {
+      if (tbody.id === 'mlvbBody') addMlvbRow({});
+      else if (tbody.id === 'hopBody') addHopRow({});
+      else if (tbody.id === 'bkBody') addBkRow({});
+      else break;
+    }
+    const rows = [...tbody.children];
+    for (let dr = 0; dr < matrix.length; dr++) {
+      const tr = rows[startR + dr];
+      if (!tr) break;
+      const areas = [...tr.querySelectorAll('.cell-area')];
+      for (let dc = 0; dc < matrix[dr].length; dc++) {
+        const target = areas[startC + dc];
+        if (!target) break;
+        target.value = matrix[dr][dc];
+        autoResize(target);
+      }
+    }
+    saveLocal();
+    toast(`Đã dán ${matrix.length} dòng vào bảng!`);
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    performUndo();
+    return;
+  }
+  if (e.ctrlKey && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+    e.preventDefault();
+    performRedo();
+    return;
+  }
+  if (e.ctrlKey && e.key.toLowerCase() === 'd') {
+    e.preventDefault();
+    recordSnapshot(true);
+    duplicateLast();
+    recordSnapshot(true);
+    return;
+  }
+
+  // Delete / Backspace clears all multi-selected cells; Escape clears selection
+  if (isMultiSelected()) {
+    if (e.key === 'Escape') {
+      clearCellSelection();
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      const grid = getSelectedCells();
+      grid.forEach(row => row.forEach(cell => {
+        cell.area.value = '';
+        autoResize(cell.area);
+      }));
+      saveLocal();
+      toast(`Đã xóa nội dung ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
+      return;
+    }
+  }
+
+  // Excel/Word-style Arrow Key navigation (+ Shift+Arrow to extend multi-cell selection!)
+  const el = e.target;
+  if (!el || !el.classList?.contains('cell-area')) return;
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+
+  const pos = getCellCoords(el);
+  if (!pos) return;
+  const { tbody, tr, r, c } = pos;
+
+  if (e.shiftKey) {
+    e.preventDefault();
+    if (selState.tbody !== tbody || !selState.anchor) {
+      selState.tbody = tbody;
+      selState.anchor = { r, c };
+      selState.focus = { r, c };
+    }
+    const rowsCount = tbody.children.length;
+    const colsCount = tr.querySelectorAll('.cell-area').length;
+    let nr = selState.focus.r;
+    let nc = selState.focus.c;
+    if (e.key === 'ArrowUp') nr = Math.max(0, nr - 1);
+    if (e.key === 'ArrowDown') nr = Math.min(rowsCount - 1, nr + 1);
+    if (e.key === 'ArrowLeft') nc = Math.max(0, nc - 1);
+    if (e.key === 'ArrowRight') nc = Math.min(colsCount - 1, nc + 1);
+    selState.focus = { r: nr, c: nc };
+    renderCellSelection();
+    return;
+  }
+
+  const cellsInRow = [...tr.querySelectorAll('.cell-area')];
+  const colIdx = cellsInRow.indexOf(el);
+  const val = el.value || '';
+  const start = el.selectionStart ?? 0;
+  const end = el.selectionEnd ?? 0;
+  const allSelected = (start === 0 && end === val.length);
+  const forceJump = e.ctrlKey;
+
+  if (e.key === 'ArrowLeft') {
+    if (forceJump || (start === 0 && end === 0) || allSelected) {
+      const prevCell = cellsInRow[colIdx - 1];
+      if (prevCell) {
+        e.preventDefault();
+        clearCellSelection();
+        prevCell.focus();
+        prevCell.setSelectionRange(prevCell.value.length, prevCell.value.length);
+      }
+    }
+  } else if (e.key === 'ArrowRight') {
+    if (forceJump || (start === val.length && end === val.length) || allSelected) {
+      const nextCell = cellsInRow[colIdx + 1];
+      if (nextCell) {
+        e.preventDefault();
+        clearCellSelection();
+        nextCell.focus();
+        nextCell.setSelectionRange(0, 0);
+      }
+    }
+  } else if (e.key === 'ArrowUp') {
+    const beforeCursor = val.slice(0, start);
+    const onFirstLine = !beforeCursor.includes('\n');
+    if (forceJump || onFirstLine || allSelected) {
+      const prevTr = tr.previousElementSibling;
+      if (prevTr) {
+        const targetCells = [...prevTr.querySelectorAll('.cell-area')];
+        const target = targetCells[Math.min(colIdx, targetCells.length - 1)];
+        if (target) {
+          e.preventDefault();
+          clearCellSelection();
+          target.focus();
+          target.setSelectionRange(target.value.length, target.value.length);
+        }
+      }
+    }
+  } else if (e.key === 'ArrowDown') {
+    const afterCursor = val.slice(end);
+    const onLastLine = !afterCursor.includes('\n');
+    if (forceJump || onLastLine || allSelected) {
+      const nextTr = tr.nextElementSibling;
+      if (nextTr) {
+        const targetCells = [...nextTr.querySelectorAll('.cell-area')];
+        const target = targetCells[Math.min(colIdx, targetCells.length - 1)];
+        if (target) {
+          e.preventDefault();
+          clearCellSelection();
+          target.focus();
+          target.setSelectionRange(target.value.length, target.value.length);
+        }
+      }
+    }
+  }
+});
+
+document.getElementById('btnClearSheet').onclick = () => {
+  if (!confirm('Xóa trống dữ liệu trên tờ hiện tại để nhập mới?')) return;
+  currentDraftId = null;
+  applyPayload(currentMold, {});
+  saveLocal();
+  toast('Đã làm mới khuôn!');
+};
+
+// ---- Print Support (1-sided, Manual 2-sided Odd/Even, Auto-Duplex) ----
+function setPrintPageOrientation(landscape) {
+  let st = document.getElementById('dynamicPrintPage');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'dynamicPrintPage';
+    document.head.appendChild(st);
+  }
+  st.textContent = landscape
+    ? '@page { size: A4 landscape; margin: 18mm 14mm 18mm 18mm; }'
+    : '@page { size: A4 portrait; margin: 20mm 14mm 20mm 20mm; }';
+}
+
+let currentTotalPages = 1;
+
+function getSelectedPrintMode() {
+  return document.querySelector('input[name="printMode"]:checked')?.value || 'single_page';
+}
+
+function updateSinglePageLabel() {
+  const inp = document.getElementById('inpPageNum');
+  let v = parseInt(inp.value || '1', 10) || 1;
+  if (v < 1) v = 1;
+  if (v > currentTotalPages) v = currentTotalPages;
+  inp.value = v;
+  inp.max = currentTotalPages;
+  document.getElementById('lblTotalPages').textContent = `/ ${currentTotalPages}`;
+  document.getElementById('lblBtnOnePage').textContent = `IN TRANG ${v} (1 TỜ)`;
+}
+
+function updatePrintModeUI() {
+  const mode = getSelectedPrintMode();
+  document.getElementById('panelSinglePage').classList.toggle('hidden', mode !== 'single_page');
+  document.getElementById('panelManualDuplex').classList.toggle('hidden', mode !== 'manual_duplex');
+  document.getElementById('panelAutoDuplex').classList.toggle('hidden', mode !== 'auto_duplex');
+  try { localStorage.setItem('chinhly_print_mode', mode); } catch (_) {}
+}
+
+document.querySelectorAll('input[name="printMode"]').forEach(r => {
+  r.onchange = updatePrintModeUI;
+});
+
+document.getElementById('btnPrevPage').onclick = () => {
+  const inp = document.getElementById('inpPageNum');
+  inp.value = Math.max(1, (parseInt(inp.value, 10) || 1) - 1);
+  updateSinglePageLabel();
+};
+document.getElementById('btnNextPage').onclick = () => {
+  const inp = document.getElementById('inpPageNum');
+  inp.value = Math.min(currentTotalPages, (parseInt(inp.value, 10) || 1) + 1);
+  updateSinglePageLabel();
+};
+document.getElementById('inpPageNum').oninput = updateSinglePageLabel;
+
+async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
+  const payload = collectPayload(currentMold);
+  payload.print_mode = mode;
+  payload.print_step = step;
+  payload.page_num = pageNum;
+  payload.printer = document.getElementById('selPrinter').value || '';
+  payload.copies = parseInt(document.getElementById('inpCopies').value || '1', 10) || 1;
+  payload.reverse_even = document.getElementById('chkReverseEven').checked;
+
+  const res = await fetch(`/api/print/${currentMold}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+function showInstantSheetPreview() {
+  const wrap = document.getElementById('previewInstantWrap');
+  const src = document.getElementById(`sheet-${currentMold}`);
+  if (!src) return;
+  const clone = src.cloneNode(true);
+  clone.removeAttribute('id');
+  clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del').forEach(x => x.remove());
+  // Convert inputs/textareas in clone to clean static text
+  clone.querySelectorAll('textarea, input').forEach(el => {
+    const div = document.createElement('div');
+    div.textContent = el.value;
+    div.style.cssText = el.style.cssText;
+    div.className = el.className;
+    div.style.border = 'none';
+    div.style.background = 'transparent';
+    el.replaceWith(div);
+  });
+  wrap.innerHTML = '';
+  wrap.appendChild(clone);
+  wrap.classList.remove('hidden');
+}
+
+async function loadPrintPreviewAndInfo() {
+  const infoBar = document.getElementById('printPageInfo');
+  const loading = document.getElementById('previewLoading');
+  const frame = document.getElementById('previewFrame');
+  const instantWrap = document.getElementById('previewInstantWrap');
+  const statusLbl = document.getElementById('previewStatusLabel');
+  const dlPdf = document.getElementById('btnDownloadPdf');
+
+  infoBar.textContent = 'Đang kiểm tra số trang chuẩn từ Word...';
+  statusLbl.textContent = 'Đang xem nhanh (đang tải bản PDF chuẩn Word...)';
+  dlPdf.classList.add('hidden');
+  frame.classList.add('hidden');
+  loading.classList.add('hidden');
+  showInstantSheetPreview(); // Instant 0ms preview!
+
+  if (isCloudMode) {
+    infoBar.innerHTML = `<b>Chế độ Web Online:</b> Bấm nút <b>In trình duyệt</b> bên dưới để chọn máy in của máy bạn (hỗ trợ in từng trang / 2 mặt), hoặc bấm <b>Xuất Word</b> để in bằng Microsoft Word.`;
+    statusLbl.textContent = 'Bản xem trước trực tiếp A4 (Web Online)';
+    document.getElementById('selPrinter').innerHTML = '<option value="">Chọn trong hộp thoại in trình duyệt</option>';
+    return;
+  }
+
+  try {
+    const [prRes, cntRes] = await Promise.all([
+      fetch('/api/printers').then(r => r.json()),
+      sendPrintRequest('count'),
+    ]);
+    const sel = document.getElementById('selPrinter');
+    const printers = prRes.printers || [];
+    sel.innerHTML = printers.length
+      ? printers.map(p => `<option value="${esc(p)}" ${p === prRes.default ? 'selected' : ''}>${esc(p)}${p === prRes.default ? ' (Mặc định)' : ''}</option>`).join('')
+      : '<option value="">Máy in mặc định Windows</option>';
+
+    if (cntRes.ok) {
+      const pages = cntRes.pages || 1;
+      currentTotalPages = pages;
+      document.getElementById('inpPageNum').value = 1;
+      updateSinglePageLabel();
+      const odds = [];
+      const evens = [];
+      for (let i = 1; i <= pages; i++) (i % 2 === 1 ? odds : evens).push(i);
+      if (pages === 1) {
+        infoBar.innerHTML = `Tổng cộng: <b>1 trang</b> (không đánh số trang)`;
+        document.getElementById('manualGuide').innerHTML = `Tài liệu chỉ có <b>1 trang</b> — bấm <b>Bước 1</b> là xong.`;
+      } else {
+        const oddNote = (pages % 2 === 1)
+          ? `<br><span style="color:#b45309">Lưu ý: Bỏ tờ cuối (trang ${pages}) ra trước khi lật giấy in Bước 2.</span>`
+          : '';
+        infoBar.innerHTML = `Tổng cộng: <b>${pages} trang</b> · Lẻ: <b>${odds.join(', ')}</b> · Chẵn: <b>${evens.join(', ')}</b>`;
+        document.getElementById('manualGuide').innerHTML = `<b>Bước 1:</b> In ${odds.join(', ')} → Lật giấy → <b>Bước 2:</b> In ${evens.join(', ')}.${oddNote}`;
+      }
+      if (cntRes.pdf_url) {
+        frame.src = cntRes.pdf_url + '#toolbar=1&navpanes=0&view=FitH';
+        instantWrap.classList.add('hidden');
+        frame.classList.remove('hidden');
+        statusLbl.textContent = cntRes.cached
+          ? 'Bản xem trước chuẩn Word 1:1 (Tức thì từ bộ nhớ đệm)'
+          : 'Bản xem trước chuẩn Word 1:1 (Chính xác từng trang in)';
+        dlPdf.href = cntRes.pdf_url;
+        dlPdf.classList.remove('hidden');
+      }
+    } else {
+      infoBar.textContent = 'Không đếm được trang qua Word: ' + (cntRes.error || 'dùng nút In trình duyệt');
+      statusLbl.textContent = 'Đang xem nhanh (Word không khả dụng)';
+    }
+  } catch (err) {
+    infoBar.textContent = 'Lỗi kiểm tra máy in: ' + err.message;
+  }
+}
+
+document.getElementById('btnOpenPrint').onclick = () => {
+  openModal('modalPrint');
+  try {
+    const savedMode = localStorage.getItem('chinhly_print_mode');
+    if (savedMode) {
+      const r = document.querySelector(`input[name="printMode"][value="${savedMode}"]`);
+      if (r) r.checked = true;
+    }
+  } catch (_) {}
+  updatePrintModeUI();
+  loadPrintPreviewAndInfo();
+};
+
+document.getElementById('btnRefreshPreview').onclick = loadPrintPreviewAndInfo;
+
+document.getElementById('btnPrintOnePage').onclick = async () => {
+  const pg = parseInt(document.getElementById('inpPageNum').value || '1', 10) || 1;
+  toast(`Đang gửi in đúng 1 tờ: Trang ${pg}...`);
+  const d = await sendPrintRequest('single_page', 'all', pg);
+  if (d.ok) {
+    toast(`Đã gửi in Trang ${pg}!`);
+    if (pg < currentTotalPages) {
+      document.getElementById('inpPageNum').value = pg + 1;
+      updateSinglePageLabel();
+    }
+  } else {
+    toast('Lỗi: ' + d.error);
+  }
+};
+
+document.getElementById('btnPrintOdd').onclick = async () => {
+  toast('Đang gửi lệnh in mặt LẺ (1, 3, 5...)...');
+  const d = await sendPrintRequest('manual_duplex', 'odd');
+  toast(d.ok ? 'Đã gửi in mặt LẺ! Đợi in xong rồi lật giấy bấm Bước 2.' : 'Lỗi: ' + d.error);
+};
+
+document.getElementById('btnPrintEven').onclick = async () => {
+  toast('Đang gửi lệnh in mặt CHẴN (2, 4, 6...)...');
+  const d = await sendPrintRequest('manual_duplex', 'even');
+  toast(d.ok ? 'Đã gửi in mặt CHẴN thành công!' : d.error);
+};
+
+document.getElementById('btnPrintAll').onclick = async () => {
+  const mode = getSelectedPrintMode();
+  toast(mode === 'auto_duplex' ? 'Đang gửi in 2 mặt tự động...' : 'Đang gửi in 1 mặt toàn bộ...');
+  const d = await sendPrintRequest(mode, 'all');
+  toast(d.ok ? 'Đã gửi lệnh in thành công!' : 'Lỗi: ' + d.error);
+};
+
+document.getElementById('btnOpenInWord').onclick = async () => {
+  const d = await sendPrintRequest('open');
+  toast(d.ok ? 'Đang mở trong Microsoft Word...' : 'Lỗi: ' + d.error);
+};
+
+document.getElementById('btnPrintBrowser').onclick = () => {
+  closeModal('modalPrint');
+  const isLand = (currentMold === 'bangke' || currentMold === 'bia');
+  setPrintPageOrientation(isLand);
+  window.print();
+};
+
+// ---- Export Excel (.xlsx) ----
+document.getElementById('btnExportExcel').onclick = async () => {
+  const payload = collectPayload(currentMold);
+  try {
+    const res = await fetch(`/api/render_xlsx/${currentMold}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const m = disp.match(/filename\*=UTF-8''(.+)/);
+    const fname = m ? decodeURIComponent(m[1]) : `${currentMold}.xlsx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fname;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`Đã xuất file Excel: ${fname}`);
+  } catch (err) {
+    toast('Lỗi xuất Excel: ' + err.message);
+  }
+};
+
+// ---- Export Word (.docx) ----
+document.getElementById('btnExportWord').onclick = async () => {
+  const payload = collectPayload(currentMold);
+  try {
+    const res = await fetch(`/api/render/${currentMold}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const m = disp.match(/filename\*=UTF-8''(.+)/);
+    const fname = m ? decodeURIComponent(m[1]) : `${currentMold}.docx`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fname;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`Đã xuất file ${fname}`);
+  } catch (err) {
+    toast('Lỗi xuất Word: ' + err.message);
+  }
+};
+
+// ---- Save / Open Drafts (Modern Manager + Ctrl+S) ----
+let cachedDrafts = [];
+let draftFilterMold = 'all';
+let currentDraftName = '';
+
+const MOLD_LABELS = {
+  mlvb: 'Mục lục VB',
+  hop: 'Hộp số',
+  bangke: 'Bảng kê ĐVBQ',
+  bia: 'Bìa Mục lục',
+  dangay: 'Dán gáy',
+  nhanhop: 'Nhãn hộp',
+};
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]} · ${m[4]}:${m[5]}` : iso;
+}
+
+let isCloudMode = false;
+fetch('/api/env').then(r => r.json()).then(d => {
+  isCloudMode = Boolean(d.cloud);
+  refreshDraftCount();
+}).catch(() => {});
+
+function getLocalDrafts() {
+  try { return JSON.parse(localStorage.getItem('chinhly_cloud_drafts') || '[]'); } catch (_) { return []; }
+}
+function setLocalDrafts(arr) {
+  try { localStorage.setItem('chinhly_cloud_drafts', JSON.stringify(arr)); } catch (_) {}
+}
+
+async function refreshDraftCount() {
+  try {
+    if (isCloudMode) {
+      cachedDrafts = getLocalDrafts();
+    } else {
+      const res = await fetch('/api/drafts');
+      cachedDrafts = await res.json();
+    }
+    const badge = document.getElementById('draftCountBadge');
+    if (badge) {
+      badge.textContent = cachedDrafts.length;
+      badge.classList.toggle('hidden', cachedDrafts.length === 0);
+    }
+  } catch (_) {}
+}
+
+function openSaveDialog() {
+  const payload = collectPayload(currentMold);
+  const suggested = currentDraftName || payload.filename || MOLD_LABELS[currentMold] || currentMold;
+  const inp = document.getElementById('inpSaveName');
+  inp.value = suggested;
+
+  const rowCnt = payload.rows ? payload.rows.length : (payload.labels ? payload.labels.length : 0);
+  const extra = rowCnt ? ` · ${rowCnt} dòng` : '';
+  document.getElementById('saveMetaRow').innerHTML = `
+    <span class="mold-tag tag-${currentMold}">${MOLD_LABELS[currentMold] || currentMold}</span>
+    <span>${currentDraftId ? 'Đang cập nhật bản đã lưu' : 'Tạo bản lưu mới trên máy'}${extra}</span>
+  `;
+  document.getElementById('btnSaveAsNew').classList.toggle('hidden', !currentDraftId);
+  document.getElementById('lblConfirmSave').textContent = currentDraftId ? 'Lưu đè bản cũ' : 'Lưu lại';
+  openModal('modalSave');
+  inp.focus();
+  inp.select();
+}
+
+async function executeSave(asNew = false) {
+  const name = document.getElementById('inpSaveName').value.trim();
+  if (!name) return toast('Vui lòng nhập tên bản lưu!');
+  const payload = collectPayload(currentMold);
+  if (isCloudMode) {
+    const list = getLocalDrafts();
+    const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    if (!asNew && currentDraftId) {
+      const idx = list.findIndex(x => x.id === currentDraftId);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], mold: currentMold, name, payload, updated_at: now };
+      } else {
+        const nid = Date.now();
+        list.unshift({ id: nid, mold: currentMold, name, payload, updated_at: now });
+        currentDraftId = nid;
+      }
+    } else {
+      const nid = Date.now();
+      list.unshift({ id: nid, mold: currentMold, name, payload, updated_at: now });
+      currentDraftId = nid;
+    }
+    setLocalDrafts(list);
+    currentDraftName = name;
+    closeModal('modalSave');
+    await refreshDraftCount();
+    toast(asNew ? `Đã lưu bản mới: ${name}` : `Đã lưu: ${name}`);
+    return;
+  }
+  const res = await fetch('/api/drafts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: asNew ? null : currentDraftId, mold: currentMold, name, payload }),
+  });
+  const d = await res.json();
+  currentDraftId = d.id;
+  currentDraftName = name;
+  closeModal('modalSave');
+  await refreshDraftCount();
+  toast(asNew ? `Đã lưu bản mới: ${name}` : `Đã lưu: ${name}`);
+}
+
+document.getElementById('btnSaveDraft').onclick = openSaveDialog;
+document.getElementById('btnConfirmSave').onclick = () => executeSave(false);
+document.getElementById('btnSaveAsNew').onclick = () => executeSave(true);
+document.getElementById('inpSaveName').onkeydown = (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); executeSave(false); }
+};
+
+// Ctrl+S opens Save dialog cleanly
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    openSaveDialog();
+  }
+});
+
+function renderDraftList() {
+  const q = (document.getElementById('draftSearch').value || '').toLowerCase().trim();
+  const list = cachedDrafts.filter(d =>
+    (draftFilterMold === 'all' || d.mold === draftFilterMold) &&
+    (!q || (d.name || '').toLowerCase().includes(q))
+  );
+  const box = document.getElementById('draftList');
+  if (!list.length) {
+    box.innerHTML = `<div class="draft-empty">Không có bản lưu nào${q ? ' khớp với "' + esc(q) + '"' : ''}. Bấm <b>Lưu (Ctrl+S)</b> để lưu bản đang làm.</div>`;
+    return;
+  }
+  box.innerHTML = list.map(d => {
+    const isCur = d.id === currentDraftId;
+    return `
+      <div class="draft-item ${isCur ? 'is-current' : ''}">
+        <div class="draft-info">
+          <div class="draft-name-row">
+            <span class="mold-tag tag-${esc(d.mold)}">${MOLD_LABELS[d.mold] || d.mold}</span>
+            <span class="draft-name">${esc(d.name)}</span>
+            ${isCur ? '<span class="mold-tag tag-open">Đang mở</span>' : ''}
+          </div>
+          <div class="draft-time">Cập nhật: ${esc(fmtTime(d.updated_at))}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button class="btn btn-sm btn-primary open-d" data-id="${d.id}">Mở</button>
+          <button class="btn btn-sm btn-outline del-d" data-id="${d.id}" title="Xóa bản lưu">
+            <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  box.querySelectorAll('.open-d').forEach(b => {
+    b.onclick = async () => {
+      let d;
+      if (isCloudMode) {
+        d = getLocalDrafts().find(x => String(x.id) === String(b.dataset.id));
+        if (!d) return;
+      } else {
+        const r = await fetch(`/api/drafts/${b.dataset.id}`);
+        d = await r.json();
+      }
+      currentDraftId = d.id;
+      currentDraftName = d.name;
+      switchMold(d.mold);
+      applyPayload(d.mold, d.payload);
+      closeModal('modalDrafts');
+      toast(`Đã mở: ${d.name}`);
+    };
+  });
+  box.querySelectorAll('.del-d').forEach(b => {
+    b.onclick = async () => {
+      if (!confirm('Xóa bản lưu này?')) return;
+      if (isCloudMode) {
+        setLocalDrafts(getLocalDrafts().filter(x => String(x.id) !== String(b.dataset.id)));
+      } else {
+        await fetch(`/api/drafts/${b.dataset.id}`, { method: 'DELETE' });
+      }
+      if (String(b.dataset.id) === String(currentDraftId)) {
+        currentDraftId = null;
+        currentDraftName = '';
+      }
+      await refreshDraftCount();
+      renderDraftList();
+      toast('Đã xóa bản lưu');
+    };
+  });
+}
+
+document.getElementById('btnOpenDrafts').onclick = async () => {
+  await refreshDraftCount();
+  document.getElementById('draftSearch').value = '';
+  renderDraftList();
+  openModal('modalDrafts');
+  document.getElementById('draftSearch').focus();
+};
+
+document.getElementById('draftSearch').oninput = renderDraftList;
+document.querySelectorAll('#draftFilterPills .fpill').forEach(btn => {
+  btn.onclick = () => {
+    draftFilterMold = btn.dataset.f;
+    document.querySelectorAll('#draftFilterPills .fpill').forEach(b => b.classList.toggle('active', b === btn));
+    renderDraftList();
+  };
+});
+
+refreshDraftCount();
+
+// ---- Title inputs autosave + Word-like auto-wrap & Up/Down/Enter navigation ----
+document.querySelectorAll('.title-input, .bia-input, .bia-inline').forEach(el => {
+  if (el.tagName === 'TEXTAREA') autoResize(el);
+  el.addEventListener('input', () => {
+    if (el.tagName === 'TEXTAREA') autoResize(el);
+    saveLocal();
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (e.key === 'Enter' && e.shiftKey) return; // Shift+Enter = line break inside header
+    const container = el.closest('.paper-titles, .bia-frame');
+    if (!container) return;
+    const fields = [...container.querySelectorAll('textarea, input')];
+    const idx = fields.indexOf(el);
+    if (e.key === 'ArrowUp' && idx > 0) {
+      e.preventDefault();
+      fields[idx - 1].focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+      e.preventDefault();
+      if (idx + 1 < fields.length) {
+        fields[idx + 1].focus();
+      } else {
+        // Jump straight into first cell of table!
+        const paper = el.closest('.paper');
+        paper?.querySelector('tbody .cell-area')?.focus();
+      }
+    }
+  });
+});
+
+// ---- Word-Style Find & Replace Engine (Ctrl+F / Ctrl+H) ----
+const findState = { matches: [], activeIdx: -1 };
+
+function buildFindRegex(query) {
+  if (!query) return null;
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pat = document.getElementById('chkFindWord').checked ? `\\b${escaped}\\b` : escaped;
+  const flags = document.getElementById('chkFindCase').checked ? 'g' : 'gi';
+  return new RegExp(pat, flags);
+}
+
+function clearFindHighlights() {
+  document.querySelectorAll('.find-match, .find-match-active').forEach(el => {
+    el.classList.remove('find-match', 'find-match-active');
+  });
+}
+
+function runFind(keepIdx = false) {
+  clearFindHighlights();
+  const q = document.getElementById('findInput').value;
+  const rx = buildFindRegex(q);
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  findState.matches = [];
+  if (!rx || !sheet) {
+    findState.activeIdx = -1;
+    document.getElementById('findCount').textContent = '0/0';
+    return;
+  }
+
+  const fields = [...sheet.querySelectorAll('textarea, input[type="text"], input:not([type])')];
+  fields.forEach(el => {
+    const val = el.value || '';
+    rx.lastIndex = 0;
+    let m;
+    while ((m = rx.exec(val)) !== null) {
+      findState.matches.push({ el, start: m.index, end: m.index + m[0].length });
+      el.classList.add('find-match');
+      if (m[0].length === 0) rx.lastIndex++;
+    }
+  });
+
+  if (!findState.matches.length) {
+    findState.activeIdx = -1;
+    document.getElementById('findCount').textContent = '0/0';
+    return;
+  }
+  if (!keepIdx || findState.activeIdx < 0 || findState.activeIdx >= findState.matches.length) {
+    findState.activeIdx = 0;
+  }
+  focusFindMatch(findState.activeIdx, false);
+}
+
+function focusFindMatch(idx, stealFocus = false) {
+  if (!findState.matches.length) return;
+  findState.activeIdx = (idx + findState.matches.length) % findState.matches.length;
+  document.querySelectorAll('.find-match-active').forEach(el => el.classList.remove('find-match-active'));
+  const hit = findState.matches[findState.activeIdx];
+  hit.el.classList.add('find-match-active');
+  hit.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  document.getElementById('findCount').textContent = `${findState.activeIdx + 1}/${findState.matches.length}`;
+  if (stealFocus) {
+    hit.el.focus();
+    hit.el.setSelectionRange(hit.start, hit.end);
+  }
+}
+
+function openFindBar(showReplace = false) {
+  const bar = document.getElementById('findBar');
+  bar.classList.remove('hidden');
+  document.getElementById('replaceRow').classList.toggle('hidden', !showReplace);
+  const inp = document.getElementById('findInput');
+  // Pre-fill with currently selected text if any
+  const selTxt = window.getSelection?.()?.toString?.() || '';
+  if (selTxt && selTxt.length < 80 && !selTxt.includes('\n')) inp.value = selTxt;
+  inp.focus();
+  inp.select();
+  runFind(false);
+}
+
+function closeFindBar() {
+  document.getElementById('findBar').classList.add('hidden');
+  clearFindHighlights();
+  findState.matches = [];
+  findState.activeIdx = -1;
+}
+
+document.getElementById('btnFind').onclick = () => openFindBar(false);
+document.getElementById('btnCloseFind').onclick = closeFindBar;
+document.getElementById('btnToggleReplace').onclick = () => {
+  document.getElementById('replaceRow').classList.toggle('hidden');
+  document.getElementById('replaceInput').focus();
+};
+document.getElementById('findInput').oninput = () => runFind(false);
+document.getElementById('chkFindCase').onchange = () => runFind(false);
+document.getElementById('chkFindWord').onchange = () => runFind(false);
+document.getElementById('btnFindNext').onclick = () => focusFindMatch(findState.activeIdx + 1, false);
+document.getElementById('btnFindPrev').onclick = () => focusFindMatch(findState.activeIdx - 1, false);
+
+document.getElementById('findInput').onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (!findState.matches.length) runFind(false);
+    else focusFindMatch(findState.activeIdx + (e.shiftKey ? -1 : 1), false);
+  } else if (e.key === 'Escape') {
+    closeFindBar();
+  }
+};
+document.getElementById('replaceInput').onkeydown = (e) => {
+  if (e.key === 'Escape') closeFindBar();
+};
+
+document.getElementById('btnReplaceOne').onclick = () => {
+  if (!findState.matches.length || findState.activeIdx < 0) return toast('Không có kết quả để thay thế');
+  recordSnapshot(true);
+  const hit = findState.matches[findState.activeIdx];
+  const rep = document.getElementById('replaceInput').value;
+  const v = hit.el.value;
+  hit.el.value = v.slice(0, hit.start) + rep + v.slice(hit.end);
+  if (hit.el.tagName === 'TEXTAREA') autoResize(hit.el);
+  saveLocal(true);
+  recordSnapshot(true);
+  runFind(true);
+};
+
+document.getElementById('btnReplaceAll').onclick = () => {
+  const q = document.getElementById('findInput').value;
+  const rx = buildFindRegex(q);
+  if (!rx || !findState.matches.length) return toast('Không có kết quả để thay thế');
+  recordSnapshot(true);
+  const rep = document.getElementById('replaceInput').value;
+  const total = findState.matches.length;
+  const uniqEls = new Set(findState.matches.map(m => m.el));
+  uniqEls.forEach(el => {
+    el.value = el.value.replace(rx, rep);
+    if (el.tagName === 'TEXTAREA') autoResize(el);
+  });
+  saveLocal(true);
+  recordSnapshot(true);
+  runFind(false);
+  toast(`Đã thay thế tất cả ${total} vị trí (Ctrl+Z để hoàn tác)!`);
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    openFindBar(false);
+  } else if (e.ctrlKey && e.key.toLowerCase() === 'h') {
+    e.preventDefault();
+    openFindBar(true);
+  } else if (e.key === 'Escape' && !document.getElementById('findBar').classList.contains('hidden')) {
+    closeFindBar();
+  }
+});
+
+// ---- AI Photo OCR Scanner (Gemini Vision) ----
+async function refreshOcrKeyStatus() {
+  try {
+    const st = document.getElementById('ocrKeyStatus');
+    if (isCloudMode) {
+      const k = localStorage.getItem('chinhly_gemini_key') || '';
+      st.textContent = k
+        ? `Đã lưu API Key trên trình duyệt của bạn (${k.slice(0, 6)}...${k.slice(-4)}) — sẵn sàng quét ảnh!`
+        : 'Chưa có API Key. Bấm "Lấy key miễn phí" rồi dán vào ô trên.';
+      st.style.color = k ? '#15803d' : '#b45309';
+      return;
+    }
+    const d = await fetch('/api/settings').then(r => r.json());
+    st.textContent = d.has_key
+      ? `Đã lưu API Key (${d.masked_key}) — sẵn sàng quét ảnh!`
+      : 'Chưa có API Key. Bấm "Lấy key miễn phí" rồi dán vào ô trên.';
+    st.style.color = d.has_key ? '#15803d' : '#b45309';
+  } catch (_) {}
+}
+
+document.getElementById('btnOcrPhoto').onclick = () => {
+  openModal('modalOcr');
+  refreshOcrKeyStatus();
+};
+
+document.getElementById('btnSaveGeminiKey').onclick = async () => {
+  const key = document.getElementById('inpGeminiKey').value.trim();
+  if (!key) return toast('Vui lòng dán mã Gemini API Key!');
+  if (isCloudMode) {
+    localStorage.setItem('chinhly_gemini_key', key);
+  } else {
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gemini_api_key: key }),
+    });
+  }
+  document.getElementById('inpGeminiKey').value = '';
+  await refreshOcrKeyStatus();
+  toast('Đã lưu Gemini API Key!');
+};
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function processOcrFiles(fileList) {
+  const files = [...fileList].filter(f => f.type.startsWith('image/'));
+  if (!files.length) return toast('Vui lòng chọn file ảnh (JPG, PNG...)!');
+
+  const queue = document.getElementById('ocrQueue');
+  const typedKey = document.getElementById('inpGeminiKey').value.trim() || (isCloudMode ? (localStorage.getItem('chinhly_gemini_key') || '') : '');
+  // Guess default author from last non-empty row in MLVB
+  const existingRows = [...document.querySelectorAll('#mlvbBody tr')].map(readMlvbRow);
+  const lastTg = [...existingRows].reverse().find(r => r.tac_gia && r.tac_gia !== '//')?.tac_gia || '';
+
+  for (const file of files) {
+    const dataUrl = await readFileAsDataURL(file);
+    const itemEl = document.createElement('div');
+    itemEl.className = 'ocr-item';
+    itemEl.innerHTML = `
+      <img class="ocr-thumb" src="${dataUrl}" />
+      <div class="ocr-item-body">
+        <div class="ocr-item-title">${esc(file.name || 'Ảnh dán')}</div>
+        <div class="ocr-item-sub">Đang đọc văn bản bằng AI...</div>
+      </div>
+    `;
+    queue.prepend(itemEl);
+
+    try {
+      const res = await fetch('/api/ocr_image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_base64: dataUrl,
+          mime_type: file.type || 'image/jpeg',
+          api_key: typedKey,
+          default_tac_gia: lastTg,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        itemEl.classList.add('ocr-err');
+        itemEl.querySelector('.ocr-item-sub').textContent = 'Lỗi: ' + (json.error || 'Không đọc được');
+        continue;
+      }
+      const d = json.data || {};
+      recordSnapshot(true);
+      // Fill first completely empty row if available, otherwise append a new row
+      const emptyTr = [...document.querySelectorAll('#mlvbBody tr')].find(tr => {
+        const r = readMlvbRow(tr);
+        return !Object.values(r).some(v => typeof v === 'string' && v.trim());
+      });
+      const rowData = {
+        so_ky_hieu: normalizeDocNumber(d.so_ky_hieu || ''),
+        ngay_thang: normalizeDate(d.ngay_thang || ''),
+        trich_yeu: (d.trich_yeu || '').trim(),
+        tac_gia: (d.tac_gia || lastTg || '').trim(),
+        so_trang: '',
+        ban_chinh_sao: (d.ban_chinh_sao || 'BC').trim(),
+        ghi_chu: (d.ghi_chu || '').trim(),
+      };
+      if (emptyTr) {
+        Object.entries(rowData).forEach(([k, v]) => {
+          const inp = emptyTr.querySelector(`[data-k="${k}"]`);
+          if (inp) { inp.value = v; autoResize(inp); }
+        });
+      } else {
+        addMlvbRow(rowData);
+      }
+      saveLocal(true);
+      recordSnapshot(true);
+      itemEl.classList.add('ocr-ok');
+      itemEl.querySelector('.ocr-item-title').textContent = `${rowData.so_ky_hieu || '(chưa rõ số)'} · ${rowData.ngay_thang || ''}`;
+      itemEl.querySelector('.ocr-item-sub').textContent = rowData.trich_yeu || 'Đã điền vào bảng';
+    } catch (err) {
+      itemEl.classList.add('ocr-err');
+      itemEl.querySelector('.ocr-item-sub').textContent = 'Lỗi kết nối: ' + err.message;
+    }
+  }
+  toast(`Đã xử lý xong ${files.length} ảnh!`);
+}
+
+const dropzone = document.getElementById('ocrDropzone');
+const ocrInput = document.getElementById('ocrFileInput');
+dropzone.onclick = () => ocrInput.click();
+ocrInput.onchange = (e) => { if (e.target.files.length) processOcrFiles(e.target.files); e.target.value = ''; };
+dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('dragover'); };
+dropzone.ondragleave = () => dropzone.classList.remove('dragover');
+dropzone.ondrop = (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  if (e.dataTransfer?.files?.length) processOcrFiles(e.dataTransfer.files);
+};
+
+// Support pasting an image (Ctrl+V) directly when OCR modal is open!
+document.addEventListener('paste', (e) => {
+  if (document.getElementById('modalOcr').classList.contains('hidden')) return;
+  const items = [...(e.clipboardData?.items || [])];
+  const imgFiles = items.filter(it => it.type.startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
+  if (imgFiles.length) {
+    e.preventDefault();
+    processOcrFiles(imgFiles);
+  }
+});
+
+// ---- Init ----
+(function init() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('chinhly_v3') || '{}'); } catch (_) {}
+  ['mlvb', 'hop', 'bangke', 'bia', 'dangay', 'nhanhop'].forEach(m => {
+    applyPayload(m, saved[m] || {});
+  });
+  switchMold(saved._active || 'mlvb');
+  // Seed initial undo baseline for all molds
+  ['mlvb', 'hop', 'bangke', 'bia', 'dangay', 'nhanhop'].forEach(m => {
+    getMoldHistory(m).lastSnap = JSON.stringify(collectPayload(m));
+  });
+})();

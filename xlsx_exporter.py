@@ -1,0 +1,325 @@
+"""
+Pure-Python native Excel (.xlsx) Exporter for Archival Cataloging.
+Zero external dependencies — outputs real OOXML .xlsx with Times New Roman,
+merged title headers, full thin borders, wrap text, column widths, and A4 print setup.
+"""
+import io
+import zipfile
+from xml.sax.saxutils import escape
+
+CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>"""
+
+RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>"""
+
+WB_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+
+WORKBOOK = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="DuLieu" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>"""
+
+# Cell Styles (xf indices):
+# 0: Default (TNR 12)
+# 1: Title (TNR 14 Bold, center, wrap, no border)
+# 2: Table Header (TNR 12 Bold, center, middle, wrap, thin border, light gray fill)
+# 3: Data Center (TNR 12, center, top, wrap, thin border)
+# 4: Data Left (TNR 12, left, top, wrap, thin border)
+# 5: Group Header Row (TNR 12 Bold, left, middle, wrap, thin border, soft fill)
+STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="3">
+    <font><sz val="12"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="14"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="12"/><name val="Times New Roman"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FF000000"/></left>
+      <right style="thin"><color rgb="FF000000"/></right>
+      <top style="thin"><color rgb="FF000000"/></top>
+      <bottom style="thin"><color rgb="FF000000"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="6">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+  </cellXfs>
+</styleSheet>"""
+
+
+def _col_letter(idx_1based):
+    res = ''
+    n = idx_1based
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        res = chr(65 + r) + res
+    return res
+
+
+def _cell_xml(row_idx, col_idx, val, style_id=4):
+    ref = f'{_col_letter(col_idx)}{row_idx}'
+    txt = escape(str(val if val is not None else ''))
+    return f'<c r="{ref}" t="inlineStr" s="{style_id}"><is><t xml:space="preserve">{txt}</t></is></c>'
+
+
+def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False):
+    """
+    Build a styled .xlsx binary.
+    data_rows: list of dicts {'cells': [(val, style_id), ...], 'merge_from_col': optional_int}
+    """
+    num_cols = len(col_widths)
+    last_col = _col_letter(num_cols)
+    cols_xml = ''.join(
+        f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
+        for i, w in enumerate(col_widths, start=1)
+    )
+
+    rows_xml = []
+    merges = []
+    r_idx = 1
+
+    # Title rows (merged across all columns)
+    for tline in title_lines:
+        txt = str(tline or '').strip()
+        if not txt:
+            continue
+        cells = [_cell_xml(r_idx, 1, txt, style_id=1)]
+        rows_xml.append(f'<row r="{r_idx}" ht="24" customHeight="1">{"".join(cells)}</row>')
+        if num_cols > 1:
+            merges.append(f'A{r_idx}:{last_col}{r_idx}')
+        r_idx += 1
+
+    # Blank spacer row
+    if title_lines:
+        r_idx += 1
+
+    # Header row
+    if headers:
+        h_cells = [_cell_xml(r_idx, c_i, h, style_id=2) for c_i, h in enumerate(headers, start=1)]
+        rows_xml.append(f'<row r="{r_idx}" ht="32" customHeight="1">{"".join(h_cells)}</row>')
+        r_idx += 1
+
+    # Data rows
+    for dr in data_rows:
+        cells_spec = dr['cells']
+        c_xml = [_cell_xml(r_idx, c_i, v, style_id=sid) for c_i, (v, sid) in enumerate(cells_spec, start=1)]
+        rows_xml.append(f'<row r="{r_idx}">{"".join(c_xml)}</row>')
+        if dr.get('merge_from_col') and num_cols > dr['merge_from_col']:
+            c_start = _col_letter(dr['merge_from_col'])
+            merges.append(f'{c_start}{r_idx}:{last_col}{r_idx}')
+        r_idx += 1
+
+    merge_xml = (
+        f'<mergeCells count="{len(merges)}">' + ''.join(f'<mergeCell ref="{m}"/>' for m in merges) + '</mergeCells>'
+        if merges else ''
+    )
+    ori = 'landscape' if landscape else 'portrait'
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<cols>{cols_xml}</cols>'
+        f'<sheetData>{"".join(rows_xml)}</sheetData>'
+        f'{merge_xml}'
+        '<pageMargins left="0.79" right="0.55" top="0.79" bottom="0.79" header="0.5" footer="0.5"/>'
+        f'<pageSetup paperSize="9" orientation="{ori}"/>'
+        '</worksheet>'
+    ).encode('utf-8')
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr('[Content_Types].xml', CONTENT_TYPES)
+        zf.writestr('_rels/.rels', RELS)
+        zf.writestr('xl/_rels/workbook.xml.rels', WB_RELS)
+        zf.writestr('xl/workbook.xml', WORKBOOK)
+        zf.writestr('xl/styles.xml', STYLES)
+        zf.writestr('xl/worksheets/sheet1.xml', sheet_xml)
+    return buf.getvalue()
+
+
+def _extract_titles(data, fallback_keys):
+    if data.get('titles'):
+        return [t.get('text', '') for t in data['titles'] if str(t.get('text', '')).strip()]
+    return [data.get(k, '') for k in fallback_keys if str(data.get(k, '')).strip()]
+
+
+def render_xlsx_mlvb(data):
+    titles = _extract_titles(data, ['title1', 'title2', 'title3']) or ['MỤC LỤC TÀI LIỆU VĂN BẢN']
+    cols = data.get('columns') or [
+        {'key': 'stt', 'label': 'Số TT', 'width_pct': 6, 'is_stt': True},
+        {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu văn bản', 'width_pct': 14},
+        {'key': 'ngay_thang', 'label': 'Ngày tháng văn bản', 'width_pct': 13},
+        {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 36, 'align': 'left'},
+        {'key': 'tac_gia', 'label': 'Tác giả văn bản', 'width_pct': 10},
+        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 7},
+        {'key': 'ban_chinh_sao', 'label': 'Bản chính/Bản sao', 'width_pct': 8},
+        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 6},
+    ]
+    headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
+    widths = [max(8, round(float(c.get('width_pct') or 12) * 1.35)) for c in cols]
+    use_ditto = bool(data.get('use_ditto', True))
+    data_keys = [c['key'] for c in cols if not c.get('is_stt')]
+
+    out_rows = []
+    prev_tg = None
+    prev_ban = None
+    stt = 0
+    for r in data.get('rows', []):
+        if not any(str(r.get(k, '')).strip() for k in data_keys):
+            continue
+        stt += 1
+        row_cells = []
+        for c in cols:
+            k = c['key']
+            if c.get('is_stt'):
+                row_cells.append((f'{stt}.', 3))
+                continue
+            v = str(r.get(k, '')).strip()
+            if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
+                v = '0' + v
+            elif k == 'so_trang' and v.isdigit() and int(v) > 0:
+                v = f'{int(v):02d}'
+            elif k == 'tac_gia':
+                disp = '//' if (use_ditto and prev_tg and v and v == prev_tg) else v
+                if v and v != '//':
+                    prev_tg = v
+                v = disp
+            elif k == 'ban_chinh_sao':
+                disp = '//' if (use_ditto and prev_ban and v and v == prev_ban) else v
+                if v and v != '//':
+                    prev_ban = v
+                v = disp
+            sid = 4 if (c.get('align') == 'left' or k == 'trich_yeu') else 3
+            row_cells.append((v, sid))
+        out_rows.append({'cells': row_cells})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
+
+
+def render_xlsx_hop(data):
+    titles = _extract_titles(data, ['title1', 'title2', 'title3', 'title4', 'title5'])
+    cols = data.get('columns') or [
+        {'key': 'stt', 'label': 'STT', 'width_pct': 12, 'is_stt': True},
+        {'key': 'noi_dung', 'label': 'NỘI DUNG', 'width_pct': 68, 'align': 'left'},
+        {'key': 'so_dvbq', 'label': 'HỒ SƠ (ĐVBQ)', 'width_pct': 20},
+    ]
+    headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
+    widths = [max(10, round(float(c.get('width_pct') or 20) * 0.9)) for c in cols]
+    data_keys = [c['key'] for c in cols if not c.get('is_stt')]
+    out_rows = []
+    stt = 0
+    for r in data.get('rows', []):
+        if not any(str(r.get(k, '')).strip() for k in data_keys):
+            continue
+        stt += 1
+        row_cells = []
+        for c in cols:
+            if c.get('is_stt'):
+                row_cells.append((str(stt), 3))
+            else:
+                sid = 4 if (c.get('align') == 'left' or c['key'] == 'noi_dung') else 3
+                row_cells.append((str(r.get(c['key'], '')).strip(), sid))
+        out_rows.append({'cells': row_cells})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
+
+
+def render_xlsx_bangke(data):
+    titles = _extract_titles(data, ['title1', 'title2'])
+    cols = data.get('columns') or [
+        {'key': 'so_dvbq', 'label': 'Số ĐVBQ', 'width_pct': 8},
+        {'key': 'ten_dvbq', 'label': 'TÊN ĐƠN VỊ BẢO QUẢN', 'width_pct': 39, 'align': 'left'},
+        {'key': 'ngay', 'label': 'NGÀY BẮT ĐẦU VÀ KẾT THÚC', 'width_pct': 18},
+        {'key': 'so_to', 'label': 'SỐ TỜ', 'width_pct': 6},
+        {'key': 'thoi_han', 'label': 'THỜI HẠN BẢO QUẢN', 'width_pct': 10},
+        {'key': 'so_hop', 'label': 'SỐ HỘP', 'width_pct': 7},
+        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 12, 'align': 'left'},
+    ]
+    headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
+    widths = [max(10, round(float(c.get('width_pct') or 14) * 1.4)) for c in cols]
+    data_keys = [c['key'] for c in cols]
+    out_rows = []
+    for r in data.get('rows', []):
+        if r.get('is_group'):
+            cells = [('', 5)] + [(r.get('ten_dvbq', ''), 5)] + [('', 5)] * max(0, len(cols) - 2)
+            out_rows.append({'cells': cells[:len(cols)], 'merge_from_col': 2 if len(cols) > 1 else None})
+        else:
+            if not any(str(r.get(k, '')).strip() for k in data_keys):
+                continue
+            row_cells = []
+            for c in cols:
+                sid = 4 if (c.get('align') == 'left' or c['key'] in ('ten_dvbq', 'ghi_chu')) else 3
+                row_cells.append((str(r.get(c['key'], '')).strip(), sid))
+            out_rows.append({'cells': row_cells})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=True)
+
+
+def render_xlsx_bia(data):
+    titles = [data.get(k, '') for k in ('line1', 'line2', 'line3', 'line4', 'line5', 'line6') if str(data.get(k, '')).strip()]
+    headers = ['Mục', 'Giá trị']
+    widths = [24, 42]
+    out_rows = [
+        {'cells': [('Phông số', 4), (data.get('phong_so', ''), 4)]},
+        {'cells': [('MLHS', 4), (data.get('mlhs', ''), 4)]},
+        {'cells': [('Số trang', 4), (data.get('so_trang', ''), 4)]},
+        {'cells': [('Thời hạn bảo quản', 4), (data.get('thoi_han', ''), 4)]},
+    ]
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=True)
+
+
+def render_xlsx_dangay(data):
+    titles = ['DANH SÁCH NHÃN DÁN GÁY HỒ SƠ']
+    headers = ['STT', 'Dòng 1', 'Cơ quan', 'Nhiệm kỳ', 'Số Hộp']
+    widths = [8, 22, 36, 24, 18]
+    out_rows = []
+    for i, lb in enumerate(data.get('labels', []), start=1):
+        out_rows.append({'cells': [
+            (str(i), 3),
+            (lb.get('l1', ''), 3),
+            (lb.get('l2', ''), 4),
+            (lb.get('l3', ''), 3),
+            (lb.get('l5', ''), 3),
+        ]})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
+
+
+def render_xlsx_nhanhop(data):
+    titles = ['DANH SÁCH DÁN NHÃN HỘP']
+    headers = ['STT', 'Tên cơ quan', 'Phông số', 'ĐVBQ', 'Hộp số']
+    widths = [8, 38, 18, 18, 18]
+    out_rows = []
+    for i, lb in enumerate(data.get('labels', []), start=1):
+        out_rows.append({'cells': [
+            (str(i), 3),
+            (lb.get('l1', ''), 4),
+            (lb.get('l2', ''), 3),
+            (lb.get('l3', ''), 3),
+            (lb.get('l4', ''), 3),
+        ]})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=False)

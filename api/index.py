@@ -1,0 +1,108 @@
+"""
+Vercel Serverless Function entrypoint for ToolChinhLyHoSo.
+Serves /api/env, /api/render/* (Word .docx), /api/render_xlsx/* (Excel .xlsx), and /api/ocr_image.
+100% Python Standard Library — zero pip dependencies.
+"""
+import json
+import re
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+import docx_exporter as exp
+import xlsx_exporter as xexp
+from app import call_gemini_ocr, safe_filename
+
+
+class handler(BaseHTTPRequestHandler):
+    def _send_json(self, data, status=200):
+        body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, data, content_type, filename=None):
+        self.send_response(200)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(data)))
+        if filename:
+            quoted = urllib.parse.quote(filename)
+            self.send_header('Content-Disposition', f"attachment; filename*=UTF-8''{quoted}")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json(self):
+        length = int(self.headers.get('Content-Length', '0'))
+        raw = self.rfile.read(length) if length > 0 else b'{}'
+        return json.loads(raw.decode('utf-8'))
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == '/api/env':
+            return self._send_json({'cloud': True})
+        if path == '/api/settings':
+            return self._send_json({'has_key': False, 'masked_key': '', 'cloud': True})
+        if path == '/api/printers':
+            return self._send_json({'default': '', 'printers': [], 'cloud': True})
+        if path == '/api/drafts':
+            return self._send_json([])
+        self.send_error(404)
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        data = self._read_json()
+
+        renderers = {
+            '/api/render/mlvb': (exp.render_mlvb, 'MUC_LUC_VAN_BAN'),
+            '/api/render/hop': (exp.render_hop, 'HOP_SO'),
+            '/api/render/bangke': (exp.render_bangke, 'BANG_KE_DVBQ'),
+            '/api/render/bia': (exp.render_bia, 'BIA_MUC_LUC'),
+            '/api/render/dangay': (exp.render_dangay, 'DAN_GAY_HO_SO'),
+            '/api/render/nhanhop': (exp.render_nhanhop, 'DAN_NHAN_HOP'),
+        }
+        if path in renderers:
+            fn, default_name = renderers[path]
+            docx_bytes = fn(data)
+            fname = safe_filename(data.get('filename') or default_name) + '.docx'
+            return self._send_bytes(
+                docx_bytes,
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                fname,
+            )
+
+        xlsx_renderers = {
+            '/api/render_xlsx/mlvb': (xexp.render_xlsx_mlvb, 'MUC_LUC_VAN_BAN'),
+            '/api/render_xlsx/hop': (xexp.render_xlsx_hop, 'HOP_SO'),
+            '/api/render_xlsx/bangke': (xexp.render_xlsx_bangke, 'BANG_KE_DVBQ'),
+            '/api/render_xlsx/bia': (xexp.render_xlsx_bia, 'BIA_MUC_LUC'),
+            '/api/render_xlsx/dangay': (xexp.render_xlsx_dangay, 'DAN_GAY_HO_SO'),
+            '/api/render_xlsx/nhanhop': (xexp.render_xlsx_nhanhop, 'DAN_NHAN_HOP'),
+        }
+        if path in xlsx_renderers:
+            fn, default_name = xlsx_renderers[path]
+            xlsx_bytes = fn(data)
+            fname = safe_filename(data.get('filename') or default_name) + '.xlsx'
+            return self._send_bytes(
+                xlsx_bytes,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                fname,
+            )
+
+        if path == '/api/ocr_image':
+            api_key = str(data.get('api_key') or '').strip()
+            img_b64 = data.get('image_base64', '')
+            if ',' in img_b64:
+                img_b64 = img_b64.split(',', 1)[1]
+            mime = data.get('mime_type', 'image/jpeg')
+            def_tg = data.get('default_tac_gia', '')
+            res = call_gemini_ocr(img_b64, mime, api_key, def_tg)
+            return self._send_json(res, status=200 if res.get('ok') else 400)
+
+        self.send_error(404)

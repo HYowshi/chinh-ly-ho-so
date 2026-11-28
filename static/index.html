@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Khuôn Nhập Liệu Hồ Sơ</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body spellcheck="false">
+  <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="app-badge" title="Khuôn Nhập Liệu Hồ Sơ">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      </div>
+      <nav class="mold-tabs" id="moldTabs">
+        <button class="mold-tab active" data-mold="mlvb">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+          Mục lục VB
+        </button>
+        <button class="mold-tab" data-mold="hop">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          Hộp số
+        </button>
+        <button class="mold-tab" data-mold="bangke">
+          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          Bảng kê ĐVBQ
+        </button>
+        <button class="mold-tab" data-mold="bia">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          Bìa
+        </button>
+        <button class="mold-tab" data-mold="dangay">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>
+          Dán gáy
+        </button>
+        <button class="mold-tab" data-mold="nhanhop">
+          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/></svg>
+          Nhãn hộp
+        </button>
+      </nav>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="action-cluster">
+        <button class="btn btn-ghost" id="btnOpenDrafts" title="Quản lý các bản đã lưu">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Đã lưu <span id="draftCountBadge" class="count-pill hidden">0</span>
+        </button>
+        <button class="btn btn-save" id="btnSaveDraft" title="Lưu bản hiện tại (Ctrl+S)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          Lưu
+        </button>
+      </div>
+      <div class="v-sep"></div>
+      <div class="action-cluster">
+        <button class="btn btn-print" id="btnOpenPrint" title="Xem trước & Xuất máy in (1 tờ / 2 mặt thủ công / Duplex)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          In
+        </button>
+        <button class="btn btn-excel" id="btnExportExcel" title="Xuất file Excel (.xlsx)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          Excel
+        </button>
+        <button class="btn btn-export" id="btnExportWord" title="Xuất file Word chuẩn in (.docx)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Xuất Word
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TIER 2: UNIFIED COMPACT RIBBON (ROW ACTIONS | TEXT FORMAT | AUTO OPTIONS) -->
+  <div class="unified-bar" id="subbar">
+    <!-- Group 1: Row & Sheet Actions -->
+    <div class="ub-group">
+      <button class="tbtn tbtn-primary" id="btnAddRow" title="Thêm dòng tiêu đề hoặc dòng bảng ngay dưới trỏ chuột">
+        <svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Thêm dòng
+      </button>
+      <button class="tbtn tbtn-danger" id="btnDelRow" title="Xóa dòng tại vị trí trỏ chuột">
+        <svg class="ic-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Xóa dòng
+      </button>
+      <button class="tbtn" id="btnAddCol" title="Thêm cột mới ngay bên phải cột đang đặt trỏ chuột">
+        <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="15" y1="12" x2="19" y2="12"/><line x1="17" y1="10" x2="17" y2="14"/></svg>
+        + Cột
+      </button>
+      <button class="tbtn tbtn-danger" id="btnDelCol" title="Xóa cột đang đặt trỏ chuột">
+        <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="15" y1="12" x2="19" y2="12"/></svg>
+        − Cột
+      </button>
+      <button class="tbtn" id="btnUndo" title="Hoàn tác (Ctrl+Z)">
+        <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+      </button>
+      <div class="num-picker-wrap" id="groupNumWrap" style="display:none">
+        <button class="tbtn" id="btnAddGroup" title="Thêm dòng mục mới theo kiểu đánh số đang chọn">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span id="lblAddGroup">Mục (I, II)</span>
+        </button>
+        <button class="tbtn tbtn-caret" id="btnGroupStyleMenu" title="Chọn kiểu đánh số mục (I, II / 1. 2. / A. B. / a) b) / 1.1...)">▾</button>
+        <div id="numLibraryPopup" class="num-popup hidden">
+          <div class="num-popup-title">Thư viện kiểu đánh số mục (Word)</div>
+          <div class="num-grid" id="numGrid">
+            <button type="button" class="num-card" data-style="none"><div class="num-none">None</div></button>
+            <button type="button" class="num-card active" data-style="roman_upper"><div>I. <span>───</span></div><div>II. <span>───</span></div><div>III. <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="num_dot"><div>1. <span>───</span></div><div>2. <span>───</span></div><div>3. <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="num_paren"><div>1) <span>───</span></div><div>2) <span>───</span></div><div>3) <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="alpha_upper"><div>A. <span>───</span></div><div>B. <span>───</span></div><div>C. <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="alpha_paren"><div>a) <span>───</span></div><div>b) <span>───</span></div><div>c) <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="alpha_dot"><div>a. <span>───</span></div><div>b. <span>───</span></div><div>c. <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="roman_lower"><div>i. <span>───</span></div><div>ii. <span>───</span></div><div>iii. <span>───</span></div></button>
+            <button type="button" class="num-card" data-style="sub_dot"><div>1.1 <span>──</span></div><div>1.2 <span>──</span></div><div>1.3 <span>──</span></div></button>
+          </div>
+          <div class="num-custom-row">
+            <span>Tiền tố mục con:</span>
+            <input type="text" id="inpSubPrefix" class="modal-input" value="1" style="width:48px;padding:3px 6px;text-align:center" title="Số đầu cho kiểu 1.1, 2.1, 3.1..." />
+            <span style="font-size:11px;color:#64748b">(vd: 1 → 1.1, 1.2)</span>
+          </div>
+        </div>
+      </div>
+      <button class="tbtn" id="btnDupRow" title="Nhân bản dòng cuối (Ctrl+D)">
+        <svg class="ic-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Nhân bản
+      </button>
+      <button class="tbtn tbtn-ai" id="btnOcrPhoto" title="Chụp / kéo thả ảnh văn bản để AI tự đọc và điền vào bảng">
+        <svg class="ic-sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        Quét ảnh AI
+      </button>
+      <button class="tbtn" id="btnFind" title="Tìm kiếm & Thay thế (Ctrl+F / Ctrl+H)">
+        <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        Tìm kiếm
+      </button>
+      <button class="tbtn tbtn-danger" id="btnClearSheet" title="Xóa trống dữ liệu tờ hiện tại">
+        <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+      </button>
+    </div>
+
+    <div class="v-sep" id="fmtSep"></div>
+
+    <!-- Group 2: Word-Style Text Formatting -->
+    <div class="ub-group" id="headerRibbon">
+      <div class="ribbon-group">
+        <button type="button" class="rbtn" id="rbBold" title="In đậm (Ctrl+B)"><b>B</b></button>
+        <button type="button" class="rbtn" id="rbItalic" title="In nghiêng (Ctrl+I)"><i>I</i></button>
+        <button type="button" class="rbtn" id="rbUnderline" title="Gạch chân (Ctrl+U)"><u>U</u></button>
+      </div>
+      <div class="color-picker-wrap" id="colorPickerWrap">
+        <button type="button" class="rbtn rbtn-color" id="rbColorBtn" title="Màu chữ">
+          <span class="color-letter">A</span>
+          <span class="color-bar" id="rbColorBar"></span>
+        </button>
+        <div id="colorPopup" class="color-popup hidden">
+          <div class="color-swatches" id="colorSwatches">
+            <button type="button" class="swatch" data-color="#000000" style="background:#000000" title="Đen (mặc định)"></button>
+            <button type="button" class="swatch" data-color="#dc2626" style="background:#dc2626" title="Đỏ"></button>
+            <button type="button" class="swatch" data-color="#b91c1c" style="background:#b91c1c" title="Đỏ đậm"></button>
+            <button type="button" class="swatch" data-color="#1d4ed8" style="background:#1d4ed8" title="Xanh dương"></button>
+            <button type="button" class="swatch" data-color="#1e3a8a" style="background:#1e3a8a" title="Xanh navy"></button>
+            <button type="button" class="swatch" data-color="#15803d" style="background:#15803d" title="Xanh lá"></button>
+            <button type="button" class="swatch" data-color="#b45309" style="background:#b45309" title="Vàng nâu"></button>
+            <button type="button" class="swatch" data-color="#7c3aed" style="background:#7c3aed" title="Tím"></button>
+            <button type="button" class="swatch" data-color="#475569" style="background:#475569" title="Xám đậm"></button>
+          </div>
+          <label class="color-custom">
+            <span>Màu khác:</span>
+            <input type="color" id="rbColorCustom" value="#000000" />
+          </label>
+        </div>
+      </div>
+      <select id="rbSize" class="rselect" title="Cỡ chữ">
+        <option value="12">12 pt</option>
+        <option value="13">13 pt</option>
+        <option value="14" selected>14 pt</option>
+        <option value="15">15 pt</option>
+        <option value="16">16 pt</option>
+        <option value="18">18 pt</option>
+        <option value="20">20 pt</option>
+        <option value="22">22 pt</option>
+        <option value="24">24 pt</option>
+        <option value="26">26 pt</option>
+        <option value="28">28 pt</option>
+      </select>
+      <div class="ribbon-group">
+        <button type="button" class="rbtn" data-align="left" title="Căn trái">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
+        </button>
+        <button type="button" class="rbtn active" data-align="center" title="Căn giữa">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="21" y1="6" x2="3" y2="6"/><line x1="17" y1="12" x2="7" y2="12"/><line x1="19" y1="18" x2="5" y2="18"/></svg>
+        </button>
+        <button type="button" class="rbtn" data-align="right" title="Căn phải">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="12" x2="9" y2="12"/><line x1="21" y1="18" x2="7" y2="18"/></svg>
+        </button>
+      </div>
+      <button type="button" class="rbtn" id="rbUpper" title="Đổi chữ IN HOA / chữ thường" style="width:auto;padding:0 7px;font-size:11.5px;font-weight:700">AA</button>
+    </div>
+
+    <!-- Group 3: Smart Auto Options (Right) -->
+    <div class="ub-right" id="mlvbOptions">
+      <label class="pill-chk" title="Tự tăng số văn bản (01 → 02) khi bấm Tab ở ô cuối">
+        <input type="checkbox" id="chkAutoInc" checked /> Tự tăng số VB
+      </label>
+      <label class="pill-chk" title="Tự thay Tác giả & BC/BS giống dòng trên thành // khi xuất">
+        <input type="checkbox" id="chkDitto" checked /> Ký hiệu <code>//</code>
+      </label>
+    </div>
+  </div>
+
+  <!-- WORKSPACE: A4 PAPER SHEET -->
+  <main class="desk">
+    <!-- KHUÔN 1: MỤC LỤC VĂN BẢN -->
+    <div id="sheet-mlvb" class="paper paper-portrait active">
+      <div class="paper-titles">
+        <textarea rows="1" id="mlvb_t1" class="title-input">MỤC LỤC TÀI LIỆU VĂN BẢN</textarea>
+        <textarea rows="1" id="mlvb_t2" class="title-input" placeholder="NHẬP TÊN LOẠI TÀI LIỆU / TIÊU ĐỀ (VD: KẾ HOẠCH CHUNG NĂM 2025)"></textarea>
+        <textarea rows="1" id="mlvb_t3" class="title-input" placeholder="NHẬP TÊN CƠ QUAN / NHIỆM KỲ (VD: CỦA ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH)"></textarea>
+      </div>
+
+      <table class="word-table mlvb-table">
+        <thead id="mlvbHead"></thead>
+        <tbody id="mlvbBody"></tbody>
+      </table>
+    </div>
+
+    <!-- KHUÔN 2: MỤC LỤC HỘP SỐ -->
+    <div id="sheet-hop" class="paper paper-portrait">
+      <div class="paper-titles">
+        <textarea rows="1" id="hop_t1" class="title-input title-lg">TÀI LIỆU LƯU TRỮ</textarea>
+        <textarea rows="1" id="hop_t2" class="title-input title-lg">ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH</textarea>
+        <textarea rows="1" id="hop_t3" class="title-input">NHIỆM KỲ (2020-2025)</textarea>
+        <textarea rows="1" id="hop_t4" class="title-input">-----</textarea>
+        <textarea rows="1" id="hop_t5" class="title-input title-lg">HỘP SỐ 01</textarea>
+      </div>
+
+      <table class="word-table hop-table">
+        <thead id="hopHead"></thead>
+        <tbody id="hopBody"></tbody>
+      </table>
+    </div>
+
+    <!-- KHUÔN 3: BẢNG KÊ ĐVBQ (A4 NGANG) -->
+    <div id="sheet-bangke" class="paper paper-landscape">
+      <div class="paper-titles">
+        <textarea rows="1" id="bk_t1" class="title-input title-lg">BẢNG KÊ ĐƠN VỊ BẢO QUẢN PHÔNG LƯU TRỮ</textarea>
+        <textarea rows="1" id="bk_t2" class="title-input">ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH NHIỆM KỲ (2020-2025)</textarea>
+      </div>
+
+      <table class="word-table bk-table">
+        <thead id="bkHead"></thead>
+        <tbody id="bkBody"></tbody>
+      </table>
+    </div>
+
+    <!-- KHUÔN 4: BÌA MỤC LỤC HỒ SƠ (A4 NGANG) -->
+    <div id="sheet-bia" class="paper paper-landscape paper-bia">
+      <div class="bia-frame">
+        <div class="bia-top">
+          <textarea rows="1" id="bia_l1" class="bia-input bia-18">ĐẢNG BỘ TỈNH BÌNH PHƯỚC</textarea>
+          <textarea rows="1" id="bia_l2" class="bia-input bia-18 bold">ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH</textarea>
+          <textarea rows="1" id="bia_l3" class="bia-input bia-18 bold">***********************</textarea>
+        </div>
+        <div class="bia-mid">
+          <textarea rows="1" id="bia_l4" class="bia-input bia-26 bold">MỤC LỤC HỒ SƠ</textarea>
+          <textarea rows="1" id="bia_l5" class="bia-input bia-20">PHÔNG LƯU TRỮ ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH</textarea>
+          <textarea rows="1" id="bia_l6" class="bia-input bia-20">(NHIỆM KỲ 2020-2025)</textarea>
+        </div>
+        <div class="bia-bottom">
+          <div class="bia-meta-left">
+            <div>Phông số: <input type="text" id="bia_phong" class="bia-inline" value="01" /></div>
+            <div>MLHS: <input type="text" id="bia_mlhs" class="bia-inline" value="01" /></div>
+            <div>Số trang: <input type="text" id="bia_trang" class="bia-inline" value="" /></div>
+          </div>
+          <div class="bia-meta-right">
+            <div>Thời hạn bảo quản</div>
+            <div><input type="text" id="bia_thoihan" class="bia-inline center" value="" /></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KHUÔN 5: DÁN GÁY HỒ SƠ -->
+    <div id="sheet-dangay" class="paper paper-portrait">
+      <div class="dangay-grid" id="dangayGrid"></div>
+    </div>
+
+    <!-- KHUÔN 6: DÁN NHÃN HỘP -->
+    <div id="sheet-nhanhop" class="paper paper-portrait">
+      <div class="dangay-grid" id="nhanhopGrid"></div>
+    </div>
+  </main>
+
+  <!-- WORD-STYLE FLOATING FIND & REPLACE BAR (Ctrl+F / Ctrl+H) -->
+  <div id="findBar" class="find-bar hidden">
+    <div class="find-row">
+      <div class="find-input-wrap">
+        <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="findInput" placeholder="Tìm kiếm trong trang... (Enter)" />
+        <span id="findCount" class="find-count">0/0</span>
+      </div>
+      <button type="button" class="fbtn" id="btnFindPrev" title="Kết quả trước (Shift+Enter)">▲</button>
+      <button type="button" class="fbtn" id="btnFindNext" title="Kết quả tiếp (Enter)">▼</button>
+      <button type="button" class="fbtn" id="btnToggleReplace" title="Mở/Đóng Thay thế (Ctrl+H)">⇄</button>
+      <button type="button" class="fbtn" id="btnCloseFind" title="Đóng (Esc)">✕</button>
+    </div>
+    <div id="replaceRow" class="find-row hidden" style="margin-top:6px">
+      <div class="find-input-wrap">
+        <input type="text" id="replaceInput" placeholder="Thay thế bằng..." />
+      </div>
+      <button type="button" class="btn btn-sm btn-outline" id="btnReplaceOne">Thay</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btnReplaceAll">Thay tất cả</button>
+    </div>
+    <div class="find-opts">
+      <label class="chk" style="font-size:11.5px"><input type="checkbox" id="chkFindCase" /> Phân biệt HOA/thường (Aa)</label>
+      <label class="chk" style="font-size:11.5px"><input type="checkbox" id="chkFindWord" /> Khớp nguyên từ</label>
+    </div>
+  </div>
+
+  <!-- MODAL: PRINT & PREVIEW STUDIO -->
+  <div id="modalPrint" class="modal hidden">
+    <div class="print-studio">
+      <!-- LEFT PANEL: SETTINGS -->
+      <div class="print-sidebar">
+        <div class="print-header">
+          <div class="print-header-title">
+            <span class="print-icon-badge">
+              <svg class="ic" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            </span>
+            <div>
+              <h3>Xuất máy in</h3>
+              <div class="print-header-sub">Xem trước chuẩn Word 1:1</div>
+            </div>
+          </div>
+          <button type="button" class="btn-icon-close" onclick="closeModal('modalPrint')" title="Đóng">
+            <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="print-body">
+          <div class="print-info-bar" id="printPageInfo">Đang đếm số trang...</div>
+
+          <div class="print-field">
+            <label>Máy in &amp; Số bản</label>
+            <div style="display:flex;gap:8px">
+              <select id="selPrinter" class="modal-input" style="flex:1;min-width:0"></select>
+              <input type="number" id="inpCopies" class="modal-input" value="1" min="1" max="50" style="width:68px;text-align:center" title="Số bản in" />
+            </div>
+          </div>
+
+          <div class="print-field">
+            <label>Chọn chế độ in</label>
+            <div class="mode-cards">
+              <label class="mode-card">
+                <input type="radio" name="printMode" value="single_page" checked />
+                <svg class="ic mode-ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <div>
+                  <b>In từng tờ</b>
+                  <div class="mode-sub">Nhấp 1 lần chỉ in đúng 1 tờ đang chọn</div>
+                </div>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="printMode" value="manual_duplex" />
+                <svg class="ic mode-ic" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                <div>
+                  <b>In 2 mặt thủ công</b>
+                  <div class="mode-sub">Bước 1: 1, 3, 5... → Lật giấy → Bước 2: 2, 4, 6...</div>
+                </div>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="printMode" value="auto_duplex" />
+                <svg class="ic mode-ic" viewBox="0 0 24 24"><rect x="8" y="2" width="12" height="16" rx="2"/><path d="M4 6v14a2 2 0 0 0 2 2h10"/></svg>
+                <div>
+                  <b>In 2 mặt tự động</b>
+                  <div class="mode-sub">Chỉ hỗ trợ máy in 2 mặt (Duplex)</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- PANEL 1: IN TỪNG TỜ -->
+          <div id="panelSinglePage" class="action-box">
+            <div class="page-stepper">
+              <span>Trang cần in:</span>
+              <div class="stepper-ctrl">
+                <button type="button" class="btn btn-sm btn-outline" id="btnPrevPage">‹</button>
+                <input type="number" id="inpPageNum" class="modal-input" value="1" min="1" style="width:58px;text-align:center;font-weight:700" />
+                <span id="lblTotalPages" class="muted-sm">/ 1</span>
+                <button type="button" class="btn btn-sm btn-outline" id="btnNextPage">›</button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-export" id="btnPrintOnePage" style="width:100%;padding:10px;justify-content:center;margin-top:10px">
+              <svg class="ic" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              <span id="lblBtnOnePage">IN TRANG 1 (1 TỜ)</span>
+            </button>
+          </div>
+
+          <!-- PANEL 2: IN 2 MẶT THỦ CÔNG -->
+          <div id="panelManualDuplex" class="action-box hidden">
+            <div class="manual-guide" id="manualGuide">
+              Bấm <b>Bước 1</b> để in 1, 3, 5... → Lật giấy → Bấm <b>Bước 2</b> để in 2, 4, 6...
+            </div>
+            <div class="manual-btns" style="margin-top:10px">
+              <button type="button" class="btn btn-primary" id="btnPrintOdd">Bước 1: 1, 3, 5...</button>
+              <button type="button" class="btn btn-export" id="btnPrintEven">Bước 2: 2, 4, 6...</button>
+            </div>
+            <label class="chk" style="margin-top:9px;font-size:12px;color:#475569">
+              <input type="checkbox" id="chkReverseEven" />
+              Đảo ngược thứ tự mặt chẵn (vd: 4 → 2)
+            </label>
+          </div>
+
+          <!-- PANEL 3: IN 2 MẶT TỰ ĐỘNG -->
+          <div id="panelAutoDuplex" class="action-box hidden">
+            <div class="manual-guide">Chỉ dùng khi máy in của bạn có hỗ trợ in 2 mặt tự động.</div>
+            <button type="button" class="btn btn-export" id="btnPrintAll" style="width:100%;padding:10px;justify-content:center;margin-top:10px">
+              <svg class="ic" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              IN TOÀN BỘ 2 MẶT
+            </button>
+          </div>
+        </div>
+
+        <div class="print-footer">
+          <button type="button" class="btn btn-sm btn-outline" id="btnOpenInWord">
+            <svg class="ic-sm" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            Mở Word
+          </button>
+          <button type="button" class="btn btn-sm btn-outline" id="btnPrintBrowser">
+            <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            In trình duyệt
+          </button>
+        </div>
+      </div>
+
+      <!-- RIGHT PANEL: INSTANT + EXACT WORD PDF PREVIEW -->
+      <div class="print-preview-pane">
+        <div class="preview-topbar">
+          <div class="preview-title">
+            <svg class="ic-sm" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span id="previewStatusLabel">Xem trước bản in</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <a id="btnDownloadPdf" class="btn btn-sm btn-outline hidden" download="xem_truoc.pdf" style="text-decoration:none">
+              <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Tải PDF
+            </a>
+            <button type="button" class="btn btn-sm btn-outline" id="btnRefreshPreview">
+              <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              Tải lại
+            </button>
+          </div>
+        </div>
+        <div class="preview-stage" id="previewStage">
+          <div id="previewInstantWrap" class="preview-instant-wrap hidden"></div>
+          <div class="preview-loading" id="previewLoading">
+            <div class="spinner"></div>
+            <div>Đang dựng bản xem trước chuẩn Word 1:1...</div>
+          </div>
+          <iframe id="previewFrame" class="preview-frame hidden" title="Print Preview"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: AI PHOTO OCR SCANNER -->
+  <div id="modalOcr" class="modal hidden">
+    <div class="modal-box" style="max-width:600px">
+      <div class="modal-head-row">
+        <h3 class="modal-title" style="margin:0">
+          <span class="modal-icon-circle blue">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          </span>
+          Nhập nhanh từ ảnh chụp văn bản (AI)
+        </h3>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalOcr')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="ocr-warn">
+        <b>Lưu ý bảo mật:</b> Chỉ dùng cho văn bản thường. <b>Không chụp văn bản đóng dấu MẬT / TỐI MẬT</b>.
+      </div>
+
+      <div class="print-field" style="margin-top:10px">
+        <label style="display:flex;justify-content:space-between;align-items:center">
+          <span>Gemini API Key (miễn phí, chỉ cần nhập 1 lần)</span>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#2563eb;font-weight:600;text-decoration:none;font-size:11.5px">Lấy key miễn phí ↗</a>
+        </label>
+        <div style="display:flex;gap:6px">
+          <input type="password" id="inpGeminiKey" class="modal-input" style="flex:1" placeholder="Dán mã AIza... vào đây" />
+          <button type="button" class="btn btn-sm btn-outline" id="btnSaveGeminiKey">Lưu Key</button>
+        </div>
+        <div id="ocrKeyStatus" style="font-size:11.5px;color:#64748b;margin-top:4px"></div>
+      </div>
+
+      <div id="ocrDropzone" class="ocr-dropzone">
+        <svg class="ic" style="width:28px;height:28px;color:#2563eb" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <div style="font-weight:700;color:#0f172a">Kéo thả 1 hoặc nhiều ảnh vào đây · hoặc bấm để chọn ảnh</div>
+        <div style="font-size:12px;color:#64748b">Cũng hỗ trợ bấm <b>Ctrl + V</b> để dán ảnh trực tiếp từ Zalo / ảnh chụp màn hình</div>
+        <input type="file" id="ocrFileInput" accept="image/*" multiple hidden />
+      </div>
+
+      <div id="ocrQueue" class="ocr-queue"></div>
+
+      <div class="modal-actions" style="margin-top:12px">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modalOcr')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SAVE DRAFT (MODERN) -->
+  <div id="modalSave" class="modal hidden">
+    <div class="modal-box" style="max-width:460px">
+      <div class="modal-head-row">
+        <h3 class="modal-title" style="margin:0">
+          <span class="modal-icon-circle blue">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          </span>
+          Lưu bản nháp
+        </h3>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalSave')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="save-meta-row" id="saveMetaRow"></div>
+      <div class="print-field" style="margin-top:12px">
+        <label>Tên bản lưu</label>
+        <input type="text" id="inpSaveName" class="modal-input" style="width:100%;padding:9px 11px" placeholder="Nhập tên dễ nhớ (vd: Kế hoạch 2025 - Hộp 01)..." />
+      </div>
+      <div class="modal-actions" style="margin-top:16px">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modalSave')">Hủy</button>
+        <button type="button" class="btn btn-outline hidden" id="btnSaveAsNew">Lưu bản mới</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmSave">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+          <span id="lblConfirmSave">Lưu lại</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SAVED DRAFTS MANAGER -->
+  <div id="modalDrafts" class="modal hidden">
+    <div class="modal-box" style="max-width:720px">
+      <div class="modal-head-row">
+        <h3 class="modal-title" style="margin:0">
+          <span class="modal-icon-circle slate">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          </span>
+          Danh sách bản đã lưu
+        </h3>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalDrafts')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="draft-toolbar">
+        <div class="search-box">
+          <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="draftSearch" placeholder="Tìm theo tên bản lưu..." />
+        </div>
+        <div class="filter-pills" id="draftFilterPills">
+          <button type="button" class="fpill active" data-f="all">Tất cả</button>
+          <button type="button" class="fpill" data-f="mlvb">Mục lục VB</button>
+          <button type="button" class="fpill" data-f="hop">Hộp số</button>
+          <button type="button" class="fpill" data-f="bangke">Bảng kê</button>
+          <button type="button" class="fpill" data-f="bia">Bìa</button>
+          <button type="button" class="fpill" data-f="dangay">Dán gáy</button>
+        </div>
+      </div>
+
+      <div id="draftList" class="draft-list"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modalDrafts')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

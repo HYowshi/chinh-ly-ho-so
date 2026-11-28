@@ -1,0 +1,954 @@
+"""
+1:1 Template-Cloning OOXML (.docx) Exporter for Archival Cataloging.
+Enforces exact A4 (21cm x 29.7cm), Margins (Top 2cm, Bottom 2cm, Left 2cm, Right 1.4cm, Gutter 0cm),
+Times New Roman typography, automatic Word STT numbering (1., 2., 3.), and centered bottom page numbers.
+"""
+import copy
+import io
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+TEMPLATES_DIR = Path(__file__).resolve().parent / 'templates'
+
+W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+W = f'{{{W_NS}}}'
+R = f'{{{R_NS}}}'
+
+NAMESPACES = {
+    'wpc': 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas',
+    'cx': 'http://schemas.microsoft.com/office/drawing/2014/chartex',
+    'mc': 'http://schemas.openxmlformats.org/markup-compatibility/2006',
+    'o': 'urn:schemas-microsoft-com:office:office',
+    'r': R_NS,
+    'm': 'http://schemas.openxmlformats.org/officeDocument/2006/math',
+    'v': 'urn:schemas-microsoft-com:vml',
+    'wp14': 'http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing',
+    'wp': 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+    'w10': 'urn:schemas-microsoft-com:office:word',
+    'w': W_NS,
+    'w14': 'http://schemas.microsoft.com/office/word/2010/wordprocessingml',
+    'w15': 'http://schemas.microsoft.com/office/word/2012/wordprocessingml',
+    'w16se': 'http://schemas.microsoft.com/office/word/2015/wordml/symex',
+    'w16cid': 'http://schemas.microsoft.com/office/word/2016/wordml/cid',
+    'wpg': 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup',
+    'wpi': 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk',
+    'wne': 'http://schemas.microsoft.com/office/word/2006/wordml',
+    'wps': 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape',
+}
+for _prefix, _uri in NAMESPACES.items():
+    ET.register_namespace(_prefix, _uri)
+
+# Footer with conditional Word field: { IF { NUMPAGES } > 1 "{ PAGE }" "" }
+# Shows page numbers (1, 2, ...) ONLY when document has 2 or more pages!
+_RPR_FTR = '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>'
+FOOTER_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    '<w:p>'
+    '<w:pPr><w:jc w:val="center"/></w:pPr>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="begin"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:instrText xml:space="preserve"> IF </w:instrText></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="begin"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:instrText xml:space="preserve"> NUMPAGES </w:instrText></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="separate"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:t>1</w:t></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="end"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:instrText xml:space="preserve"> &gt; 1 "</w:instrText></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="begin"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="separate"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:t>1</w:t></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="end"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:instrText xml:space="preserve">" "" </w:instrText></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="separate"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:t></w:t></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="end"/></w:r>'
+    '</w:p>'
+    '</w:ftr>'
+).encode('utf-8')
+
+
+def _load_template(tpl_name):
+    path = TEMPLATES_DIR / tpl_name
+    entries = {}
+    with zipfile.ZipFile(path, 'r') as zf:
+        for info in zf.infolist():
+            entries[info.filename] = zf.read(info.filename)
+    root = ET.fromstring(entries['word/document.xml'])
+    return entries, root
+
+
+MC_IGNORABLE = '{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable'
+
+
+def _save_cloned_docx(entries, root):
+    for _prefix, _uri in NAMESPACES.items():
+        ET.register_namespace(_prefix, _uri)
+    if MC_IGNORABLE in root.attrib:
+        del root.attrib[MC_IGNORABLE]
+    xml_bytes = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for fname, data in entries.items():
+            if fname == 'word/document.xml':
+                zf.writestr(fname, xml_bytes)
+            else:
+                zf.writestr(fname, data)
+    return buf.getvalue()
+
+
+def _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134, right=794):
+    """Enforce exact A4 (21cm x 29.7cm) and margins (default: Top 2cm, Bottom 2cm, Left 2cm, Right 1.4cm, Gutter 0cm)."""
+    body = root.find(f'{W}body')
+    sectPr = body.find(f'{W}sectPr')
+    if sectPr is None:
+        sectPr = ET.SubElement(body, f'{W}sectPr')
+    pgSz = sectPr.find(f'{W}pgSz')
+    if pgSz is None:
+        pgSz = ET.SubElement(sectPr, f'{W}pgSz')
+    if landscape:
+        pgSz.set(f'{W}w', '16838')
+        pgSz.set(f'{W}h', '11906')
+        pgSz.set(f'{W}orient', 'landscape')
+    else:
+        pgSz.set(f'{W}w', '11906')
+        pgSz.set(f'{W}h', '16838')
+        if f'{W}orient' in pgSz.attrib:
+            del pgSz.attrib[f'{W}orient']
+
+    pgMar = sectPr.find(f'{W}pgMar')
+    if pgMar is None:
+        pgMar = ET.SubElement(sectPr, f'{W}pgMar')
+    pgMar.set(f'{W}top', str(top))
+    pgMar.set(f'{W}bottom', str(bottom))
+    pgMar.set(f'{W}left', str(left))
+    pgMar.set(f'{W}right', str(right))
+    pgMar.set(f'{W}gutter', '0')
+
+
+def _add_page_number_footer(entries, root):
+    """Attach a centered Times New Roman page number footer (1, 2, ...) to the document."""
+    entries['word/footer_pagenum.xml'] = FOOTER_XML
+
+    # 1. Register content type
+    ct_ns = 'http://schemas.openxmlformats.org/package/2006/content-types'
+    ET.register_namespace('', ct_ns)
+    ct_root = ET.fromstring(entries['[Content_Types].xml'])
+    exists = any(el.attrib.get('PartName') == '/word/footer_pagenum.xml' for el in ct_root)
+    if not exists:
+        ov = ET.SubElement(ct_root, f'{{{ct_ns}}}Override')
+        ov.set('PartName', '/word/footer_pagenum.xml')
+        ov.set('ContentType', 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml')
+    entries['[Content_Types].xml'] = ET.tostring(ct_root, encoding='utf-8', xml_declaration=True)
+
+    # 2. Add relationship in word/_rels/document.xml.rels
+    rel_ns = 'http://schemas.openxmlformats.org/package/2006/relationships'
+    ET.register_namespace('', rel_ns)
+    rels_root = ET.fromstring(entries['word/_rels/document.xml.rels'])
+    rid = 'rIdFooterPageNum'
+    if not any(el.attrib.get('Id') == rid for el in rels_root):
+        rel = ET.SubElement(rels_root, f'{{{rel_ns}}}Relationship')
+        rel.set('Id', rid)
+        rel.set('Type', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer')
+        rel.set('Target', 'footer_pagenum.xml')
+    entries['word/_rels/document.xml.rels'] = ET.tostring(rels_root, encoding='utf-8', xml_declaration=True)
+
+    # 3. Reference in sectPr
+    body = root.find(f'{W}body')
+    sectPr = body.find(f'{W}sectPr')
+    if sectPr is not None:
+        for old_ref in list(sectPr.findall(f'{W}footerReference')):
+            sectPr.remove(old_ref)
+        fref = ET.Element(f'{W}footerReference')
+        fref.set(f'{W}type', 'default')
+        fref.set(f'{R}id', rid)
+        sectPr.insert(0, fref)
+
+    # 4. Ensure Word auto-updates fields (so IF NUMPAGES > 1 calculates immediately on open/print)
+    if 'word/settings.xml' in entries:
+        for _prefix, _uri in NAMESPACES.items():
+            ET.register_namespace(_prefix, _uri)
+        set_root = ET.fromstring(entries['word/settings.xml'])
+        if MC_IGNORABLE in set_root.attrib:
+            del set_root.attrib[MC_IGNORABLE]
+        if set_root.find(f'{W}updateFields') is None:
+            uf = ET.SubElement(set_root, f'{W}updateFields')
+            uf.set(f'{W}val', 'true')
+        entries['word/settings.xml'] = ET.tostring(set_root, encoding='utf-8', xml_declaration=True)
+
+
+def _get_first_rpr(p_elem):
+    for r in p_elem.findall(f'{W}r'):
+        rpr = r.find(f'{W}rPr')
+        if rpr is not None:
+            return copy.deepcopy(rpr)
+    ppr = p_elem.find(f'{W}pPr')
+    if ppr is not None:
+        rpr = ppr.find(f'{W}rPr')
+        if rpr is not None:
+            return copy.deepcopy(rpr)
+    return None
+
+
+def _set_para_text(p_elem, text, strip_numpr=False):
+    rpr = _get_first_rpr(p_elem)
+    ppr = p_elem.find(f'{W}pPr')
+    if strip_numpr and ppr is not None:
+        numpr = ppr.find(f'{W}numPr')
+        if numpr is not None:
+            ppr.remove(numpr)
+
+    for child in list(p_elem):
+        if child.tag != f'{W}pPr':
+            p_elem.remove(child)
+
+    if text is not None and str(text) != '':
+        run = ET.SubElement(p_elem, f'{W}r')
+        if rpr is not None:
+            run.append(rpr)
+        lines = str(text).split('\n')
+        for idx, line in enumerate(lines):
+            if idx > 0:
+                ET.SubElement(run, f'{W}br')
+            t = ET.SubElement(run, f'{W}t')
+            t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+            t.text = line
+
+
+def _apply_styled_titles(body, titles_list):
+    """
+    Replace all title paragraphs before the first <w:tbl> with the dynamic styled list:
+    titles_list = [{'text': ..., 'bold': True, 'italic': False, 'underline': False, 'size': 14, 'align': 'center'}, ...]
+    """
+    if not titles_list:
+        return
+    tbl = body.find(f'{W}tbl')
+    if tbl is None:
+        return
+    existing = []
+    for ch in list(body):
+        if ch is tbl:
+            break
+        if ch.tag == f'{W}p':
+            txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+            if txt:
+                existing.append(ch)
+    if not existing:
+        return
+    proto_p = copy.deepcopy(existing[0])
+    # Remove old title paragraphs before table (keep 1 empty spacing paragraph if any right before tbl)
+    insert_idx = list(body).index(existing[0])
+    for p in existing:
+        body.remove(p)
+
+    for offset, item in enumerate(titles_list):
+        txt = str(item.get('text', '')).strip()
+        if not txt:
+            continue
+        p_el = copy.deepcopy(proto_p)
+        _set_para_text(p_el, txt)
+        # Apply alignment
+        pPr = p_el.find(f'{W}pPr')
+        if pPr is None:
+            pPr = ET.Element(f'{W}pPr')
+            p_el.insert(0, pPr)
+        jc = pPr.find(f'{W}jc')
+        if jc is None:
+            jc = ET.SubElement(pPr, f'{W}jc')
+        jc.set(f'{W}val', item.get('align', 'center'))
+
+        # Apply run formatting (bold, italic, underline, size)
+        sz_val = str(int(round(float(item.get('size', 14)) * 2)))
+        for r_el in p_el.findall(f'{W}r'):
+            rPr = r_el.find(f'{W}rPr')
+            if rPr is None:
+                rPr = ET.Element(f'{W}rPr')
+                r_el.insert(0, rPr)
+            # Bold
+            for b_tag in (f'{W}b', f'{W}bCs'):
+                b_el = rPr.find(b_tag)
+                if item.get('bold', True):
+                    if b_el is None:
+                        b_el = ET.SubElement(rPr, b_tag)
+                    elif f'{W}val' in b_el.attrib:
+                        del b_el.attrib[f'{W}val']
+                else:
+                    if b_el is None:
+                        b_el = ET.SubElement(rPr, b_tag)
+                    b_el.set(f'{W}val', '0')
+            # Italic
+            for i_tag in (f'{W}i', f'{W}iCs'):
+                i_el = rPr.find(i_tag)
+                if item.get('italic', False):
+                    if i_el is None:
+                        ET.SubElement(rPr, i_tag)
+                elif i_el is not None:
+                    rPr.remove(i_el)
+            # Underline
+            u_el = rPr.find(f'{W}u')
+            if item.get('underline', False):
+                if u_el is None:
+                    u_el = ET.SubElement(rPr, f'{W}u')
+                u_el.set(f'{W}val', 'single')
+            elif u_el is not None:
+                rPr.remove(u_el)
+            # Font size
+            for s_tag in (f'{W}sz', f'{W}szCs'):
+                s_el = rPr.find(s_tag)
+                if s_el is None:
+                    s_el = ET.SubElement(rPr, s_tag)
+                s_el.set(f'{W}val', sz_val)
+            # Font color
+            col_hex = str(item.get('color') or '').lstrip('#').upper()
+            if len(col_hex) == 6:
+                c_el = rPr.find(f'{W}color')
+                if c_el is None:
+                    c_el = ET.SubElement(rPr, f'{W}color')
+                c_el.set(f'{W}val', col_hex)
+        body.insert(insert_idx + offset, p_el)
+
+
+def _set_cell_text(tc_elem, text, strip_numpr=False):
+    paras = tc_elem.findall(f'{W}p')
+    if not paras:
+        p = ET.SubElement(tc_elem, f'{W}p')
+        _set_para_text(p, text, strip_numpr=strip_numpr)
+        return
+    first_p = paras[0]
+    for extra_p in paras[1:]:
+        tc_elem.remove(extra_p)
+    _set_para_text(first_p, text, strip_numpr=strip_numpr)
+
+
+def _set_tc_width(tc_elem, width_twips):
+    tcPr = tc_elem.find(f'{W}tcPr')
+    if tcPr is None:
+        tcPr = ET.Element(f'{W}tcPr')
+        tc_elem.insert(0, tcPr)
+    tcW = tcPr.find(f'{W}tcW')
+    if tcW is None:
+        tcW = ET.SubElement(tcPr, f'{W}tcW')
+    tcW.set(f'{W}w', str(int(width_twips)))
+    tcW.set(f'{W}type', 'dxa')
+
+
+def _set_tc_align(tc_elem, align):
+    p = tc_elem.find(f'{W}p')
+    if p is None:
+        return
+    pPr = p.find(f'{W}pPr')
+    if pPr is None:
+        pPr = ET.Element(f'{W}pPr')
+        p.insert(0, pPr)
+    jc = pPr.find(f'{W}jc')
+    if jc is None:
+        jc = ET.SubElement(pPr, f'{W}jc')
+    jc.set(f'{W}val', align)
+
+
+def _compute_twip_widths(columns, total_twips):
+    """Distribute total_twips proportionally across columns based on width_pct."""
+    pcts = [max(4.0, float(c.get('width_pct') or 12.0)) for c in columns]
+    s = sum(pcts) or 100.0
+    widths = [int(round(total_twips * p / s)) for p in pcts]
+    if widths:
+        widths[-1] += total_twips - sum(widths)
+    return widths
+
+
+def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=None):
+    total_w = sum(col_widths)
+    tblPr = tbl.find(f'{W}tblPr')
+    if tblPr is not None:
+        tblW = tblPr.find(f'{W}tblW')
+        if tblW is not None:
+            tblW.set(f'{W}w', str(total_w))
+            tblW.set(f'{W}type', 'dxa')
+        if tbl_ind is not None:
+            ind_el = tblPr.find(f'{W}tblInd')
+            if ind_el is not None:
+                ind_el.set(f'{W}w', str(tbl_ind))
+                ind_el.set(f'{W}type', 'dxa')
+    tblGrid = tbl.find(f'{W}tblGrid')
+    if tblGrid is not None:
+        for ch in list(tblGrid):
+            tblGrid.remove(ch)
+        for w in col_widths:
+            gc = ET.SubElement(tblGrid, f'{W}gridCol')
+            gc.set(f'{W}w', str(w))
+
+
+def _build_dynamic_header_row(orig_hdr_tr, columns, col_widths, force_sz_val=None):
+    """Rebuild header row with exact column count, custom titles, and widths."""
+    tcs = orig_hdr_tr.findall(f'{W}tc')
+    proto_tc = copy.deepcopy(tcs[1] if len(tcs) > 1 else tcs[0])
+    for old_tc in tcs:
+        orig_hdr_tr.remove(old_tc)
+    for col, w in zip(columns, col_widths):
+        tc = copy.deepcopy(proto_tc)
+        _set_tc_width(tc, w)
+        _set_cell_text(tc, col.get('label', ''), strip_numpr=True)
+        _set_tc_align(tc, 'center')
+        if force_sz_val:
+            for r_el in tc.findall(f'.//{W}r'):
+                rPr = r_el.find(f'{W}rPr')
+                if rPr is None:
+                    rPr = ET.Element(f'{W}rPr')
+                    r_el.insert(0, rPr)
+                for tag in (f'{W}sz', f'{W}szCs'):
+                    sz_el = rPr.find(tag)
+                    if sz_el is None:
+                        sz_el = ET.SubElement(rPr, tag)
+                    sz_el.set(f'{W}val', str(force_sz_val))
+        orig_hdr_tr.append(tc)
+
+
+def _apply_cell_style_docx(tc_elem, st):
+    """Apply custom per-cell formatting (bold, italic, underline, color, size, align) to a Word table cell."""
+    if not st:
+        return
+    if st.get('align'):
+        _set_tc_align(tc_elem, st['align'])
+    for r_el in tc_elem.findall(f'.//{W}r'):
+        rPr = r_el.find(f'{W}rPr')
+        if rPr is None:
+            rPr = ET.Element(f'{W}rPr')
+            r_el.insert(0, rPr)
+        if 'bold' in st:
+            for b_tag in (f'{W}b', f'{W}bCs'):
+                b_el = rPr.find(b_tag)
+                if st['bold']:
+                    if b_el is None:
+                        ET.SubElement(rPr, b_tag)
+                    elif f'{W}val' in b_el.attrib:
+                        del b_el.attrib[f'{W}val']
+                else:
+                    if b_el is None:
+                        b_el = ET.SubElement(rPr, b_tag)
+                    b_el.set(f'{W}val', '0')
+        if 'italic' in st:
+            for i_tag in (f'{W}i', f'{W}iCs'):
+                i_el = rPr.find(i_tag)
+                if st['italic']:
+                    if i_el is None:
+                        ET.SubElement(rPr, i_tag)
+                elif i_el is not None:
+                    rPr.remove(i_el)
+        if 'underline' in st:
+            u_el = rPr.find(f'{W}u')
+            if st['underline']:
+                if u_el is None:
+                    u_el = ET.SubElement(rPr, f'{W}u')
+                u_el.set(f'{W}val', 'single')
+            elif u_el is not None:
+                rPr.remove(u_el)
+        if st.get('size'):
+            sz_val = str(int(round(float(st['size']) * 2)))
+            for s_tag in (f'{W}sz', f'{W}szCs'):
+                s_el = rPr.find(s_tag)
+                if s_el is None:
+                    s_el = ET.SubElement(rPr, s_tag)
+                s_el.set(f'{W}val', sz_val)
+        col_hex = str(st.get('color') or '').lstrip('#').upper()
+        if len(col_hex) == 6:
+            c_el = rPr.find(f'{W}color')
+            if c_el is None:
+                c_el = ET.SubElement(rPr, f'{W}color')
+            c_el.set(f'{W}val', col_hex)
+
+
+def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt_numpr=True, cell_styles=None):
+    """Build a table data row matching arbitrary dynamic columns without breaking layout."""
+    row_el = copy.deepcopy(proto_tr)
+    orig_tcs = row_el.findall(f'{W}tc')
+    proto_stt_tc = copy.deepcopy(orig_tcs[0])
+    proto_data_tc = copy.deepcopy(orig_tcs[1] if len(orig_tcs) > 1 else orig_tcs[0])
+    for old_tc in orig_tcs:
+        row_el.remove(old_tc)
+
+    cell_styles = cell_styles or {}
+    for col, w, val in zip(columns, col_widths, cell_values):
+        is_stt = bool(col.get('is_stt'))
+        tc = copy.deepcopy(proto_stt_tc if (is_stt and keep_stt_numpr) else proto_data_tc)
+        _set_tc_width(tc, w)
+        if is_stt and keep_stt_numpr:
+            _set_cell_text(tc, '', strip_numpr=False)
+        else:
+            _set_cell_text(tc, val, strip_numpr=True)
+            _set_tc_align(tc, col.get('align') or ('left' if col.get('key') in ('trich_yeu', 'noi_dung', 'ten_dvbq') else 'center'))
+            if col['key'] in cell_styles:
+                _apply_cell_style_docx(tc, cell_styles[col['key']])
+        row_el.append(tc)
+    return row_el
+
+
+# ==============================================================================
+# KHUÔN 1: MỤC LỤC TÀI LIỆU VĂN BẢN
+# Exact A4 Portrait | Margins: Top 2cm, Bottom 2cm, Left 2cm, Right 1.4cm
+# Dynamic columns supported (add/delete/rename) | Auto STT (<w:numPr>) + Footer
+# ==============================================================================
+DEFAULT_MLVB_COLS = [
+    {'key': 'stt', 'label': 'Số\nTT', 'width_pct': 5.8, 'align': 'center', 'is_stt': True},
+    {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu\nvăn bản', 'width_pct': 14.1, 'align': 'center'},
+    {'key': 'ngay_thang', 'label': 'Ngày tháng\nvăn bản', 'width_pct': 12.4, 'align': 'center'},
+    {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 36.8, 'align': 'left'},
+    {'key': 'tac_gia', 'label': 'Tác giả\nvăn bản', 'width_pct': 9.8, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 7.2, 'align': 'center'},
+    {'key': 'ban_chinh_sao', 'label': 'Bản chính\n/Bản sao', 'width_pct': 7.4, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 6.5, 'align': 'center'},
+]
+
+
+def render_mlvb(data):
+    entries, root = _load_template('tpl_mlvb.docx')
+    _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134, right=794)
+    _add_page_number_footer(entries, root)
+
+    body = root.find(f'{W}body')
+    if data.get('titles'):
+        _apply_styled_titles(body, data['titles'])
+    else:
+        title_paras = []
+        for ch in body:
+            if ch.tag == f'{W}tbl':
+                break
+            if ch.tag == f'{W}p':
+                txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+                if txt:
+                    title_paras.append(ch)
+        if len(title_paras) >= 1:
+            _set_para_text(title_paras[0], data.get('title1', 'MỤC LỤC TÀI LIỆU VĂN BẢN'))
+        if len(title_paras) >= 2:
+            _set_para_text(title_paras[1], data.get('title2', ''))
+        if len(title_paras) >= 3:
+            _set_para_text(title_paras[2], data.get('title3', ''))
+
+    columns = data.get('columns') or DEFAULT_MLVB_COLS
+    col_widths = _compute_twip_widths(columns, 10772)  # 19.00 cm matching all 46 official samples
+
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=-601)
+    _build_dynamic_header_row(trs[0], columns, col_widths, force_sz_val='24')
+
+    proto_row = copy.deepcopy(trs[2])
+    for old_tr in trs[1:]:
+        tbl.remove(old_tr)
+
+    use_ditto = bool(data.get('use_ditto', True))
+    rows = data.get('rows', [])
+    prev_tg = None
+    prev_ban = None
+    data_keys = [c['key'] for c in columns if not c.get('is_stt')]
+
+    for r in rows:
+        if not any(str(r.get(k, '')).strip() for k in data_keys):
+            continue
+        vals = []
+        for col in columns:
+            k = col['key']
+            if col.get('is_stt'):
+                vals.append('')
+                continue
+            v = str(r.get(k, '')).strip()
+            if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
+                v = '0' + v
+            elif k == 'so_trang' and v.isdigit() and int(v) > 0:
+                v = f'{int(v):02d}'
+            elif k == 'tac_gia':
+                disp = '//' if (use_ditto and prev_tg and v and v == prev_tg) else v
+                if v and v != '//':
+                    prev_tg = v
+                v = disp
+            elif k == 'ban_chinh_sao':
+                disp = '//' if (use_ditto and prev_ban and v and v == prev_ban) else v
+                if v and v != '//':
+                    prev_ban = v
+                v = disp
+            vals.append(v)
+        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=True, cell_styles=r.get('_styles')))
+
+    if len(tbl.findall(f'{W}tr')) == 1:
+        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, [''] * len(columns), keep_stt_numpr=False))
+
+    return _save_cloned_docx(entries, root)
+
+
+
+# ==============================================================================
+# KHUÔN 2: MỤC LỤC HỘP SỐ (HỘP SỐ xx.docx)
+# ==============================================================================
+DEFAULT_HOP_COLS = [
+    {'key': 'stt', 'label': 'STT', 'width_pct': 12, 'align': 'center', 'is_stt': True},
+    {'key': 'noi_dung', 'label': 'NỘI DUNG', 'width_pct': 68, 'align': 'left'},
+    {'key': 'so_dvbq', 'label': 'HỒ SƠ\n(ĐVBQ)', 'width_pct': 20, 'align': 'center'},
+]
+
+
+def render_hop(data):
+    entries, root = _load_template('tpl_hop.docx')
+    body = root.find(f'{W}body')
+
+    if data.get('titles'):
+        _apply_styled_titles(body, data['titles'])
+    else:
+        title_paras = []
+        for ch in body:
+            if ch.tag == f'{W}tbl':
+                break
+            if ch.tag == f'{W}p':
+                txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+                if txt:
+                    title_paras.append(ch)
+        for idx, key in enumerate(['title1', 'title2', 'title3', 'title4', 'title5']):
+            if idx < len(title_paras) and key in data:
+                _set_para_text(title_paras[idx], data.get(key, ''))
+
+    columns = data.get('columns') or DEFAULT_HOP_COLS
+    col_widths = _compute_twip_widths(columns, 9923)
+
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    _rebuild_tbl_grid(tbl, col_widths)
+    _build_dynamic_header_row(trs[0], columns, col_widths)
+
+    proto_row = copy.deepcopy(trs[1])
+    for old_tr in trs[1:]:
+        tbl.remove(old_tr)
+
+    data_keys = [c['key'] for c in columns if not c.get('is_stt')]
+    for r in data.get('rows', []):
+        if not any(str(r.get(k, '')).strip() for k in data_keys):
+            continue
+        vals = ['' if c.get('is_stt') else str(r.get(c['key'], '')).strip() for c in columns]
+        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=True, cell_styles=r.get('_styles')))
+
+    return _save_cloned_docx(entries, root)
+
+
+
+# ==============================================================================
+# KHUÔN 3: BẢNG KÊ ĐƠN VỊ BẢO QUẢN (A4 Landscape, NO auto Số ĐVBQ)
+# ==============================================================================
+DEFAULT_BK_COLS = [
+    {'key': 'so_dvbq', 'label': 'Số ĐVBQ', 'width_pct': 8, 'align': 'center'},
+    {'key': 'ten_dvbq', 'label': 'TÊN ĐƠN VỊ BẢO QUẢN', 'width_pct': 39, 'align': 'left'},
+    {'key': 'ngay', 'label': 'NGÀY BẮT ĐẦU\nVÀ KẾT THÚC', 'width_pct': 18, 'align': 'center'},
+    {'key': 'so_to', 'label': 'SỐ TỜ', 'width_pct': 6, 'align': 'center'},
+    {'key': 'thoi_han', 'label': 'THỜI HẠN\nBẢO QUẢN', 'width_pct': 10, 'align': 'center'},
+    {'key': 'so_hop', 'label': 'SỐ HỘP', 'width_pct': 7, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 12, 'align': 'left'},
+]
+
+
+def render_bangke(data):
+    entries, root = _load_template('tpl_bangke.docx')
+    body = root.find(f'{W}body')
+
+    if data.get('titles'):
+        _apply_styled_titles(body, data['titles'])
+    else:
+        title_paras = []
+        for ch in body:
+            if ch.tag == f'{W}tbl':
+                break
+            if ch.tag == f'{W}p':
+                txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+                if txt:
+                    title_paras.append(ch)
+        if len(title_paras) >= 1:
+            _set_para_text(title_paras[0], data.get('title1', 'BẢNG KÊ ĐƠN VỊ BẢO QUẢN PHÔNG LƯU TRỮ'))
+        if len(title_paras) >= 2:
+            _set_para_text(title_paras[1], data.get('title2', ''))
+
+    columns = data.get('columns') or DEFAULT_BK_COLS
+    col_widths = _compute_twip_widths(columns, 15313)
+
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    _rebuild_tbl_grid(tbl, col_widths)
+    _build_dynamic_header_row(trs[0], columns, col_widths)
+
+    proto_group = copy.deepcopy(trs[1])
+    proto_data = copy.deepcopy(trs[2])
+    for old_tr in trs[1:]:
+        tbl.remove(old_tr)
+
+    data_keys = [c['key'] for c in columns]
+    for r in data.get('rows', []):
+        if r.get('is_group'):
+            grow = copy.deepcopy(proto_group)
+            gtcs = grow.findall(f'{W}tc')
+            c0 = copy.deepcopy(gtcs[0])
+            c1 = copy.deepcopy(gtcs[1] if len(gtcs) > 1 else gtcs[0])
+            for tc in gtcs:
+                grow.remove(tc)
+            _set_tc_width(c0, col_widths[0])
+            _set_cell_text(c0, '', strip_numpr=True)
+            grow.append(c0)
+            if len(col_widths) > 1:
+                _set_tc_width(c1, sum(col_widths[1:]))
+                tcPr = c1.find(f'{W}tcPr')
+                if tcPr is None:
+                    tcPr = ET.Element(f'{W}tcPr')
+                    c1.insert(0, tcPr)
+                gs = tcPr.find(f'{W}gridSpan')
+                if gs is None:
+                    gs = ET.SubElement(tcPr, f'{W}gridSpan')
+                gs.set(f'{W}val', str(len(col_widths) - 1))
+                _set_cell_text(c1, r.get('ten_dvbq', ''), strip_numpr=True)
+                grow.append(c1)
+            tbl.append(grow)
+        else:
+            if not any(str(r.get(k, '')).strip() for k in data_keys):
+                continue
+            vals = [str(r.get(c['key'], '')).strip() for c in columns]
+            tbl.append(_build_dynamic_data_row(proto_data, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
+
+    return _save_cloned_docx(entries, root)
+
+
+
+# ==============================================================================
+# KHUÔN 4: BÌA MỤC LỤC HỒ SƠ
+# ==============================================================================
+def render_bia(data):
+    entries, root = _load_template('tpl_bia.docx')
+    body = root.find(f'{W}body')
+    sectPr = body.find(f'{W}sectPr')
+    kept = []
+    seen_tbl = False
+    for ch in list(body):
+        if ch is sectPr:
+            continue
+        if not seen_tbl:
+            kept.append(ch)
+            if ch.tag == f'{W}tbl':
+                seen_tbl = True
+        else:
+            body.remove(ch)
+
+    if data.get('top_lines') or data.get('mid_lines'):
+        # Cleanly rebuild paragraphs before the bottom metadata table so cover ALWAYS fits on 1 page!
+        tbl = body.find(f'{W}tbl')
+        all_p_before_tbl = [ch for ch in list(body) if ch.tag == f'{W}p' and (tbl is None or list(body).index(ch) < list(body).index(tbl))]
+        proto_p = copy.deepcopy(all_p_before_tbl[0]) if all_p_before_tbl else ET.Element(f'{W}p')
+        for p in all_p_before_tbl:
+            body.remove(p)
+
+        def _make_bia_p(item):
+            p_el = copy.deepcopy(proto_p)
+            txt = str(item.get('text', ''))
+            _set_para_text(p_el, txt)
+            pPr = p_el.find(f'{W}pPr')
+            if pPr is None:
+                pPr = ET.Element(f'{W}pPr')
+                p_el.insert(0, pPr)
+            jc = pPr.find(f'{W}jc')
+            if jc is None:
+                jc = ET.SubElement(pPr, f'{W}jc')
+            jc.set(f'{W}val', item.get('align', 'center'))
+            sz_val = str(int(round(float(item.get('size', 18)) * 2)))
+            for r_el in p_el.findall(f'{W}r'):
+                rPr = r_el.find(f'{W}rPr')
+                if rPr is None:
+                    rPr = ET.Element(f'{W}rPr')
+                    r_el.insert(0, rPr)
+                for b_tag in (f'{W}b', f'{W}bCs'):
+                    b_el = rPr.find(b_tag)
+                    if item.get('bold', False):
+                        if b_el is None:
+                            ET.SubElement(rPr, b_tag)
+                        elif f'{W}val' in b_el.attrib:
+                            del b_el.attrib[f'{W}val']
+                    else:
+                        if b_el is None:
+                            b_el = ET.SubElement(rPr, b_tag)
+                        b_el.set(f'{W}val', '0')
+                for i_tag in (f'{W}i', f'{W}iCs'):
+                    i_el = rPr.find(i_tag)
+                    if item.get('italic', False):
+                        if i_el is None:
+                            ET.SubElement(rPr, i_tag)
+                    elif i_el is not None:
+                        rPr.remove(i_el)
+                u_el = rPr.find(f'{W}u')
+                if item.get('underline', False):
+                    if u_el is None:
+                        u_el = ET.SubElement(rPr, f'{W}u')
+                    u_el.set(f'{W}val', 'single')
+                elif u_el is not None:
+                    rPr.remove(u_el)
+                for s_tag in (f'{W}sz', f'{W}szCs'):
+                    s_el = rPr.find(s_tag)
+                    if s_el is None:
+                        s_el = ET.SubElement(rPr, s_tag)
+                    s_el.set(f'{W}val', sz_val)
+                col_hex = str(item.get('color') or '').lstrip('#').upper()
+                if len(col_hex) == 6:
+                    c_el = rPr.find(f'{W}color')
+                    if c_el is None:
+                        c_el = ET.SubElement(rPr, f'{W}color')
+                    c_el.set(f'{W}val', col_hex)
+            return p_el
+
+        def _make_blank_p(sz_pt=14):
+            p_el = copy.deepcopy(proto_p)
+            _set_para_text(p_el, '')
+            return p_el
+
+        new_ps = []
+        for item in (data.get('top_lines') or []):
+            if str(item.get('text', '')).strip():
+                new_ps.append(_make_bia_p(item))
+        new_ps.extend([_make_blank_p(), _make_blank_p()])
+        for item in (data.get('mid_lines') or []):
+            if str(item.get('text', '')).strip():
+                new_ps.append(_make_bia_p(item))
+        # Balanced spacer so bottom metadata table sits neatly on Page 1 (never overflows to Page 2!)
+        used_lines = len(new_ps)
+        spacer_count = max(2, 11 - used_lines)
+        for _ in range(spacer_count):
+            new_ps.append(_make_blank_p())
+
+        for idx, p_el in enumerate(new_ps):
+            body.insert(idx, p_el)
+    else:
+        # Trim excess empty paragraphs so legacy mode also fits cleanly on 1 page
+        tbl = body.find(f'{W}tbl')
+        empty_before_tbl = [
+            ch for ch in kept
+            if ch.tag == f'{W}p' and not ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+        ]
+        for extra_p in empty_before_tbl[5:]:
+            if extra_p in list(body):
+                body.remove(extra_p)
+        non_empty_p = [
+            ch for ch in kept
+            if ch.tag == f'{W}p' and ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+        ]
+        for idx, key in enumerate(['line1', 'line2', 'line3', 'line4', 'line5', 'line6']):
+            if idx < len(non_empty_p) and key in data:
+                _set_para_text(non_empty_p[idx], data.get(key, ''))
+
+    tbl = body.find(f'{W}tbl')
+    if tbl is not None:
+        tcs = tbl.findall(f'.//{W}tc')
+        if tcs:
+            paras = tcs[0].findall(f'{W}p')
+            if len(paras) >= 1:
+                _set_para_text(paras[0], f"Phông số: {data.get('phong_so', '')}")
+            if len(paras) >= 2:
+                _set_para_text(paras[1], f"MLHS: {data.get('mlhs', '')}")
+            if len(paras) >= 3:
+                _set_para_text(paras[2], f"Số trang: {data.get('so_trang', '')}")
+        if len(tcs) >= 3:
+            paras_r = tcs[2].findall(f'{W}p')
+            if len(paras_r) >= 2:
+                _set_para_text(paras_r[1], data.get('thoi_han', ''))
+
+    return _save_cloned_docx(entries, root)
+
+
+
+# ==============================================================================
+# KHUÔN 5: DÁN GÁY HỒ SƠ (2 cột x 4 hàng/trang)
+# ==============================================================================
+def render_dangay(data):
+    entries, root = _load_template('tpl_dangay.docx')
+    body = root.find(f'{W}body')
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    proto_row = copy.deepcopy(trs[0])
+    proto_tc = copy.deepcopy(proto_row.findall(f'{W}tc')[0])
+    for old_tr in trs:
+        tbl.remove(old_tr)
+
+    labels = data.get('labels', [])
+    if len(labels) % 2 == 1:
+        labels = labels + [None]
+
+    def fill_cell(tc, item):
+        paras = [p for p in tc.findall(f'{W}p') if ''.join(x.text or '' for x in p.findall(f'.//{W}t')).strip()]
+        if not item:
+            for p in tc.findall(f'{W}p'):
+                _set_para_text(p, '')
+            return
+        vals = [
+            item.get('l1', 'TÀI LIỆU LƯU TRỮ'),
+            item.get('l2', ''),
+            item.get('l3', ''),
+            item.get('l4', '-----'),
+            item.get('l5', ''),
+        ]
+        for idx, p in enumerate(paras):
+            if idx < len(vals):
+                _set_para_text(p, vals[idx])
+
+    for i in range(0, len(labels), 2):
+        row = copy.deepcopy(proto_row)
+        tcs = row.findall(f'{W}tc')
+        row.remove(tcs[0])
+        row.remove(tcs[1])
+        c0 = copy.deepcopy(proto_tc)
+        c1 = copy.deepcopy(proto_tc)
+        fill_cell(c0, labels[i])
+        fill_cell(c1, labels[i + 1])
+        row.append(c0)
+        row.append(c1)
+        tbl.append(row)
+
+    return _save_cloned_docx(entries, root)
+
+
+
+# ==============================================================================
+# KHUÔN 6: DÁN NHÃN HỘP (từ mẫu dán Nhãn Hộp.doc: Cơ quan / Phông số / ĐVBQ / Hộp số)
+# ==============================================================================
+def render_nhanhop(data):
+    entries, root = _load_template('tpl_dangay.docx')
+    body = root.find(f'{W}body')
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    proto_row = copy.deepcopy(trs[0])
+    proto_tc = copy.deepcopy(proto_row.findall(f'{W}tc')[0])
+    for old_tr in trs:
+        tbl.remove(old_tr)
+
+    labels = data.get('labels', [])
+    if len(labels) % 2 == 1:
+        labels = labels + [None]
+
+    def fill_cell(tc, item):
+        paras = [p for p in tc.findall(f'{W}p') if ''.join(x.text or '' for x in p.findall(f'.//{W}t')).strip()]
+        if not item:
+            for p in tc.findall(f'{W}p'):
+                _set_para_text(p, '')
+            return
+        vals = [
+            item.get('l1', ''),
+            item.get('l2', ''),
+            item.get('l3', ''),
+            item.get('l4', ''),
+            '',
+        ]
+        for idx, p in enumerate(paras):
+            if idx < len(vals):
+                _set_para_text(p, vals[idx])
+
+    for i in range(0, len(labels), 2):
+        row = copy.deepcopy(proto_row)
+        tcs = row.findall(f'{W}tc')
+        row.remove(tcs[0])
+        row.remove(tcs[1])
+        c0 = copy.deepcopy(proto_tc)
+        c1 = copy.deepcopy(proto_tc)
+        fill_cell(c0, labels[i])
+        fill_cell(c1, labels[i + 1])
+        row.append(c0)
+        row.append(c1)
+        tbl.append(row)
+
+    return _save_cloned_docx(entries, root)
