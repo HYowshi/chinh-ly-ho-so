@@ -352,13 +352,13 @@ document.querySelectorAll('.mold-tab').forEach(b => {
 const DEFAULT_COLUMNS = {
   mlvb: [
     { key: 'stt', label: 'Số\nTT', width_pct: 5.8, align: 'center', is_stt: true },
-    { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 14.1, align: 'center' },
-    { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 12.4, align: 'center' },
-    { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 36.8, align: 'left' },
+    { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 14.0, align: 'center' },
+    { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 12.6, align: 'center' },
+    { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 34.4, align: 'left' },
     { key: 'tac_gia', label: 'Tác giả\nvăn bản', width_pct: 9.8, align: 'center' },
-    { key: 'so_trang', label: 'Số\ntrang', width_pct: 7.2, align: 'center' },
-    { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 7.4, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.5, align: 'center' },
+    { key: 'so_trang', label: 'Số\ntrang', width_pct: 7.8, align: 'center' },
+    { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 8.8, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.8, align: 'center' },
   ],
   hop: [
     { key: 'stt', label: 'STT', width_pct: 12, align: 'center', is_stt: true },
@@ -2591,9 +2591,9 @@ function setPrintPageOrientation(landscape) {
   }
   const m = getPageMarginsCm();
   const sz = landscape ? 'A4 landscape' : 'A4 portrait';
-  // margin: 0 on @page forces Chrome/Edge to completely suppress the URL, date & document title at page corners;
-  // actual margins are applied cleanly via padding on #printStageRoot!
-  st.textContent = `@page { size: ${sz}; margin: 0 !important; } @media print { #printStageRoot { padding: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm !important; } }`;
+  // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
+  // margin: 0 on @page completely hides Chrome's URL, "Khuôn Nhập Liệu Hồ Sơ" title, and "1/1" footer.
+  st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm !important; } }`;
 }
 
 let currentTotalPages = 1;
@@ -2925,6 +2925,14 @@ document.getElementById('btnOpenInWord').onclick = async () => {
 document.getElementById('btnPrintBrowser').onclick = () => {
   triggerBrowserPrint();
 };
+
+// Also intercept Ctrl+P so printing directly via keyboard uses the same clean stage (no URL / no tab title)!
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === 'p') {
+    e.preventDefault();
+    triggerBrowserPrint();
+  }
+});
 
 // ---- Import Excel (.xlsx) ----
 let _pendingXlsxState = null;
