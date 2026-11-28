@@ -2656,26 +2656,45 @@ async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
 
 function showInstantSheetPreview() {
   const wrap = document.getElementById('previewInstantWrap');
-  const src = document.getElementById(`sheet-${currentMold}`);
-  if (!src) return;
-  const clone = src.cloneNode(true);
-  clone.removeAttribute('id');
-  clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del, .no-print').forEach(x => x.remove());
-  clone.querySelectorAll('.row-dup, .row-dup-hidden').forEach(x => x.classList.remove('row-dup', 'row-dup-hidden'));
-  // Convert inputs/textareas in clone to clean static text
-  clone.querySelectorAll('textarea, input').forEach(el => {
-    const div = document.createElement('div');
-    div.textContent = el.value;
-    div.style.cssText = el.style.cssText;
-    div.className = el.className;
-    div.style.border = 'none';
-    div.style.background = 'transparent';
-    el.replaceWith(div);
-  });
+  const stage = document.getElementById('previewStage');
+  const clone = buildCleanPrintClone(currentMold);
+  if (!wrap || !stage || !clone) return;
+
+  const isLand = getMoldOrientation(currentMold) === 'landscape';
+  const m = getPageMarginsCm();
+  clone.classList.toggle('paper-landscape', isLand);
+  clone.classList.toggle('paper-portrait', !isLand);
+  clone.style.width = isLand ? '297mm' : '210mm';
+  clone.style.minHeight = isLand ? '210mm' : '297mm';
+  clone.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+
+  const shell = document.createElement('div');
+  shell.className = 'preview-scale-shell';
+  shell.appendChild(clone);
+
   wrap.innerHTML = '';
-  wrap.appendChild(clone);
+  wrap.appendChild(shell);
   wrap.classList.remove('hidden');
+
+  // Auto-fit entire Portrait or Landscape A4 width cleanly inside preview pane!
+  requestAnimationFrame(() => {
+    const availW = Math.max(300, stage.clientWidth - 40);
+    const naturalW = clone.offsetWidth || (isLand ? 1122 : 794);
+    const naturalH = clone.offsetHeight || (isLand ? 794 : 1122);
+    const scale = Math.min(1, availW / naturalW);
+    clone.style.transform = `scale(${scale})`;
+    shell.style.width = Math.round(naturalW * scale) + 'px';
+    shell.style.height = Math.round(naturalH * scale) + 'px';
+  });
 }
+
+window.addEventListener('resize', () => {
+  const modal = document.getElementById('modalPrint');
+  const wrap = document.getElementById('previewInstantWrap');
+  if (modal && !modal.classList.contains('hidden') && wrap && !wrap.classList.contains('hidden')) {
+    showInstantSheetPreview();
+  }
+});
 
 async function loadPrintPreviewAndInfo() {
   const infoBar = document.getElementById('printPageInfo');

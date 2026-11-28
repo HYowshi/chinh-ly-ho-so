@@ -818,9 +818,27 @@ body.is-selecting-cells {
   flex: 1;
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   min-height: 0;
+  overflow: auto;
+  padding: 18px;
+}
+.preview-instant-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+.preview-scale-shell {
+  position: relative;
+  flex-shrink: 0;
+}
+.preview-instant-wrap .paper {
+  display: block !important;
+  margin: 0 !important;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.35);
+  transform-origin: top left;
 }
 .preview-loading {
   color: #e2e8f0;
