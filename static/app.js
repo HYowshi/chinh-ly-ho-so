@@ -2739,6 +2739,41 @@ document.getElementById('btnNextPage').onclick = () => {
 };
 document.getElementById('inpPageNum').oninput = updateSinglePageLabel;
 
+// Local Windows Printer Driver Bridge (allows live web app on Vercel to talk directly to local PC printer drivers)
+const LOCAL_PRINT_BRIDGE_URL = 'http://127.0.0.1:8765';
+let localPrintBase = '';
+
+function hasDirectPrinterDriver() {
+  return !isCloudMode || Boolean(localPrintBase);
+}
+
+async function probeLocalPrintBridge() {
+  if (!isCloudMode) {
+    localPrintBase = '';
+    const r = await fetch('/api/printers');
+    return r.json();
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1600);
+  try {
+    const r = await fetch(`${LOCAL_PRINT_BRIDGE_URL}/api/printers`, {
+      method: 'GET',
+      mode: 'cors',
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (r.ok) {
+      const data = await r.json();
+      localPrintBase = LOCAL_PRINT_BRIDGE_URL;
+      return data;
+    }
+  } catch (_) {
+    clearTimeout(timer);
+  }
+  localPrintBase = '';
+  return null;
+}
+
 async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   const payload = collectPayload(currentMold);
   payload.orientation = getMoldOrientation(currentMold);
@@ -2750,7 +2785,8 @@ async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   payload.copies = parseInt(document.getElementById('inpCopies').value || '1', 10) || 1;
   payload.reverse_even = document.getElementById('chkReverseEven').checked;
 
-  const res = await fetch(`/api/print/${currentMold}`, {
+  const base = isCloudMode ? localPrintBase : '';
+  const res = await fetch(`${base}/api/print/${currentMold}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -2808,32 +2844,44 @@ async function loadPrintPreviewAndInfo() {
   const statusLbl = document.getElementById('previewStatusLabel');
   const dlPdf = document.getElementById('btnDownloadPdf');
 
-  infoBar.textContent = 'Đang kiểm tra số trang chuẩn từ Word...';
-  statusLbl.textContent = 'Đang xem nhanh (đang tải bản PDF chuẩn Word...)';
+  infoBar.textContent = 'Đang dò driver máy in trên máy tính & kiểm tra số trang...';
+  statusLbl.textContent = 'Đang xem nhanh (đang dò driver máy in...)';
   dlPdf.classList.add('hidden');
   frame.classList.add('hidden');
   loading.classList.add('hidden');
   showInstantSheetPreview(); // Instant 0ms preview!
 
-  if (isCloudMode) {
-    infoBar.innerHTML = `✅ <b>Hỗ trợ đầy đủ máy in cắm dây USB / LAN / Wi-Fi:</b> Bấm nút <b>In</b> bên dưới để mở hộp thoại chọn đúng máy in cắm dây của máy bạn (đã tự căn chuẩn A4 dọc/ngang), hoặc bấm <b>Mở Word</b> để tải file <code>.docx</code> in qua Word.`;
-    statusLbl.textContent = 'Bản xem trước trực tiếp A4 (Web Online · Máy in USB / Mạng)';
-    document.getElementById('selPrinter').innerHTML = '<option value="">Máy in cắm dây USB / LAN / Wi-Fi (chọn khi bấm In)</option>';
-    document.getElementById('lblBtnOnePage').textContent = 'IN NGAY (CHỌN MÁY IN USB / MẠNG)';
-    return;
-  }
-
   try {
-    const [prRes, cntRes] = await Promise.all([
-      fetch('/api/printers').then(r => r.json()),
-      sendPrintRequest('count'),
-    ]);
-    const sel = document.getElementById('selPrinter');
-    const printers = prRes.printers || [];
-    sel.innerHTML = printers.length
-      ? printers.map(p => `<option value="${esc(p)}" ${p === prRes.default ? 'selected' : ''}>${esc(p)}${p === prRes.default ? ' (Mặc định)' : ''}</option>`).join('')
-      : '<option value="">Máy in mặc định Windows</option>';
+    const prRes = await probeLocalPrintBridge();
+    if (!prRes) {
+      infoBar.innerHTML = `🖨️ <b>Chế độ in qua hộp thoại Windows:</b> Bấm nút <b>IN NGAY</b> bên dưới để chọn máy in USB/LAN đã cài trên máy.<br><span style="font-size:11.5px;color:#475569">💡 Muốn web <b>kết nối thẳng vào Driver máy in Windows</b> (in 1 chạm không qua hộp thoại, tự đếm trang Word, in 2 mặt lẻ/chẵn): chạy file <code>KET_NOI_MAY_IN.bat</code> trên máy tính rồi bấm <b>Tải lại</b>.</span>`;
+      statusLbl.textContent = 'Bản xem trước trực tiếp A4 (Web Online · Máy in USB / Mạng)';
+      document.getElementById('selPrinter').innerHTML = '<option value="">Chọn máy in trong hộp thoại Windows khi bấm In</option>';
+      document.getElementById('lblBtnOnePage').textContent = 'IN NGAY (CHỌN MÁY IN WINDOWS)';
+      return;
+    }
 
+    const sel = document.getElementById('selPrinter');
+    const details = Array.isArray(prRes.details) && prRes.details.length ? prRes.details : null;
+    const printers = prRes.printers || [];
+    if (details) {
+      sel.innerHTML = details.map(d => {
+        const portTag = d.port ? ` [${d.port}]` : '';
+        const defTag = d.is_default || d.name === prRes.default ? ' ★ Mặc định' : '';
+        const offTag = d.offline ? ' (Offline)' : '';
+        return `<option value="${esc(d.name)}" ${d.is_default || d.name === prRes.default ? 'selected' : ''}>${esc(d.name)}${esc(portTag)}${defTag}${offTag}</option>`;
+      }).join('');
+    } else if (printers.length) {
+      sel.innerHTML = printers.map(p => `<option value="${esc(p)}" ${p === prRes.default ? 'selected' : ''}>${esc(p)}${p === prRes.default ? ' (Mặc định)' : ''}</option>`).join('');
+    } else {
+      sel.innerHTML = '<option value="">Máy in mặc định Windows</option>';
+    }
+
+    const bridgeBadge = isCloudMode
+      ? '<span style="color:#15803d;font-weight:700">🟢 Đã kết nối Driver máy in Windows</span> · '
+      : '';
+
+    const cntRes = await sendPrintRequest('count');
     if (cntRes.ok) {
       const pages = cntRes.pages || 1;
       currentTotalPages = pages;
@@ -2843,27 +2891,28 @@ async function loadPrintPreviewAndInfo() {
       const evens = [];
       for (let i = 1; i <= pages; i++) (i % 2 === 1 ? odds : evens).push(i);
       if (pages === 1) {
-        infoBar.innerHTML = `Tổng cộng: <b>1 trang</b> (không đánh số trang)`;
+        infoBar.innerHTML = `${bridgeBadge}Tổng cộng: <b>1 trang</b> (không đánh số trang)`;
         document.getElementById('manualGuide').innerHTML = `Tài liệu chỉ có <b>1 trang</b> — bấm <b>Bước 1</b> là xong.`;
       } else {
         const oddNote = (pages % 2 === 1)
           ? `<br><span style="color:#b45309">Lưu ý: Bỏ tờ cuối (trang ${pages}) ra trước khi lật giấy in Bước 2.</span>`
           : '';
-        infoBar.innerHTML = `Tổng cộng: <b>${pages} trang</b> · Lẻ: <b>${odds.join(', ')}</b> · Chẵn: <b>${evens.join(', ')}</b>`;
+        infoBar.innerHTML = `${bridgeBadge}Tổng cộng: <b>${pages} trang</b> · Lẻ: <b>${odds.join(', ')}</b> · Chẵn: <b>${evens.join(', ')}</b>`;
         document.getElementById('manualGuide').innerHTML = `<b>Bước 1:</b> In ${odds.join(', ')} → Lật giấy → <b>Bước 2:</b> In ${evens.join(', ')}.${oddNote}`;
       }
       if (cntRes.pdf_url) {
-        frame.src = cntRes.pdf_url + '#toolbar=1&navpanes=0&view=FitH';
+        const pdfFullUrl = (isCloudMode ? localPrintBase : '') + cntRes.pdf_url;
+        frame.src = pdfFullUrl + '#toolbar=1&navpanes=0&view=FitH';
         instantWrap.classList.add('hidden');
         frame.classList.remove('hidden');
         statusLbl.textContent = cntRes.cached
           ? 'Bản xem trước chuẩn Word 1:1 (Tức thì từ bộ nhớ đệm)'
           : 'Bản xem trước chuẩn Word 1:1 (Chính xác từng trang in)';
-        dlPdf.href = cntRes.pdf_url;
+        dlPdf.href = pdfFullUrl;
         dlPdf.classList.remove('hidden');
       }
     } else {
-      infoBar.textContent = 'Không đếm được trang qua Word: ' + (cntRes.error || 'dùng nút In trình duyệt');
+      infoBar.innerHTML = `${bridgeBadge}Đã nhận driver máy in! (Không đếm được trang qua Word: ${esc(cntRes.error || 'dùng nút In trình duyệt')})`;
       statusLbl.textContent = 'Đang xem nhanh (Word không khả dụng)';
     }
   } catch (err) {
@@ -2938,13 +2987,16 @@ function triggerBrowserPrint(guideToast = '') {
   stage.innerHTML = '';
   const cleanClone = buildCleanPrintClone(currentMold);
   if (cleanClone) {
-    // Keep a clean date & time stamp at top-left (without URL or "Khuôn Nhập Liệu Hồ Sơ")
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const tsDiv = document.createElement('div');
-    tsDiv.className = 'print-timestamp';
-    tsDiv.textContent = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    stage.appendChild(tsDiv);
+    // Only show top-left date & time stamp on table molds (Mục lục VB, Hộp số, Bảng kê);
+    // skip timestamp on Bìa ML, Bìa Hồ Sơ, Dán gáy, Nhãn hộp
+    if (['mlvb', 'hop', 'bangke'].includes(currentMold)) {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const tsDiv = document.createElement('div');
+      tsDiv.className = 'print-timestamp';
+      tsDiv.textContent = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      stage.appendChild(tsDiv);
+    }
     stage.appendChild(cleanClone);
     document.body.classList.add('printing-stage');
   }
@@ -2969,7 +3021,7 @@ function triggerBrowserPrint(guideToast = '') {
 }
 
 document.getElementById('btnPrintOnePage').onclick = async () => {
-  if (isCloudMode) {
+  if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in cắm dây (USB) trong mục "Đích" của hộp thoại in!');
   }
   const pg = parseInt(document.getElementById('inpPageNum').value || '1', 10) || 1;
@@ -2987,7 +3039,7 @@ document.getElementById('btnPrintOnePage').onclick = async () => {
 };
 
 document.getElementById('btnPrintOdd').onclick = async () => {
-  if (isCloudMode) {
+  if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in USB → mục "Trang" chọn "Chỉ các trang lẻ" để in Bước 1!');
   }
   toast('Đang gửi lệnh in mặt LẺ (1, 3, 5...)...');
@@ -2996,7 +3048,7 @@ document.getElementById('btnPrintOdd').onclick = async () => {
 };
 
 document.getElementById('btnPrintEven').onclick = async () => {
-  if (isCloudMode) {
+  if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in USB → mục "Trang" chọn "Chỉ các trang chẵn" để in Bước 2!');
   }
   toast('Đang gửi lệnh in mặt CHẴN (2, 4, 6...)...');
@@ -3005,7 +3057,7 @@ document.getElementById('btnPrintEven').onclick = async () => {
 };
 
 document.getElementById('btnPrintAll').onclick = async () => {
-  if (isCloudMode) {
+  if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in cắm dây (USB) → bật "In trên cả hai mặt" rồi bấm In!');
   }
   const mode = getSelectedPrintMode();
@@ -3015,7 +3067,7 @@ document.getElementById('btnPrintAll').onclick = async () => {
 };
 
 document.getElementById('btnOpenInWord').onclick = async () => {
-  if (isCloudMode) {
+  if (!hasDirectPrinterDriver()) {
     closeModal('modalPrint');
     document.getElementById('btnExportWord').click();
     return;

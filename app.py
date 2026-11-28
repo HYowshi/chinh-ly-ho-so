@@ -147,13 +147,14 @@ def safe_filename(name):
 
 
 def list_windows_printers():
-    """Return list of all installed Windows printers (USB, LPT, LAN, Wi-Fi) and the default printer name."""
+    """Return list of all installed Windows printers (USB, LPT, LAN, Wi-Fi), driver/port details, and default printer."""
     ps = (
         '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; '
-        '$plist = @(Get-CimInstance Win32_Printer); '
+        '$plist = @(Get-CimInstance Win32_Printer | Sort-Object -Property @{Expression={$_.Default}; Descending=$true}, @{Expression={$_.PortName -match "USB|LPT"}; Descending=$true}, Name); '
         '$def = ($plist | Where-Object {$_.Default} | Select-Object -First 1 -ExpandProperty Name); '
-        '$all = @($plist | Sort-Object -Property @{Expression={$_.PortName -match "USB|LPT"}; Descending=$true}, Name | Select-Object -ExpandProperty Name); '
-        '@{ default = $def; printers = $all } | ConvertTo-Json -Compress'
+        '$all = @($plist | Select-Object -ExpandProperty Name); '
+        '$details = @($plist | ForEach-Object { @{ name=$_.Name; port=$_.PortName; driver=$_.DriverName; is_default=[bool]$_.Default; offline=[bool]$_.WorkOffline } }); '
+        '@{ default = $def; printers = $all; details = $details } | ConvertTo-Json -Compress -Depth 3'
     )
     try:
         r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, encoding='utf-8', timeout=10)
@@ -162,10 +163,13 @@ def list_windows_printers():
             printers = obj.get('printers') or []
             if isinstance(printers, str):
                 printers = [printers]
-            return {'default': obj.get('default') or '', 'printers': printers}
+            details = obj.get('details') or []
+            if isinstance(details, dict):
+                details = [details]
+            return {'default': obj.get('default') or '', 'printers': printers, 'details': details}
     except Exception:
         pass
-    return {'default': '', 'printers': []}
+    return {'default': '', 'printers': [], 'details': []}
 
 
 def word_print_docx(docx_path, mode='single_page', step='all', printer='', copies=1, reverse_even=False, pdf_out=None, page_num=1):
@@ -264,9 +268,24 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _send_cors_headers(self):
+        origin = self.headers.get('Origin') or '*'
+        self.send_header('Access-Control-Allow-Origin', origin)
+        self.send_header('Vary', 'Origin')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        # Required by Chrome Private Network Access when https://chinh-ly-ho-so.vercel.app connects to http://127.0.0.1:8765
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._send_cors_headers()
+        self.end_headers()
+
     def _send_json(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
+        self._send_cors_headers()
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
@@ -274,6 +293,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_bytes(self, data, content_type, filename=None):
         self.send_response(200)
+        self._send_cors_headers()
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(data)))
         if filename:
