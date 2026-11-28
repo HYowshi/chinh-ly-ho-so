@@ -1139,6 +1139,43 @@ body.is-selecting-cells {
   background: #eff6ff !important;
 }
 
+/* ---- Row Drag-and-Drop Reorder ---- */
+.word-table td.col-act {
+  white-space: nowrap;
+}
+.row-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  cursor: grab;
+  color: #94a3b8;
+  font-size: 11px;
+  letter-spacing: -1px;
+  user-select: none;
+  vertical-align: middle;
+  border-radius: 3px;
+  opacity: 0.45;
+  transition: opacity .15s, background .15s, color .15s;
+}
+.word-table tbody tr:hover .row-drag-handle {
+  opacity: 1;
+  color: #1e40af;
+}
+.row-drag-handle:hover { background: #e2e8f0; }
+.row-drag-handle:active { cursor: grabbing; }
+.word-table tbody tr.tr-dragging {
+  opacity: 0.4;
+  background: #dbeafe !important;
+}
+.word-table tbody tr.tr-drop-top > td {
+  box-shadow: inset 0 3px 0 #2563eb !important;
+}
+.word-table tbody tr.tr-drop-bottom > td {
+  box-shadow: inset 0 -3px 0 #2563eb !important;
+}
+
 /* ---- Duplicate Số, ký hiệu văn bản Warning Highlight ---- */
 .word-table tbody tr.row-dup,
 .word-table tbody tr.row-dup > td {

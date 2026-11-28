@@ -325,6 +325,8 @@ function switchMold(mold) {
   document.getElementById('btnDelCol').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveColLeft').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveColRight').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('btnMoveRowUp').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('btnMoveRowDown').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('headerRibbon').style.display = 'inline-flex';
   const fmtSep = document.getElementById('fmtSep');
   if (fmtSep) fmtSep.style.display = 'block';
@@ -439,7 +441,7 @@ function renderTableHead(mold) {
     <th style="width:${c.width_pct}%" data-col-idx="${idx}" data-col-key="${esc(c.key)}">
       <div class="col-drag-handle no-print" draggable="true" data-col-idx="${idx}" title="Kéo thả để di chuyển nguyên cột này">⋮⋮</div>
       <textarea rows="1" class="th-area" data-col-idx="${idx}">${esc(c.label)}</textarea>
-    </th>`).join('')}<th class="col-act no-print" style="width:26px"></th></tr>`;
+    </th>`).join('')}<th class="col-act no-print" style="width:40px"></th></tr>`;
 
   thead.querySelectorAll('.th-area').forEach(ta => {
     autoResize(ta);
@@ -630,7 +632,7 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
-  }).join('') + `<td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
   applyRowStyles(tr, data);
   if (!targetParent) renumberMlvbs();
@@ -777,7 +779,7 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
-  }).join('') + `<td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
   applyRowStyles(tr, data);
   if (!targetParent) renumberHops();
@@ -812,13 +814,13 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
     tr.dataset.group = '1';
     const span = Math.max(1, cols.length - 1);
     tr.innerHTML = cols.length > 1
-      ? `<td></td><td colspan="${span}"><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`
-      : `<td><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+      ? `<td></td><td colspan="${span}"><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`
+      : `<td><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   } else {
     tr.innerHTML = cols.map(c => {
       const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
       return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
-    }).join('') + `<td class="col-act"><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+    }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   }
   (targetParent || tbody).appendChild(tr);
   applyRowStyles(tr, data);
@@ -1126,10 +1128,105 @@ function saveLocal(immediate = false) {
 
 window.addEventListener('beforeunload', flushSaveLocal);
 
-// Keep cursor alive when clicking toolbar Add / Delete / Undo buttons
-['btnAddRow', 'btnDelRow', 'btnUndo'].forEach(id => {
+// Keep cursor alive when clicking toolbar Add / Delete / Move Row / Undo buttons
+['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo'].forEach(id => {
   const b = document.getElementById(id);
   if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
+});
+
+// ---- Move Entire Row (Buttons, Alt+Shift+Up/Down, and Drag & Drop) ----
+function finalizeRowMove(tbody, movedTr, focusEl = null) {
+  if (tbody.id === 'mlvbBody') renumberMlvbs();
+  else if (tbody.id === 'hopBody') renumberHops();
+  else if (tbody.id === 'bkBody' && movedTr.dataset.group === '1') renumberAllGroups();
+  if (movedTr.dataset.rowId && typeof gsState !== 'undefined') gsState.dirtyIds.add(movedTr.dataset.rowId);
+  saveLocal(true);
+  recordSnapshot(true);
+  if (focusEl) {
+    focusEl.focus();
+    activeCursorEl = focusEl;
+  }
+}
+
+function shiftActiveRow(delta) {
+  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  const tr = activeCursorEl && sheet?.contains(activeCursorEl) ? activeCursorEl.closest('tbody tr') : null;
+  if (!tr) return toast('Hãy bấm vào 1 ô trong hàng muốn di chuyển!');
+  const tbody = tr.parentElement;
+  const target = delta < 0 ? tr.previousElementSibling : tr.nextElementSibling;
+  if (!target) return toast(delta < 0 ? 'Hàng này đã ở trên cùng!' : 'Hàng này đã ở dưới cùng!');
+
+  const keepFocus = activeCursorEl;
+  recordSnapshot(true);
+  if (delta < 0) tbody.insertBefore(tr, target);
+  else target.insertAdjacentElement('afterend', tr);
+  finalizeRowMove(tbody, tr, keepFocus);
+  const pos = [...tbody.children].indexOf(tr) + 1;
+  toast(`Đã di chuyển hàng sang vị trí #${pos}`);
+}
+
+document.getElementById('btnMoveRowUp').onclick = () => shiftActiveRow(-1);
+document.getElementById('btnMoveRowDown').onclick = () => shiftActiveRow(1);
+
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+    const sheet = document.getElementById(`sheet-${currentMold}`);
+    if (!activeCursorEl || !sheet?.contains(activeCursorEl) || !activeCursorEl.closest('tbody tr')) return;
+    e.preventDefault();
+    shiftActiveRow(e.key === 'ArrowUp' ? -1 : 1);
+  }
+});
+
+let _dragRowState = null;
+
+document.addEventListener('dragstart', (e) => {
+  const handle = e.target?.closest?.('.row-drag-handle');
+  if (!handle) return;
+  const tr = handle.closest('tbody tr');
+  if (!tr || !tr.parentElement) return;
+  _dragRowState = { tr, tbody: tr.parentElement };
+  tr.classList.add('tr-dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', 'row'); } catch (_) {}
+});
+
+document.addEventListener('dragover', (e) => {
+  if (!_dragRowState) return;
+  const targetTr = e.target?.closest?.('tbody tr');
+  if (!targetTr || targetTr.parentElement !== _dragRowState.tbody) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  _dragRowState.tbody.querySelectorAll('tr').forEach(r => r.classList.remove('tr-drop-top', 'tr-drop-bottom'));
+  if (targetTr === _dragRowState.tr) return;
+  const rect = targetTr.getBoundingClientRect();
+  const isBottom = (e.clientY - rect.top) > (rect.height / 2);
+  targetTr.classList.add(isBottom ? 'tr-drop-bottom' : 'tr-drop-top');
+});
+
+document.addEventListener('drop', (e) => {
+  if (!_dragRowState) return;
+  const targetTr = e.target?.closest?.('tbody tr');
+  const { tr, tbody } = _dragRowState;
+  tbody.querySelectorAll('tr').forEach(r => r.classList.remove('tr-dragging', 'tr-drop-top', 'tr-drop-bottom'));
+  _dragRowState = null;
+  if (!targetTr || targetTr.parentElement !== tbody || targetTr === tr) return;
+  e.preventDefault();
+  const rect = targetTr.getBoundingClientRect();
+  const isBottom = (e.clientY - rect.top) > (rect.height / 2);
+  recordSnapshot(true);
+  if (isBottom) targetTr.insertAdjacentElement('afterend', tr);
+  else tbody.insertBefore(tr, targetTr);
+  finalizeRowMove(tbody, tr, null);
+  const pos = [...tbody.children].indexOf(tr) + 1;
+  toast(`Đã di chuyển hàng sang vị trí #${pos}`);
+});
+
+document.addEventListener('dragend', () => {
+  if (!_dragRowState) return;
+  _dragRowState.tbody.querySelectorAll('tr').forEach(r => r.classList.remove('tr-dragging', 'tr-drop-top', 'tr-drop-bottom'));
+  _dragRowState = null;
 });
 
 document.getElementById('btnUndo').onclick = performUndo;
