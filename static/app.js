@@ -331,6 +331,7 @@ function switchMold(mold) {
   document.getElementById('btnDelCol').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveColLeft').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveColRight').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('btnAutoFitCols').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveRowUp').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveRowDown').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('headerRibbon').style.display = 'inline-flex';
@@ -382,11 +383,133 @@ const tableColumns = {
 };
 
 function rebalanceColumnWidths(cols) {
-  const sum = cols.reduce((s, c) => s + (parseFloat(c.width_pct) || 10), 0) || 100;
+  const MIN_W = 4.5;
   cols.forEach(c => {
-    c.width_pct = Math.round(((parseFloat(c.width_pct) || 10) * 100 / sum) * 10) / 10;
+    const w = parseFloat(c.width_pct);
+    c.width_pct = Number.isFinite(w) && w >= MIN_W ? w : 10;
+  });
+  const sum = cols.reduce((s, c) => s + c.width_pct, 0) || 100;
+  let running = 0;
+  cols.forEach((c, idx) => {
+    if (idx === cols.length - 1) {
+      c.width_pct = Math.max(MIN_W, Math.round((100 - running) * 10) / 10);
+    } else {
+      c.width_pct = Math.max(MIN_W, Math.round((c.width_pct * 100 / sum) * 10) / 10);
+      running += c.width_pct;
+    }
   });
 }
+
+/**
+ * Smart Auto-Fit Column Widths:
+ * Computes crisp, non-breaking column widths from actual header words + row content,
+ * always locked to EXACTLY 100.0% so A4 printing & Word export NEVER overflow or break mid-word!
+ */
+function autoFitColumnWidths(mold = currentMold, silent = false) {
+  if (!['mlvb', 'hop', 'bangke'].includes(mold)) return;
+  const cols = tableColumns[mold];
+  if (!cols || !cols.length) return;
+
+  const isLand = (typeof getMoldOrientation === 'function') && getMoldOrientation(mold) === 'landscape';
+  const scale = isLand ? 0.72 : 1.0; // Landscape A4 is ~1.4x wider than portrait
+
+  // Minimum readable % per known key so Vietnamese words & dates (29/07/2016) NEVER split awkwardly
+  const MIN_BY_KEY = {
+    stt: 5.5 * scale,
+    so_ky_hieu: 13.0 * scale,
+    ngay_thang: 12.6 * scale,
+    trich_yeu: 26.0,
+    tac_gia: 9.2 * scale,
+    so_trang: 6.8 * scale,
+    ban_chinh_sao: 8.6 * scale,
+    ghi_chu: 6.8 * scale,
+    so_ban: 6.5 * scale,
+    noi_dung: 45.0,
+    so_dvbq: 9.5 * scale,
+    ten_dvbq: 32.0,
+    ngay: 15.0 * scale,
+    so_to: 6.5 * scale,
+    thoi_han: 9.5 * scale,
+    so_hop: 7.0 * scale,
+  };
+
+  const tbody = getTbodyForMold(mold);
+  const rows = tbody ? [...tbody.querySelectorAll('tr:not(.group-row)')] : [];
+
+  const desired = cols.map(c => {
+    const baseMin = MIN_BY_KEY[c.key] || (8.5 * scale);
+    // Longest single word in header (prevents "tra/ng", "Bả/n", "G/hi")
+    const headerWords = String(c.label || '').split(/[\s/\n]+/).filter(Boolean);
+    const maxHWord = headerWords.reduce((m, w) => Math.max(m, w.length), 0);
+    const headerMin = Math.max(5.5, (maxHWord * 1.15 + 2.4) * scale);
+
+    // Measure actual cell content lengths (median/p85 so 1 huge outlier doesn't crush other cols)
+    let contentNeed = baseMin;
+    if (!c.is_stt && rows.length) {
+      const lens = [];
+      let maxSingleToken = 0;
+      rows.forEach(tr => {
+        const inp = tr.querySelector(`[data-k="${CSS.escape(c.key)}"]`);
+        const v = inp ? inp.value.trim() : '';
+        if (!v) return;
+        lens.push(v.length);
+        v.split(/\s+/).forEach(tok => {
+          if (tok.length > maxSingleToken && tok.length <= 18) maxSingleToken = tok.length;
+        });
+      });
+      if (lens.length) {
+        lens.sort((a, b) => a - b);
+        const p85 = lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.85))];
+        if (['trich_yeu', 'noi_dung', 'ten_dvbq'].includes(c.key)) {
+          contentNeed = Math.max(baseMin, Math.min(44, p85 * 0.65));
+        } else {
+          // Fit short codes/dates on 1 line cleanly
+          const tokenNeed = (Math.min(16, maxSingleToken) * 0.95 + 2.5) * scale;
+          const p85Need = (Math.min(18, p85) * 0.85 + 2.5) * scale;
+          contentNeed = Math.max(baseMin, Math.min(20 * scale, Math.max(tokenNeed, p85Need)));
+        }
+      }
+    }
+    return {
+      col: c,
+      isFlex: ['trich_yeu', 'noi_dung', 'ten_dvbq'].includes(c.key),
+      w: Math.max(baseMin, headerMin, contentNeed),
+    };
+  });
+
+  // Lock total strictly to 100.0%:
+  // First allocate fixed columns; give remaining space to narrative flex column (Trích yếu / Nội dung / Tên ĐVBQ)
+  const flexItems = desired.filter(d => d.isFlex);
+  const fixedItems = desired.filter(d => !d.isFlex);
+  const fixedSum = fixedItems.reduce((s, d) => s + d.w, 0);
+
+  if (flexItems.length) {
+    const minFlexTotal = 25 * flexItems.length;
+    if (fixedSum <= 100 - minFlexTotal) {
+      const rem = 100 - fixedSum;
+      const flexRawSum = flexItems.reduce((s, d) => s + d.w, 0) || 1;
+      flexItems.forEach(d => { d.w = rem * (d.w / flexRawSum); });
+    } else {
+      // Scale fixed columns slightly so flex column keeps at least 25%
+      const targetFixed = 100 - minFlexTotal;
+      fixedItems.forEach(d => { d.w = Math.max(4.8, d.w * (targetFixed / fixedSum)); });
+      const actualFixed = fixedItems.reduce((s, d) => s + d.w, 0);
+      const rem = Math.max(20, 100 - actualFixed);
+      flexItems.forEach(d => { d.w = rem / flexItems.length; });
+    }
+  }
+
+  recordSnapshot(true);
+  desired.forEach(d => { d.col.width_pct = Math.round(d.w * 10) / 10; });
+  rebalanceColumnWidths(cols);
+  renderTableHead(mold);
+  if (tbody) batchAutoResize(tbody);
+  saveLocal(true);
+  recordSnapshot(true);
+  if (!silent) toast('Đã tự động căn chỉnh độ rộng các cột chuẩn đẹp để in A4!');
+}
+
+document.getElementById('btnAutoFitCols').onclick = () => autoFitColumnWidths(currentMold, false);
 
 let _dragColState = null;
 
@@ -443,11 +566,70 @@ function renderTableHead(mold) {
   if (!thead) return;
   const cols = tableColumns[mold];
   rebalanceColumnWidths(cols);
+  const tblEl = thead.closest('table');
+  if (tblEl) tblEl.classList.toggle('dense-cols', cols.length >= 9);
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
     <th style="width:${c.width_pct}%" data-col-idx="${idx}" data-col-key="${esc(c.key)}">
       <div class="col-drag-handle no-print" draggable="true" data-col-idx="${idx}" title="Kéo thả để di chuyển nguyên cột này">⋮⋮</div>
       <textarea rows="1" class="th-area" data-col-idx="${idx}">${esc(c.label)}</textarea>
+      ${idx < cols.length - 1 ? `<div class="col-resizer no-print" data-col-idx="${idx}" title="Kéo sang trái/phải để chỉnh độ rộng cột (tổng luôn khớp 100% khổ A4)"></div>` : ''}
     </th>`).join('')}<th class="col-act no-print" style="width:40px"></th></tr>`;
+
+  // Interactive print-safe column border resizer (trades width only between adjacent cols -> sum stays 100%!)
+  thead.querySelectorAll('.col-resizer').forEach(resizer => {
+    resizer.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const idx = Number(resizer.dataset.colIdx);
+      const nextIdx = idx + 1;
+      if (!cols[idx] || !cols[nextIdx]) return;
+      const thCur = thead.querySelector(`th[data-col-idx="${idx}"]`);
+      const thNext = thead.querySelector(`th[data-col-idx="${nextIdx}"]`);
+      const table = thead.closest('table');
+      if (!thCur || !thNext || !table) return;
+
+      const startX = e.clientX;
+      const tableW = table.getBoundingClientRect().width - 40; // exclude .col-act
+      if (tableW <= 0) return;
+      const origW1 = cols[idx].width_pct;
+      const origW2 = cols[nextIdx].width_pct;
+      const pairSum = origW1 + origW2;
+      const MIN_PCT = 4.5;
+
+      recordSnapshot(true);
+      resizer.classList.add('resizing');
+      document.body.classList.add('col-resizing');
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const deltaPct = (dx / tableW) * 100;
+        let nw1 = Math.max(MIN_PCT, Math.min(pairSum - MIN_PCT, origW1 + deltaPct));
+        let nw2 = pairSum - nw1;
+        nw1 = Math.round(nw1 * 10) / 10;
+        nw2 = Math.round(nw2 * 10) / 10;
+        cols[idx].width_pct = nw1;
+        cols[nextIdx].width_pct = nw2;
+        thCur.style.width = nw1 + '%';
+        thNext.style.width = nw2 + '%';
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        resizer.classList.remove('resizing');
+        document.body.classList.remove('col-resizing');
+        rebalanceColumnWidths(cols);
+        const tbody = getTbodyForMold(mold);
+        if (tbody) batchAutoResize(tbody);
+        thead.querySelectorAll('.th-area').forEach(autoResize);
+        saveLocal(true);
+        recordSnapshot(true);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  });
 
   thead.querySelectorAll('.th-area').forEach(ta => {
     autoResize(ta);
@@ -634,10 +816,9 @@ function ensureSoBanColumn(enable = true, silent = false) {
     saved.columns = saved.columns.filter(c => c.key !== 'so_ban');
   }
   applyPayload('mlvb', saved);
-  saveLocal(true);
-  recordSnapshot(true);
+  autoFitColumnWidths('mlvb', true);
   syncSoBanButtonUI();
-  if (!silent) toast(enable ? 'Đã thêm cột "Số bản" vào Mục lục VB!' : 'Đã ẩn cột "Số bản"');
+  if (!silent) toast(enable ? 'Đã thêm cột "Số bản" và tự căn lại độ rộng cột!' : 'Đã ẩn cột "Số bản" và tự căn lại độ rộng cột!');
 }
 
 document.getElementById('btnToggleSoBan').onclick = () => {

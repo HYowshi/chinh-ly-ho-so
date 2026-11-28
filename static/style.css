@@ -1139,6 +1139,55 @@ body.is-selecting-cells {
   background: #eff6ff !important;
 }
 
+/* ---- Interactive Column Width Resizer (Print-Safe 100% Locked Total) ---- */
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 10;
+  user-select: none;
+}
+.col-resizer::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  border-radius: 1px;
+  transition: background .12s;
+}
+.col-resizer:hover::after,
+.col-resizer.resizing::after {
+  background: #2563eb;
+}
+body.col-resizing, body.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.word-table th .th-area {
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+.word-table.dense-cols th,
+.word-table.dense-cols td {
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.word-table.dense-cols .th-area {
+  font-size: 11pt;
+  line-height: 1.18;
+}
+.word-table.dense-cols .cell-area,
+.word-table.dense-cols .stt-cell {
+  font-size: 11.5pt;
+}
+
 /* ---- Row Drag-and-Drop Reorder ---- */
 .word-table td.col-act {
   white-space: nowrap;
