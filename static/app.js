@@ -2836,6 +2836,13 @@ function triggerBrowserPrint(guideToast = '') {
   stage.innerHTML = '';
   const cleanClone = buildCleanPrintClone(currentMold);
   if (cleanClone) {
+    // Keep a clean date & time stamp at top-left (without URL or "Khuôn Nhập Liệu Hồ Sơ")
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const tsDiv = document.createElement('div');
+    tsDiv.className = 'print-timestamp';
+    tsDiv.textContent = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    stage.appendChild(tsDiv);
     stage.appendChild(cleanClone);
     document.body.classList.add('printing-stage');
   }

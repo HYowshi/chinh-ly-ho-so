@@ -1444,6 +1444,14 @@ body.col-resizing, body.col-resizing * {
     min-height: auto !important;
     border: none !important;
   }
+  .print-timestamp {
+    font-family: 'Times New Roman', serif;
+    font-size: 9pt;
+    color: #334155;
+    text-align: left;
+    margin-bottom: 4mm;
+    line-height: 1;
+  }
   .print-static-text {
     white-space: pre-wrap;
     word-break: normal;
