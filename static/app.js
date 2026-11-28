@@ -2522,8 +2522,8 @@ function setPrintPageOrientation(landscape) {
     document.head.appendChild(st);
   }
   st.textContent = landscape
-    ? '@page { size: A4 landscape; margin: 18mm 14mm 18mm 18mm; }'
-    : '@page { size: A4 portrait; margin: 20mm 14mm 20mm 20mm; }';
+    ? '@page { size: A4 landscape; margin: 15mm 20mm 15mm 20mm; }'
+    : '@page { size: A4 portrait; margin: 20mm 20mm 20mm 20mm; }';
 }
 
 let currentTotalPages = 1;

@@ -358,7 +358,7 @@ def _compute_twip_widths(columns, total_twips):
     return widths
 
 
-def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=None):
+def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True):
     total_w = sum(col_widths)
     tblPr = tbl.find(f'{W}tblPr')
     if tblPr is not None:
@@ -366,11 +366,20 @@ def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=None):
         if tblW is not None:
             tblW.set(f'{W}w', str(total_w))
             tblW.set(f'{W}type', 'dxa')
+        if center_tbl:
+            jc = tblPr.find(f'{W}jc')
+            if jc is None:
+                jc = ET.SubElement(tblPr, f'{W}jc')
+            jc.set(f'{W}val', 'center')
+        ind_el = tblPr.find(f'{W}tblInd')
         if tbl_ind is not None:
-            ind_el = tblPr.find(f'{W}tblInd')
             if ind_el is not None:
                 ind_el.set(f'{W}w', str(tbl_ind))
                 ind_el.set(f'{W}type', 'dxa')
+        layout = tblPr.find(f'{W}tblLayout')
+        if layout is None:
+            layout = ET.SubElement(tblPr, f'{W}tblLayout')
+        layout.set(f'{W}type', 'fixed')
     tblGrid = tbl.find(f'{W}tblGrid')
     if tblGrid is not None:
         for ch in list(tblGrid):
@@ -504,7 +513,8 @@ DEFAULT_MLVB_COLS = [
 def render_mlvb(data):
     entries, root = _load_template('tpl_mlvb.docx')
     is_land = (data.get('orientation') == 'landscape')
-    _enforce_a4_margins(root, landscape=is_land, top=1134, bottom=1134, left=1134, right=794)
+    # Symmetric A4 margins: Left = 2.0cm (1134), Right = 2.0cm (1134) so table & title are dead-center!
+    _enforce_a4_margins(root, landscape=is_land, top=(850 if is_land else 1134), bottom=(850 if is_land else 1134), left=1134, right=1134)
     _add_page_number_footer(entries, root)
 
     body = root.find(f'{W}body')
@@ -527,12 +537,12 @@ def render_mlvb(data):
             _set_para_text(title_paras[2], data.get('title3', ''))
 
     columns = data.get('columns') or DEFAULT_MLVB_COLS
-    total_w = 14900 if is_land else 10772  # 19.00 cm portrait matching official samples, or full A4 landscape
+    total_w = 14570 if is_land else 9638  # 25.70cm landscape or 17.00cm portrait (exact 2cm left & 2cm right!)
     col_widths = _compute_twip_widths(columns, total_w)
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')
-    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=(0 if is_land else -601))
+    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True)
     _build_dynamic_header_row(trs[0], columns, col_widths, force_sz_val='24')
 
     proto_row = copy.deepcopy(trs[2])
@@ -592,8 +602,7 @@ DEFAULT_HOP_COLS = [
 def render_hop(data):
     entries, root = _load_template('tpl_hop.docx')
     is_land = (data.get('orientation') == 'landscape')
-    if data.get('orientation'):
-        _enforce_a4_margins(root, landscape=is_land, top=1134, bottom=1134, left=1134, right=794)
+    _enforce_a4_margins(root, landscape=is_land, top=(850 if is_land else 1134), bottom=(850 if is_land else 1134), left=1134, right=1134)
     body = root.find(f'{W}body')
 
     if data.get('titles'):
@@ -612,7 +621,7 @@ def render_hop(data):
                 _set_para_text(title_paras[idx], data.get(key, ''))
 
     columns = data.get('columns') or DEFAULT_HOP_COLS
-    col_widths = _compute_twip_widths(columns, 14600 if is_land else 9923)
+    col_widths = _compute_twip_widths(columns, 14570 if is_land else 9638)
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')
@@ -651,8 +660,7 @@ DEFAULT_BK_COLS = [
 def render_bangke(data):
     entries, root = _load_template('tpl_bangke.docx')
     is_land = (data.get('orientation', 'landscape') == 'landscape')
-    if data.get('orientation'):
-        _enforce_a4_margins(root, landscape=is_land, top=1020, bottom=1020, left=1020, right=794)
+    _enforce_a4_margins(root, landscape=is_land, top=(850 if is_land else 1134), bottom=(850 if is_land else 1134), left=1134, right=1134)
     body = root.find(f'{W}body')
 
     if data.get('titles'):
@@ -672,7 +680,7 @@ def render_bangke(data):
             _set_para_text(title_paras[1], data.get('title2', ''))
 
     columns = data.get('columns') or DEFAULT_BK_COLS
-    col_widths = _compute_twip_widths(columns, 15313 if is_land else 10200)
+    col_widths = _compute_twip_widths(columns, 14570 if is_land else 9638)
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')

@@ -1401,10 +1401,10 @@ body.col-resizing, body.col-resizing * {
   }
 }
 
-/* PRINT STYLES — exact A4 (2cm top/bottom/left, 1.4cm right) */
+/* PRINT STYLES — exact symmetric A4 (2cm left/right, balanced top/bottom) */
 @page {
   size: A4 portrait;
-  margin: 20mm 14mm 20mm 20mm;
+  margin: 20mm 20mm 20mm 20mm;
 }
 @media print {
   body { background: #fff !important; }
