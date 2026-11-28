@@ -318,6 +318,11 @@ function switchMold(mold) {
   document.getElementById('btnOcrPhoto').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
   document.getElementById('btnImportExcel').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
+  document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
+  if (isTableMold && typeof renderDupColMenu === 'function') {
+    renderDupColMenu(mold);
+    checkDuplicates(mold);
+  }
   document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
@@ -600,29 +605,172 @@ document.getElementById('btnDelCol').onclick = () => {
   toast(`Đã xóa cột "${target.label.replace(/\n/g, ' ')}"`);
 };
 
-// ---- KHUÔN 1: MLVB ----
-function checkDuplicateDocNumbers() {
-  const rows = [...document.querySelectorAll('#mlvbBody tr')];
-  const counts = new Map();
-  const vals = rows.map(tr => {
-    const inp = tr.querySelector('[data-k="so_ky_hieu"]');
-    const v = inp ? inp.value.trim() : '';
-    if (v && v !== '//') counts.set(v, (counts.get(v) || 0) + 1);
-    return { tr, inp, v };
-  });
-  vals.forEach(({ tr, inp, v }) => {
-    const isDup = Boolean(v && v !== '//' && (counts.get(v) || 0) >= 2);
-    tr.classList.toggle('row-dup', isDup);
-    if (inp) inp.title = isDup ? `⚠ Trùng Số, ký hiệu văn bản "${v}" (${counts.get(v)} hàng)!` : '';
-  });
+// ---- Configurable Column Duplicate Detector & Filter (mlvb, hop, bangke) ----
+const DUP_STORE_KEY = 'chinhly_dup_cols_v1';
+let dupSelectedCols = {
+  mlvb: ['so_ky_hieu'],
+  hop: [],
+  bangke: [],
+};
+let dupShowOnlyByMold = { mlvb: false, hop: false, bangke: false };
+try {
+  const savedDup = JSON.parse(localStorage.getItem(DUP_STORE_KEY) || '{}');
+  if (savedDup && typeof savedDup === 'object') {
+    ['mlvb', 'hop', 'bangke'].forEach(m => {
+      if (Array.isArray(savedDup[m])) dupSelectedCols[m] = savedDup[m];
+    });
+  }
+} catch (_) {}
+
+function saveDupConfig() {
+  try { localStorage.setItem(DUP_STORE_KEY, JSON.stringify(dupSelectedCols)); } catch (_) {}
 }
 
+function getTbodyForMold(mold) {
+  const id = mold === 'mlvb' ? 'mlvbBody' : (mold === 'hop' ? 'hopBody' : (mold === 'bangke' ? 'bkBody' : ''));
+  return id ? document.getElementById(id) : null;
+}
+
+function renderDupColMenu(mold = currentMold) {
+  const listEl = document.getElementById('dupColList');
+  if (!listEl || !tableColumns[mold]) return;
+  const cols = tableColumns[mold].filter(c => !c.is_stt);
+  const activeSet = new Set(dupSelectedCols[mold] || []);
+  listEl.innerHTML = cols.map(c => {
+    const label = (c.label || c.key).replace(/\n/g, ' ');
+    return `
+      <label class="dup-col-item">
+        <input type="checkbox" class="dup-col-chk" value="${esc(c.key)}" ${activeSet.has(c.key) ? 'checked' : ''} />
+        <span>${esc(label)}</span>
+      </label>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('.dup-col-chk').forEach(chk => {
+    chk.onchange = () => {
+      const checked = [...listEl.querySelectorAll('.dup-col-chk:checked')].map(x => x.value);
+      dupSelectedCols[mold] = checked;
+      if (!checked.length) {
+        dupShowOnlyByMold[mold] = false;
+        const onlyChk = document.getElementById('chkShowOnlyDup');
+        if (onlyChk) onlyChk.checked = false;
+      }
+      saveDupConfig();
+      checkDuplicates(mold);
+    };
+  });
+
+  const onlyChk = document.getElementById('chkShowOnlyDup');
+  if (onlyChk) onlyChk.checked = Boolean(dupShowOnlyByMold[mold]);
+}
+
+function checkDuplicates(mold = currentMold) {
+  const tbody = getTbodyForMold(mold);
+  const badge = document.getElementById('dupCountBadge');
+  if (!tbody) {
+    if (badge) badge.classList.add('hidden');
+    return;
+  }
+  const keys = (dupSelectedCols[mold] || []).filter(k =>
+    (tableColumns[mold] || []).some(c => c.key === k && !c.is_stt)
+  );
+  const showOnly = Boolean(dupShowOnlyByMold[mold]) && keys.length > 0;
+  const rows = [...tbody.querySelectorAll('tr')];
+
+  // Clear previous state if no columns selected
+  if (!keys.length) {
+    rows.forEach(tr => {
+      tr.classList.remove('row-dup', 'row-dup-hidden');
+      tr.querySelectorAll('.cell-dup-key').forEach(el => { el.classList.remove('cell-dup-key'); el.title = ''; });
+    });
+    if (mold === currentMold && badge) badge.classList.add('hidden');
+    return;
+  }
+
+  const counts = new Map();
+  const rowKeys = rows.map(tr => {
+    if (tr.dataset.group === '1') return { tr, sig: '', vals: [] };
+    const vals = keys.map(k => {
+      const inp = tr.querySelector(`[data-k="${CSS.escape(k)}"]`);
+      return inp ? inp.value.trim() : '';
+    });
+    // Ignore rows where all checked columns are empty or ditto '//'
+    const hasMeaningful = vals.some(v => v && v !== '//');
+    const sig = hasMeaningful ? vals.join('\u0001') : '';
+    if (sig) counts.set(sig, (counts.get(sig) || 0) + 1);
+    return { tr, sig, vals };
+  });
+
+  let dupRowCount = 0;
+  const colNames = keys.map(k => ((tableColumns[mold] || []).find(c => c.key === k)?.label || k).replace(/\n/g, ' ')).join(' + ');
+
+  rowKeys.forEach(({ tr, sig, vals }) => {
+    const cnt = sig ? (counts.get(sig) || 0) : 0;
+    const isDup = cnt >= 2;
+    if (isDup) dupRowCount++;
+    tr.classList.toggle('row-dup', isDup);
+    tr.classList.toggle('row-dup-hidden', showOnly && !isDup && tr.dataset.group !== '1');
+    tr.querySelectorAll('textarea[data-k]').forEach(el => {
+      const matchKey = isDup && keys.includes(el.dataset.k);
+      el.classList.toggle('cell-dup-key', matchKey);
+      el.title = matchKey ? `⚠ Trùng [${colNames}]: "${vals.join(' | ')}" (${cnt} hàng)!` : '';
+    });
+  });
+
+  if (mold === currentMold && badge) {
+    badge.textContent = String(dupRowCount);
+    badge.classList.toggle('hidden', dupRowCount === 0);
+  }
+}
+
+function checkDuplicateDocNumbers() {
+  checkDuplicates(currentMold);
+}
+
+document.getElementById('btnDupPicker').onclick = (e) => {
+  e.stopPropagation();
+  renderDupColMenu(currentMold);
+  document.getElementById('dupPopup').classList.toggle('hidden');
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#dupPickerWrap')) {
+    document.getElementById('dupPopup')?.classList.add('hidden');
+  }
+});
+document.getElementById('chkShowOnlyDup').onchange = (e) => {
+  if (e.target.checked && !(dupSelectedCols[currentMold] || []).length) {
+    e.target.checked = false;
+    return toast('Hãy tích chọn ít nhất 1 cột cần lọc trùng trước!');
+  }
+  dupShowOnlyByMold[currentMold] = e.target.checked;
+  checkDuplicates(currentMold);
+};
+document.getElementById('btnClearDupCols').onclick = () => {
+  dupSelectedCols[currentMold] = [];
+  dupShowOnlyByMold[currentMold] = false;
+  saveDupConfig();
+  renderDupColMenu(currentMold);
+  checkDuplicates(currentMold);
+  toast('Đã tắt lọc trùng cho bảng hiện tại');
+};
+
+// Re-check duplicates live on any table cell edit across mlvb / hop / bangke
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el && el.dataset && el.dataset.k && el.closest('tbody tr')) {
+    if ((dupSelectedCols[currentMold] || []).includes(el.dataset.k)) {
+      checkDuplicates(currentMold);
+    }
+  }
+});
+
+// ---- KHUÔN 1: MLVB ----
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
     if (c) c.textContent = `${i + 1}.`;
   });
-  checkDuplicateDocNumbers();
+  checkDuplicates('mlvb');
 }
 
 function addMlvbRow(data = {}, focusField = null, targetParent = null) {
@@ -770,6 +918,7 @@ function renumberHops() {
     const c = tr.querySelector('.stt-cell');
     if (c) c.textContent = `${i + 1}`;
   });
+  checkDuplicates('hop');
 }
 
 function addHopRow(data = {}, focus = false, targetParent = null) {
@@ -1059,6 +1208,7 @@ function applyPayload(mold, data) {
     rows.forEach(r => addBkRow(r, false, frag));
     tbody.appendChild(frag);
     batchAutoResize(tbody);
+    checkDuplicates('bangke');
   } else if (mold === 'bia') {
     const defTop = [
       { text: data.line1 ?? 'ĐẢNG BỘ TỈNH BÌNH PHƯỚC', bold: false, size: 18, align: 'center' },
@@ -2064,7 +2214,7 @@ function showInstantSheetPreview() {
   const clone = src.cloneNode(true);
   clone.removeAttribute('id');
   clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del, .no-print').forEach(x => x.remove());
-  clone.querySelectorAll('.row-dup').forEach(x => x.classList.remove('row-dup'));
+  clone.querySelectorAll('.row-dup, .row-dup-hidden').forEach(x => x.classList.remove('row-dup', 'row-dup-hidden'));
   // Convert inputs/textareas in clone to clean static text
   clone.querySelectorAll('textarea, input').forEach(el => {
     const div = document.createElement('div');

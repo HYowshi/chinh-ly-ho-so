@@ -157,6 +157,24 @@
         <svg class="ic-sm" viewBox="0 0 24 24"><path d="M11 5h10"/><path d="M11 9h7"/><path d="M11 13h4"/><path d="M3 17l3 3 3-3"/><path d="M6 18V4"/></svg>
         Xếp ngày ↑
       </button>
+      <div class="dup-picker-wrap" id="dupPickerWrap">
+        <button class="tbtn" id="btnDupPicker" title="Chọn cột lọc trùng & tô đỏ các hàng bị trùng">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+          Lọc trùng <span id="dupCountBadge" class="dup-badge hidden">0</span>
+        </button>
+        <div id="dupPopup" class="dup-popup hidden">
+          <div class="dup-popup-title">Chọn cột để kiểm tra trùng</div>
+          <div id="dupColList" class="dup-col-list"></div>
+          <label class="dup-only-chk">
+            <input type="checkbox" id="chkShowOnlyDup" />
+            <span>Chỉ hiện các hàng bị trùng</span>
+          </label>
+          <div class="dup-popup-foot">
+            <span class="dup-hint">Chọn nhiều cột = trùng đồng thời</span>
+            <button type="button" class="btn btn-xs btn-ghost" id="btnClearDupCols" style="color:#dc2626">Tắt lọc</button>
+          </div>
+        </div>
+      </div>
       <button class="tbtn" id="btnFind" title="Tìm kiếm & Thay thế (Ctrl+F / Ctrl+H)">
         <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         Tìm kiếm

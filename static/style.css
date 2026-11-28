@@ -1190,23 +1190,87 @@ body.is-selecting-cells {
   color: #0f172a;
 }
 
-/* ---- Duplicate Số, ký hiệu văn bản Warning Highlight ---- */
+/* ---- Duplicate Column Picker & Warning Highlight ---- */
+.dup-picker-wrap { position: relative; display: inline-flex; }
+.dup-badge {
+  background: #dc2626;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  line-height: 16px;
+  margin-left: 2px;
+}
+.dup-popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 250px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .16);
+  padding: 10px 12px;
+  z-index: 60;
+}
+.dup-popup-title { font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+.dup-col-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }
+.dup-col-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #1e293b;
+  padding: 3px 4px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.dup-col-item:hover { background: #f1f5f9; }
+.dup-only-chk {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #b91c1c;
+  cursor: pointer;
+}
+.dup-popup-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+}
+.dup-hint { font-size: 11px; color: #64748b; }
+
 .word-table tbody tr.row-dup,
 .word-table tbody tr.row-dup > td {
   background: #fee2e2 !important;
 }
-.word-table tbody tr.row-dup td textarea[data-k="so_ky_hieu"] {
+.word-table tbody tr.row-dup td textarea.cell-dup-key {
   color: #b91c1c !important;
   font-weight: 700 !important;
+}
+.word-table tbody tr.row-dup-hidden {
+  display: none;
 }
 @media print {
   .word-table tbody tr.row-dup,
   .word-table tbody tr.row-dup > td {
     background: transparent !important;
   }
-  .word-table tbody tr.row-dup td textarea[data-k="so_ky_hieu"] {
+  .word-table tbody tr.row-dup td textarea.cell-dup-key {
     color: inherit !important;
     font-weight: inherit !important;
+  }
+  .word-table tbody tr.row-dup-hidden {
+    display: table-row !important;
   }
 }
 
