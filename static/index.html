@@ -441,6 +441,25 @@
           </div>
 
           <div class="print-field">
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>Lề giấy (cm — áp dụng cho cả In &amp; Xuất Word)</span>
+            </label>
+            <select id="selMarginPreset" class="modal-input" style="width:100%;margin-bottom:6px">
+              <option value="1.5,1.5,1.5,1.5">Cân đối (Trái 1.5 · Phải 1.5 · Trên/Dưới 1.5 cm)</option>
+              <option value="1.0,1.0,1.2,1.2">Lề hẹp (Trái 1.0 · Phải 1.0 · Trên/Dưới 1.2 cm)</option>
+              <option value="2.0,2.0,2.0,2.0">Lề chuẩn (Trái 2.0 · Phải 2.0 · Trên/Dưới 2.0 cm)</option>
+              <option value="2.5,1.5,2.0,2.0">Đóng gáy (Trái 2.5 · Phải 1.5 · Trên/Dưới 2.0 cm)</option>
+              <option value="custom">Tự nhập tùy chỉnh (cm)...</option>
+            </select>
+            <div id="customMarginRow" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
+              <label style="font-size:11px;color:#64748b">Trái<input type="number" step="0.1" min="0.4" max="5" id="inpMarginLeft" class="modal-input" value="1.5" style="width:100%;padding:4px 6px;margin-top:2px" /></label>
+              <label style="font-size:11px;color:#64748b">Phải<input type="number" step="0.1" min="0.4" max="5" id="inpMarginRight" class="modal-input" value="1.5" style="width:100%;padding:4px 6px;margin-top:2px" /></label>
+              <label style="font-size:11px;color:#64748b">Trên<input type="number" step="0.1" min="0.4" max="5" id="inpMarginTop" class="modal-input" value="1.5" style="width:100%;padding:4px 6px;margin-top:2px" /></label>
+              <label style="font-size:11px;color:#64748b">Dưới<input type="number" step="0.1" min="0.4" max="5" id="inpMarginBottom" class="modal-input" value="1.5" style="width:100%;padding:4px 6px;margin-top:2px" /></label>
+            </div>
+          </div>
+
+          <div class="print-field">
             <label>Chọn chế độ in</label>
             <div class="mode-cards">
               <label class="mode-card">

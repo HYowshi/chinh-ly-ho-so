@@ -2514,6 +2514,67 @@ document.querySelectorAll('#orientMenu .orient-opt').forEach(btn => {
   };
 });
 
+// ---- Customizable Print & Word Page Margins (cm) ----
+let pageMarginsCm = { left: 1.5, right: 1.5, top: 1.5, bottom: 1.5 };
+try {
+  const sm = JSON.parse(localStorage.getItem('chinhly_margins_cm') || 'null');
+  if (sm && typeof sm === 'object') pageMarginsCm = { ...pageMarginsCm, ...sm };
+} catch (_) {}
+
+function getPageMarginsCm() {
+  return {
+    left: parseFloat(pageMarginsCm.left) || 1.5,
+    right: parseFloat(pageMarginsCm.right) || 1.5,
+    top: parseFloat(pageMarginsCm.top) || 1.5,
+    bottom: parseFloat(pageMarginsCm.bottom) || 1.5,
+  };
+}
+
+function syncMarginInputsUI() {
+  const m = getPageMarginsCm();
+  const l = document.getElementById('inpMarginLeft');
+  const r = document.getElementById('inpMarginRight');
+  const t = document.getElementById('inpMarginTop');
+  const b = document.getElementById('inpMarginBottom');
+  if (l) l.value = m.left;
+  if (r) r.value = m.right;
+  if (t) t.value = m.top;
+  if (b) b.value = m.bottom;
+  const sel = document.getElementById('selMarginPreset');
+  if (sel) {
+    const key = `${m.left.toFixed(1)},${m.right.toFixed(1)},${m.top.toFixed(1)},${m.bottom.toFixed(1)}`;
+    sel.value = [...sel.options].some(o => o.value === key) ? key : 'custom';
+  }
+}
+
+function saveAndApplyMargins() {
+  const clamp = (v, fb) => Math.max(0.4, Math.min(5.0, Math.round((parseFloat(v) || fb) * 10) / 10));
+  pageMarginsCm = {
+    left: clamp(document.getElementById('inpMarginLeft')?.value, 1.5),
+    right: clamp(document.getElementById('inpMarginRight')?.value, 1.5),
+    top: clamp(document.getElementById('inpMarginTop')?.value, 1.5),
+    bottom: clamp(document.getElementById('inpMarginBottom')?.value, 1.5),
+  };
+  try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(pageMarginsCm)); } catch (_) {}
+  setPrintPageOrientation(getMoldOrientation(currentMold) === 'landscape');
+  syncMarginInputsUI();
+}
+
+document.getElementById('selMarginPreset').onchange = (e) => {
+  if (e.target.value === 'custom') return;
+  const [l, r, t, b] = e.target.value.split(',').map(Number);
+  pageMarginsCm = { left: l, right: r, top: t, bottom: b };
+  try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(pageMarginsCm)); } catch (_) {}
+  syncMarginInputsUI();
+  setPrintPageOrientation(getMoldOrientation(currentMold) === 'landscape');
+  loadPrintPreviewAndInfo();
+};
+
+['inpMarginLeft', 'inpMarginRight', 'inpMarginTop', 'inpMarginBottom'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.onchange = () => { saveAndApplyMargins(); loadPrintPreviewAndInfo(); };
+});
+
 function setPrintPageOrientation(landscape) {
   let st = document.getElementById('dynamicPrintPage');
   if (!st) {
@@ -2521,9 +2582,9 @@ function setPrintPageOrientation(landscape) {
     st.id = 'dynamicPrintPage';
     document.head.appendChild(st);
   }
-  st.textContent = landscape
-    ? '@page { size: A4 landscape; margin: 15mm 20mm 15mm 20mm; }'
-    : '@page { size: A4 portrait; margin: 20mm 20mm 20mm 20mm; }';
+  const m = getPageMarginsCm();
+  const sz = landscape ? 'A4 landscape' : 'A4 portrait';
+  st.textContent = `@page { size: ${sz}; margin: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm; }`;
 }
 
 let currentTotalPages = 1;
@@ -2570,6 +2631,7 @@ document.getElementById('inpPageNum').oninput = updateSinglePageLabel;
 async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   const payload = collectPayload(currentMold);
   payload.orientation = getMoldOrientation(currentMold);
+  payload.margins_cm = getPageMarginsCm();
   payload.print_mode = mode;
   payload.print_step = step;
   payload.page_num = pageNum;
@@ -2681,6 +2743,7 @@ async function loadPrintPreviewAndInfo() {
 
 document.getElementById('btnOpenPrint').onclick = () => {
   openModal('modalPrint');
+  syncMarginInputsUI();
   applyOrientationUI(currentMold);
   try {
     const savedMode = localStorage.getItem('chinhly_print_mode');
@@ -2883,6 +2946,7 @@ document.getElementById('btnExportExcel').onclick = async () => {
 document.getElementById('btnExportWord').onclick = async () => {
   const payload = collectPayload(currentMold);
   payload.orientation = getMoldOrientation(currentMold);
+  payload.margins_cm = getPageMarginsCm();
   try {
     const res = await fetch(`/api/render/${currentMold}`, {
       method: 'POST',

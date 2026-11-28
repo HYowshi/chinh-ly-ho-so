@@ -510,11 +510,29 @@ DEFAULT_MLVB_COLS = [
 ]
 
 
+def _resolve_margins_twips(data, default_left_cm=1.5, default_right_cm=1.5, default_top_cm=1.5, default_bottom_cm=1.5):
+    """Read optional margins_cm={left,right,top,bottom} from payload and return (top, bottom, left, right) in twips."""
+    m = data.get('margins_cm') or {}
+    def _to_twips(val, fallback_cm):
+        try:
+            cm = float(val)
+            cm = max(0.4, min(5.0, cm))
+        except Exception:
+            cm = fallback_cm
+        return int(round(cm * 566.929))
+    return (
+        _to_twips(m.get('top'), default_top_cm),
+        _to_twips(m.get('bottom'), default_bottom_cm),
+        _to_twips(m.get('left'), default_left_cm),
+        _to_twips(m.get('right'), default_right_cm),
+    )
+
+
 def render_mlvb(data):
     entries, root = _load_template('tpl_mlvb.docx')
     is_land = (data.get('orientation') == 'landscape')
-    # Symmetric A4 margins: Left = 2.0cm (1134), Right = 2.0cm (1134) so table & title are dead-center!
-    _enforce_a4_margins(root, landscape=is_land, top=(850 if is_land else 1134), bottom=(850 if is_land else 1134), left=1134, right=1134)
+    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
+    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right)
     _add_page_number_footer(entries, root)
 
     body = root.find(f'{W}body')
@@ -537,7 +555,8 @@ def render_mlvb(data):
             _set_para_text(title_paras[2], data.get('title3', ''))
 
     columns = data.get('columns') or DEFAULT_MLVB_COLS
-    total_w = 14570 if is_land else 9638  # 25.70cm landscape or 17.00cm portrait (exact 2cm left & 2cm right!)
+    page_w = 16838 if is_land else 11906  # A4 twips
+    total_w = max(5000, page_w - m_left - m_right)
     col_widths = _compute_twip_widths(columns, total_w)
 
     tbl = body.find(f'{W}tbl')
@@ -602,7 +621,8 @@ DEFAULT_HOP_COLS = [
 def render_hop(data):
     entries, root = _load_template('tpl_hop.docx')
     is_land = (data.get('orientation') == 'landscape')
-    _enforce_a4_margins(root, landscape=is_land, top=(850 if is_land else 1134), bottom=(850 if is_land else 1134), left=1134, right=1134)
+    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
+    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right)
     body = root.find(f'{W}body')
 
     if data.get('titles'):
@@ -621,7 +641,8 @@ def render_hop(data):
                 _set_para_text(title_paras[idx], data.get(key, ''))
 
     columns = data.get('columns') or DEFAULT_HOP_COLS
-    col_widths = _compute_twip_widths(columns, 14570 if is_land else 9638)
+    page_w = 16838 if is_land else 11906
+    col_widths = _compute_twip_widths(columns, max(5000, page_w - m_left - m_right))
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')
@@ -660,7 +681,8 @@ DEFAULT_BK_COLS = [
 def render_bangke(data):
     entries, root = _load_template('tpl_bangke.docx')
     is_land = (data.get('orientation', 'landscape') == 'landscape')
-    _enforce_a4_margins(root, landscape=is_land, top=(850 if is_land else 1134), bottom=(850 if is_land else 1134), left=1134, right=1134)
+    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
+    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right)
     body = root.find(f'{W}body')
 
     if data.get('titles'):
@@ -680,7 +702,8 @@ def render_bangke(data):
             _set_para_text(title_paras[1], data.get('title2', ''))
 
     columns = data.get('columns') or DEFAULT_BK_COLS
-    col_widths = _compute_twip_widths(columns, 14570 if is_land else 9638)
+    page_w = 16838 if is_land else 11906
+    col_widths = _compute_twip_widths(columns, max(5000, page_w - m_left - m_right))
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')
