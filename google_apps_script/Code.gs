@@ -548,26 +548,33 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
 
   var det = detectHeaderRow(sh, mold);
   var headerRow = det.headerRow;
-  if (!det.colMap) {
+  var colMap = det.colMap;
+  if (!colMap) {
     // SAFETY: NEVER call sh.clear() on an existing non-empty sheet if headers aren't recognized!
     if (sh.getLastRow() > 0) {
       throw new Error('Không nhận diện được dòng tiêu đề cột của Tab "' + sh.getName() + '" — đã dừng đồng bộ để bảo vệ dữ liệu gốc!');
     }
     initSheetStructure(sh, mold, meta, userName);
     headerRow = 2;
+    det = detectHeaderRow(sh, mold);
+    colMap = det.colMap || {};
   } else {
     // Only append _row_id / _updated_by / _updated_at columns at the end without touching existing table headers!
-    if (det.colMap._row_id === undefined) {
+    if (colMap._row_id === undefined) {
       var baseCols = Math.max(10, sh.getLastColumn());
       sh.getRange(headerRow, baseCols + 1, 1, 3).setValues([['_row_id', '_updated_by', '_updated_at']]);
+      colMap._row_id = baseCols;
+      colMap._updated_by = baseCols + 1;
+      colMap._updated_at = baseCols + 2;
     }
   }
 
-  // Update title in Row 1 if present
-  if (headerRow >= 2 && meta.titles && meta.titles.length) {
-    var tStr = (meta.titles[1] && meta.titles[1].text) ? meta.titles[1].text : meta.titles[0].text;
-    if (tStr) sh.getRange(1, 1).setValue(tStr);
+  // Determine exact width to write based on actual sheet columns (respecting Google Sheets Tables!)
+  var maxColIdx = schema.headers.length - 1;
+  for (var ck in colMap) {
+    if (colMap[ck] > maxColIdx) maxColIdx = colMap[ck];
   }
+  var totalCols = maxColIdx + 1;
 
   var matrix = [];
   if (mold === 'bia') {
@@ -575,25 +582,33 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
     matrix.push(['Mục lục HS số', meta.mlhs || '', userName || 'Web', ts]);
     matrix.push(['Số trang', meta.so_trang || '', userName || 'Web', ts]);
     matrix.push(['Thời hạn BQ', meta.thoi_han || '', userName || 'Web', ts]);
+    totalCols = 4;
   } else {
     var stt = 0;
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i] || {};
       var rowArr = [];
+      for (var z = 0; z < totalCols; z++) rowArr.push('');
       if (!r.is_group) stt++;
+
       for (var k = 0; k < schema.keys.length; k++) {
         var key = schema.keys[k];
+        var cIdx = (colMap[key] !== undefined) ? colMap[key] : k;
+        if (cIdx >= totalCols) continue;
         if (key === '_stt') {
-          rowArr.push(stt);
+          rowArr[cIdx] = stt; // Real number for Google Sheets Table '#' column!
         } else if (key === '_row_type') {
-          rowArr.push(r.is_group ? 'MỤC' : 'HS');
+          rowArr[cIdx] = r.is_group ? 'MỤC' : 'HS';
+        } else if (key === 'so_trang' || key === 'so_ban') {
+          var rawNum = String(r[key] !== undefined && r[key] !== null ? r[key] : '').trim();
+          rowArr[cIdx] = /^\d+$/.test(rawNum) ? Number(rawNum) : rawNum;
         } else if (key === '_tong_trang') {
           var st = parseInt(String(r.so_trang || '').replace(/\D/g, ''), 10) || 0;
           var sb = parseInt(String(r.so_ban || '').replace(/\D/g, ''), 10) || 0;
-          rowArr.push((st > 0 && sb > 0) ? String(st * sb) : '');
+          rowArr[cIdx] = (st > 0 && sb > 0) ? (st * sb) : '';
         } else {
           var v = r[key] !== undefined && r[key] !== null ? String(r[key]) : '';
-          rowArr.push(v);
+          rowArr[cIdx] = v;
         }
       }
       matrix.push(rowArr);
@@ -601,20 +616,29 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   }
 
   var prevLast = sh.getLastRow();
-  if (prevLast > headerRow) {
-    sh.getRange(headerRow + 1, 1, prevLast - headerRow, Math.max(sh.getLastColumn(), schema.headers.length)).clearContent();
-  }
+
+  // CRITICAL SAFETY RULE:
+  // ALWAYS write new data FIRST! ONLY clear leftover tail rows AFTER setValues() succeeds!
+  // If setValues() ever throws (e.g. Google Sheets Table validation), 0 rows are ever lost!
   if (matrix.length > 0) {
-    var rng = sh.getRange(headerRow + 1, 1, matrix.length, schema.headers.length);
-    // Keep text format '@' for code/date columns so leading zeros ('01', '04/03/2025') are never stripped,
-    // while keeping numeric format for STT, Số trang, Số bản, Tổng số trang so SUM() works!
-    var fmtRow = schema.keys.map(function(k) {
-      return (k === '_stt' || k === 'so_trang' || k === 'so_ban' || k === '_tong_trang') ? '0' : '@';
-    });
-    var fmtMatrix = [];
-    for (var fi = 0; fi < matrix.length; fi++) fmtMatrix.push(fmtRow);
-    rng.setNumberFormats(fmtMatrix);
+    var rng = sh.getRange(headerRow + 1, 1, matrix.length, totalCols);
+    // Apply text format '@' ONLY to code/date columns (wrapped in try/catch for Google Sheets Table compatibility)
+    try {
+      var textKeys = ['so_ky_hieu', 'ngay_thang', 'ngay'];
+      for (var tk = 0; tk < textKeys.length; tk++) {
+        var tc = colMap[textKeys[tk]];
+        if (tc !== undefined) {
+          sh.getRange(headerRow + 1, tc + 1, matrix.length, 1).setNumberFormat('@');
+        }
+      }
+    } catch (_) {}
     rng.setValues(matrix);
+  }
+
+  // Only clear excess rows strictly BELOW the newly written rows!
+  var newLast = headerRow + matrix.length;
+  if (prevLast > newLast) {
+    sh.getRange(newLast + 1, 1, prevLast - newLast, Math.max(sh.getLastColumn(), totalCols)).clearContent();
   }
 
   meta.mold = mold;
