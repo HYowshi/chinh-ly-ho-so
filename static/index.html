@@ -43,6 +43,11 @@
 
     <div class="topbar-actions">
       <div class="action-cluster">
+        <button class="btn btn-gsheets" id="btnOpenGSheets" title="Kết nối Google Sheets đồng bộ 2 chiều (Đa người nhập)">
+          <span class="gs-dot" id="gsStatusDot"></span>
+          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          <span id="gsBtnLabel">Google Sheets</span>
+        </button>
         <button class="btn btn-ghost" id="btnOpenDrafts" title="Quản lý các bản đã lưu">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           Đã lưu <span id="draftCountBadge" class="count-pill hidden">0</span>
@@ -570,6 +575,94 @@
 
       <div class="modal-actions">
         <button type="button" class="btn btn-outline" onclick="closeModal('modalDrafts')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GOOGLE SHEETS 2-WAY MULTI-USER SYNC -->
+  <div id="modalGSheets" class="modal hidden">
+    <div class="modal-box" style="max-width:680px">
+      <div class="modal-head-row">
+        <h3 class="modal-title" style="margin:0">
+          <span class="modal-icon-circle green">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          </span>
+          Kết nối Google Sheets (Đa người nhập 2 chiều)
+        </h3>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalGSheets')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="gs-grid-2" style="margin-top:12px">
+        <div class="print-field" style="grid-column:1 / -1">
+          <label>Link Apps Script Web App (URL kết nối Google Sheets)</label>
+          <div style="display:flex;gap:8px">
+            <input type="text" id="inpGsUrl" class="modal-input" style="flex:1;padding:8px 10px" placeholder="https://script.google.com/macros/s/.../exec" />
+            <button type="button" class="btn btn-primary" id="btnGsConnect">Kết nối</button>
+          </div>
+        </div>
+        <div class="print-field">
+          <label>Tên người nhập (để ghi dấu ai sửa dòng nào)</label>
+          <input type="text" id="inpGsUser" class="modal-input" style="width:100%;padding:8px 10px" placeholder="VD: Tâm, Lan, Hùng..." />
+        </div>
+        <div class="print-field">
+          <label>Trạng thái kết nối</label>
+          <div id="gsConnStatus" class="gs-status-box">Chưa kết nối Google Sheets</div>
+        </div>
+      </div>
+
+      <div id="gsWorkspacePanel" class="gs-panel hidden">
+        <div class="gs-panel-head">
+          <div>
+            <b id="gsSpreadName">Google Sheets</b>
+            <a id="gsSpreadLink" href="#" target="_blank" rel="noopener" class="gs-ext-link">Mở file Sheet ↗</a>
+          </div>
+          <button type="button" class="btn btn-outline btn-xs" id="btnGsCopyInvite" title="Copy link có gắn sẵn kết nối để gửi đồng nghiệp vào nhập chung">
+            🔗 Copy link mời nhóm
+          </button>
+        </div>
+
+        <div class="gs-tab-row">
+          <select id="selGsSheet" class="modal-input" style="flex:1;padding:7px 10px"></select>
+          <button type="button" class="btn btn-outline btn-xs" id="btnGsRefreshTabs" title="Làm mới danh sách Tab">↻</button>
+          <button type="button" class="btn btn-primary btn-xs" id="btnGsLoadTab">Tải từ Sheet</button>
+          <button type="button" class="btn btn-save btn-xs" id="btnGsSyncNow">Đồng bộ ngay</button>
+        </div>
+
+        <div class="gs-newtab-row">
+          <input type="text" id="inpGsNewTab" class="modal-input" style="flex:1;padding:7px 10px" placeholder="Tên Tab hồ sơ mới (vd: MLVB_Hop01_HS01)..." />
+          <button type="button" class="btn btn-outline btn-xs" id="btnGsCreateTab">+ Tạo Tab từ khuôn hiện tại</button>
+        </div>
+
+        <div class="gs-sync-bar">
+          <label class="gs-toggle">
+            <input type="checkbox" id="chkGsAutoSync" checked />
+            <span><b>Tự động đồng bộ 2 chiều</b> (gộp theo từng dòng, kéo bài đồng nghiệp mỗi 6 giây)</span>
+          </label>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnGsDisconnect" style="color:#dc2626">Ngắt kết nối</button>
+        </div>
+        <div id="gsSyncDetail" class="gs-sync-detail"></div>
+      </div>
+
+      <details class="gs-guide" id="gsGuideDetails">
+        <summary>📖 Chưa có link? Xem hướng dẫn cài đặt Google Sheets (2 phút — Miễn phí 100%)</summary>
+        <ol class="gs-steps">
+          <li>Mở file <b>Google Sheets</b> của nhóm (hoặc tạo mới tại <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a>).</li>
+          <li>Trên thanh menu chọn <b>Tiện ích mở rộng (Extensions) → Apps Script</b>.</li>
+          <li>Xóa hết code mặc định, bấm nút bên dưới để copy mã rồi dán vào → bấm <b>Lưu (Ctrl+S)</b>.</li>
+          <li>Bấm <b>Triển khai (Deploy) → Tùy chọn triển khai mới (New deployment) → Ứng dụng web (Web app)</b>.</li>
+          <li>Mục <b>Ai có quyền truy cập (Who has access)</b> chọn <b>Bất kỳ ai (Anyone)</b> → bấm <b>Triển khai</b> và cấp quyền.</li>
+          <li>Copy <b>URL ứng dụng web</b> (<code>https://script.google.com/macros/s/.../exec</code>) dán lên ô phía trên!</li>
+        </ol>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <button type="button" class="btn btn-primary btn-xs" id="btnCopyGasCode">📋 Copy mã Google Apps Script</button>
+          <span id="gasCopyMsg" style="font-size:12px;color:#15803d"></span>
+        </div>
+      </details>
+
+      <div class="modal-actions" style="margin-top:14px">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modalGSheets')">Đóng</button>
       </div>
     </div>
   </div>

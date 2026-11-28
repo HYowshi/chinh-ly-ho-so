@@ -558,8 +558,15 @@ function batchAutoResize(container) {
   });
 }
 
+function gsGenRowId() {
+  return 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+}
+
 function readRowWithStyles(tr) {
-  const obj = {};
+  if (!tr.dataset.rowId) tr.dataset.rowId = gsGenRowId();
+  const obj = { _row_id: tr.dataset.rowId };
+  if (tr.dataset.updatedBy) obj._updated_by = tr.dataset.updatedBy;
+  if (tr.dataset.updatedAt) obj._updated_at = tr.dataset.updatedAt;
   const styles = {};
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
@@ -581,6 +588,9 @@ function readRowWithStyles(tr) {
 }
 
 function applyRowStyles(tr, data) {
+  tr.dataset.rowId = (data && data._row_id) ? data._row_id : gsGenRowId();
+  if (data && data._updated_by) tr.dataset.updatedBy = data._updated_by;
+  if (data && data._updated_at) tr.dataset.updatedAt = data._updated_at;
   const styles = data && data._styles;
   if (!styles) return;
   Object.entries(styles).forEach(([k, st]) => {
@@ -768,7 +778,8 @@ function collectPayload(mold = currentMold) {
     const titles = collectTitles('sheet-bangke');
     const rows = [...document.querySelectorAll('#bkBody tr')].map(tr => {
       if (tr.dataset.group === '1') {
-        return { is_group: true, ten_dvbq: tr.querySelector('[data-k="ten_dvbq"]').value.trim() };
+        if (!tr.dataset.rowId) tr.dataset.rowId = gsGenRowId();
+        return { is_group: true, _row_id: tr.dataset.rowId, ten_dvbq: tr.querySelector('[data-k="ten_dvbq"]').value.trim() };
       }
       return { is_group: false, ...readMlvbRow(tr) };
     });
@@ -952,6 +963,7 @@ function saveLocal(immediate = false) {
     _saveLocalTimer = setTimeout(flushSaveLocal, 400);
   }
   recordSnapshot(false);
+  if (typeof gsOnLocalChange === 'function') gsOnLocalChange();
 }
 
 window.addEventListener('beforeunload', flushSaveLocal);
@@ -1078,6 +1090,7 @@ document.getElementById('btnDelRow').onclick = () => {
   if (tr) {
     const tbody = tr.parentElement;
     recordSnapshot(true);
+    if (tr.dataset.rowId && typeof gsState !== 'undefined') gsState.deletedIds.add(tr.dataset.rowId);
     const nextTr = tr.nextElementSibling || tr.previousElementSibling;
     tr.remove();
     if (tbody.id === 'mlvbBody') renumberMlvbs();
@@ -2387,6 +2400,420 @@ document.addEventListener('paste', (e) => {
   }
 });
 
+// ---- Google Sheets 2-Way Multi-User Sync Engine ----
+const GS_STORE_KEY = 'chinhly_gsheets_cfg_v1';
+const gsState = {
+  url: '',
+  userName: '',
+  connected: false,
+  spreadsheetName: '',
+  spreadsheetUrl: '',
+  sheets: [],
+  activeSheet: '',
+  activeMold: '',
+  lastVersion: 0,
+  lastSyncText: '',
+  autoSync: true,
+  syncing: false,
+  isApplyingRemote: false,
+  dirtyIds: new Set(),
+  deletedIds: new Set(),
+  pushTimer: null,
+  pollTimer: null,
+};
+
+function gsLoadConfig() {
+  try {
+    const c = JSON.parse(localStorage.getItem(GS_STORE_KEY) || '{}');
+    gsState.url = c.url || '';
+    gsState.userName = c.userName || '';
+    gsState.activeSheet = c.activeSheet || '';
+    gsState.autoSync = c.autoSync !== false;
+  } catch (_) {}
+}
+
+function gsSaveConfig() {
+  try {
+    localStorage.setItem(GS_STORE_KEY, JSON.stringify({
+      url: gsState.url,
+      userName: gsState.userName,
+      activeSheet: gsState.activeSheet,
+      autoSync: gsState.autoSync,
+    }));
+  } catch (_) {}
+}
+
+function gsUpdateTopbarUI() {
+  const btn = document.getElementById('btnOpenGSheets');
+  const lbl = document.getElementById('gsBtnLabel');
+  if (!btn || !lbl) return;
+  btn.classList.toggle('connected', gsState.connected && !!gsState.activeSheet);
+  btn.classList.toggle('syncing', gsState.syncing);
+  if (gsState.connected && gsState.activeSheet) {
+    const shortName = gsState.activeSheet.length > 16 ? gsState.activeSheet.slice(0, 15) + '…' : gsState.activeSheet;
+    lbl.textContent = gsState.syncing ? `Đang đồng bộ…` : `Sheets · ${shortName}`;
+  } else if (gsState.connected) {
+    lbl.textContent = 'Sheets (Chọn Tab)';
+  } else {
+    lbl.textContent = 'Google Sheets';
+  }
+}
+
+function gsSetStatus(msg, cls = '') {
+  const box = document.getElementById('gsConnStatus');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = 'gs-status-box' + (cls ? ' ' + cls : '');
+}
+
+function gsSetDetail(msg) {
+  const el = document.getElementById('gsSyncDetail');
+  if (el) el.textContent = msg || '';
+}
+
+async function gsCallApi(body) {
+  if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
+  // Use text/plain to avoid CORS preflight OPTIONS (which Apps Script rejects)
+  const res = await fetch(gsState.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+    redirect: 'follow',
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (_) {
+    throw new Error('Link Apps Script không hợp lệ hoặc chưa bật quyền "Bất kỳ ai (Anyone)"!');
+  }
+  if (!json.ok) throw new Error(json.error || 'Lỗi từ Google Sheets');
+  return json;
+}
+
+function gsRenderSheetOptions() {
+  const sel = document.getElementById('selGsSheet');
+  if (!sel) return;
+  sel.innerHTML = gsState.sheets.map(s => {
+    const mName = MOLD_LABELS[s.mold] || s.mold;
+    const selected = s.name === gsState.activeSheet ? 'selected' : '';
+    return `<option value="${esc(s.name)}" ${selected}>${esc(s.name)} (${esc(mName)} · ${s.row_count} dòng)</option>`;
+  }).join('');
+  if (!gsState.activeSheet && gsState.sheets.length) {
+    gsState.activeSheet = gsState.sheets[0].name;
+    sel.value = gsState.activeSheet;
+  }
+}
+
+async function gsConnect(silent = false) {
+  const urlInp = document.getElementById('inpGsUrl');
+  const userInp = document.getElementById('inpGsUser');
+  const url = (urlInp?.value || gsState.url || '').trim();
+  const user = (userInp?.value || gsState.userName || '').trim() || 'Thành viên';
+  if (!url) {
+    if (!silent) toast('Vui lòng dán link Apps Script Web App!');
+    return false;
+  }
+  gsState.url = url;
+  gsState.userName = user;
+  if (urlInp) urlInp.value = url;
+  if (userInp) userInp.value = user;
+  gsSetStatus('Đang kết nối Google Sheets...', '');
+  try {
+    const data = await gsCallApi({ action: 'list_sheets' });
+    gsState.connected = true;
+    gsState.spreadsheetName = data.spreadsheet_name || 'Google Sheets';
+    gsState.spreadsheetUrl = data.spreadsheet_url || '#';
+    gsState.sheets = data.sheets || [];
+    gsSaveConfig();
+    gsSetStatus(`Đã kết nối (${gsState.sheets.length} Tab)`, 'ok');
+    document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
+    document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
+    document.getElementById('gsWorkspacePanel').classList.remove('hidden');
+    const guide = document.getElementById('gsGuideDetails');
+    if (guide) guide.open = false;
+    gsRenderSheetOptions();
+    gsUpdateTopbarUI();
+    gsStartPolling();
+    if (!silent) toast(`Đã kết nối Google Sheets: ${gsState.spreadsheetName}!`);
+    return true;
+  } catch (err) {
+    gsState.connected = false;
+    gsSetStatus('Lỗi: ' + err.message, 'err');
+    gsUpdateTopbarUI();
+    if (!silent) toast('Kết nối thất bại: ' + err.message);
+    return false;
+  }
+}
+
+function gsApplyRemotePayload(mold, payload, preserveFocus = true) {
+  // Remember currently focused cell so teammate updates don't disrupt typing!
+  let focusedRowId = null;
+  let focusedKey = null;
+  let focusedVal = null;
+  let selStart = 0;
+  let selEnd = 0;
+  const active = document.activeElement;
+  if (preserveFocus && active && active.dataset && active.dataset.k) {
+    const tr = active.closest('tr');
+    if (tr && tr.dataset.rowId) {
+      focusedRowId = tr.dataset.rowId;
+      focusedKey = active.dataset.k;
+      focusedVal = active.value;
+      selStart = active.selectionStart || 0;
+      selEnd = active.selectionEnd || 0;
+    }
+  }
+
+  gsState.isApplyingRemote = true;
+  try {
+    if (mold && mold !== currentMold) switchMold(mold);
+    applyPayload(mold || currentMold, payload || {});
+    flushSaveLocal();
+    if (focusedRowId && focusedKey) {
+      const targetTr = document.querySelector(`#sheet-${currentMold} tr[data-row-id="${CSS.escape(focusedRowId)}"]`);
+      const targetInp = targetTr?.querySelector(`[data-k="${CSS.escape(focusedKey)}"]`);
+      if (targetInp) {
+        if (gsState.dirtyIds.has(focusedRowId) && focusedVal !== null) {
+          targetInp.value = focusedVal;
+          if (targetInp.tagName === 'TEXTAREA') autoResize(targetInp);
+        }
+        targetInp.focus();
+        try { targetInp.setSelectionRange(selStart, selEnd); } catch (_) {}
+      }
+    }
+  } finally {
+    gsState.isApplyingRemote = false;
+  }
+}
+
+async function gsLoadActiveSheet(sheetName, silent = false) {
+  const target = sheetName || document.getElementById('selGsSheet')?.value || gsState.activeSheet;
+  if (!target) return toast('Hãy chọn 1 Tab trên Google Sheets!');
+  gsState.syncing = true;
+  gsUpdateTopbarUI();
+  try {
+    const data = await gsCallApi({ action: 'load_sheet', sheet_name: target });
+    gsState.activeSheet = data.sheet_name;
+    gsState.activeMold = data.mold || currentMold;
+    gsState.lastVersion = data.version || 0;
+    gsState.lastSyncText = data.last_sync || '';
+    gsState.dirtyIds.clear();
+    gsState.deletedIds.clear();
+    gsSaveConfig();
+    gsApplyRemotePayload(data.mold, data.payload, false);
+    gsSetDetail(`Đang mở Tab "${gsState.activeSheet}" · Phiên bản v${gsState.lastVersion} · ${gsState.lastSyncText}`);
+    if (!silent) toast(`Đã tải dữ liệu từ Tab "${gsState.activeSheet}"!`);
+  } catch (err) {
+    if (!silent) toast('Lỗi tải Sheet: ' + err.message);
+  } finally {
+    gsState.syncing = false;
+    gsUpdateTopbarUI();
+  }
+}
+
+async function gsSyncNow(fullReplace = false, silent = false) {
+  if (!gsState.connected || !gsState.activeSheet) {
+    if (!silent) toast('Hãy kết nối và chọn 1 Tab Google Sheets trước!');
+    return;
+  }
+  if (gsState.syncing) return;
+  gsState.syncing = true;
+  gsUpdateTopbarUI();
+  try {
+    const payload = collectPayload(currentMold);
+    const dirtyArr = [...gsState.dirtyIds];
+    const deletedArr = [...gsState.deletedIds];
+    const data = await gsCallApi({
+      action: 'sync_sheet',
+      sheet_name: gsState.activeSheet,
+      mold: currentMold,
+      user_name: gsState.userName || 'Thành viên',
+      payload,
+      dirty_ids: dirtyArr,
+      deleted_ids: deletedArr,
+      full_replace: fullReplace,
+    });
+    // Clear only IDs that were sent in this sync
+    dirtyArr.forEach(id => gsState.dirtyIds.delete(id));
+    deletedArr.forEach(id => gsState.deletedIds.delete(id));
+    gsState.lastVersion = data.version || gsState.lastVersion;
+    gsState.lastSyncText = data.last_sync || '';
+    // Apply merged rows from server (includes teammates' rows!)
+    if (data.payload) {
+      gsApplyRemotePayload(data.mold || currentMold, data.payload, true);
+    }
+    gsSetDetail(`Đã đồng bộ Tab "${gsState.activeSheet}" · v${gsState.lastVersion} · ${gsState.lastSyncText}`);
+    if (!silent) toast(`Đã đồng bộ 2 chiều với Google Sheets (v${gsState.lastVersion})!`);
+  } catch (err) {
+    gsSetDetail('Lỗi đồng bộ: ' + err.message);
+    if (!silent) toast('Lỗi đồng bộ Google Sheets: ' + err.message);
+  } finally {
+    gsState.syncing = false;
+    gsUpdateTopbarUI();
+  }
+}
+
+async function gsPollRemote() {
+  if (!gsState.connected || !gsState.activeSheet || !gsState.autoSync || gsState.syncing || document.hidden) return;
+  // If we have local unsynced changes, push-merge instead of plain pull!
+  if (gsState.dirtyIds.size > 0 || gsState.deletedIds.size > 0) {
+    return gsSyncNow(false, true);
+  }
+  try {
+    const data = await gsCallApi({ action: 'load_sheet', sheet_name: gsState.activeSheet });
+    if ((data.version || 0) > gsState.lastVersion) {
+      gsState.lastVersion = data.version;
+      gsState.lastSyncText = data.last_sync || '';
+      gsApplyRemotePayload(data.mold || currentMold, data.payload, true);
+      gsSetDetail(`Cập nhật mới từ nhóm · v${gsState.lastVersion} · ${gsState.lastSyncText}`);
+    }
+  } catch (_) {}
+}
+
+function gsStartPolling() {
+  clearInterval(gsState.pollTimer);
+  gsState.pollTimer = setInterval(gsPollRemote, 6000);
+}
+
+function gsOnLocalChange() {
+  if (gsState.isApplyingRemote || !gsState.connected || !gsState.activeSheet || !gsState.autoSync) return;
+  clearTimeout(gsState.pushTimer);
+  gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 2000);
+}
+
+// Track dirty row IDs on any edit inside active sheet
+document.addEventListener('input', (e) => {
+  if (gsState.isApplyingRemote) return;
+  const tr = e.target?.closest?.('tbody tr');
+  if (tr) {
+    if (!tr.dataset.rowId) tr.dataset.rowId = gsGenRowId();
+    gsState.dirtyIds.add(tr.dataset.rowId);
+  }
+});
+
+// Track deleted row IDs when clicking row delete button
+document.addEventListener('click', (e) => {
+  const delBtn = e.target?.closest?.('.btn-del-row');
+  if (delBtn) {
+    const tr = delBtn.closest('tr');
+    if (tr && tr.dataset.rowId) gsState.deletedIds.add(tr.dataset.rowId);
+  }
+}, true);
+
+// Modal & Button bindings for Google Sheets
+document.getElementById('btnOpenGSheets').onclick = () => {
+  document.getElementById('inpGsUrl').value = gsState.url;
+  document.getElementById('inpGsUser').value = gsState.userName;
+  document.getElementById('chkGsAutoSync').checked = gsState.autoSync;
+  openModal('modalGSheets');
+};
+
+document.getElementById('btnGsConnect').onclick = () => gsConnect(false);
+document.getElementById('inpGsUser').onchange = (e) => {
+  gsState.userName = e.target.value.trim() || 'Thành viên';
+  gsSaveConfig();
+};
+document.getElementById('chkGsAutoSync').onchange = (e) => {
+  gsState.autoSync = e.target.checked;
+  gsSaveConfig();
+  toast(gsState.autoSync ? 'Đã bật tự động đồng bộ 2 chiều' : 'Đã tắt tự động đồng bộ');
+};
+document.getElementById('btnGsRefreshTabs').onclick = () => gsConnect(false);
+document.getElementById('btnGsLoadTab').onclick = () => {
+  const name = document.getElementById('selGsSheet').value;
+  gsLoadActiveSheet(name, false);
+};
+document.getElementById('btnGsSyncNow').onclick = () => {
+  const name = document.getElementById('selGsSheet').value;
+  if (name) gsState.activeSheet = name;
+  gsSyncNow(false, false);
+};
+document.getElementById('btnGsCreateTab').onclick = async () => {
+  const name = document.getElementById('inpGsNewTab').value.trim();
+  if (!name) return toast('Nhập tên Tab mới trước (vd: MLVB_Hop01_HS01)!');
+  try {
+    const payload = collectPayload(currentMold);
+    const data = await gsCallApi({
+      action: 'create_sheet',
+      sheet_name: name,
+      mold: currentMold,
+      user_name: gsState.userName || 'Thành viên',
+      payload,
+    });
+    gsState.sheets = data.sheets || gsState.sheets;
+    gsState.activeSheet = data.sheet_name;
+    gsState.lastVersion = data.version || 1;
+    gsSaveConfig();
+    gsRenderSheetOptions();
+    document.getElementById('inpGsNewTab').value = '';
+    // Immediately push current sheet rows into the new tab
+    await gsSyncNow(true, true);
+    toast(`Đã tạo Tab "${name}" và đồng bộ dữ liệu lên Google Sheets!`);
+  } catch (err) {
+    toast('Lỗi tạo Tab: ' + err.message);
+  }
+};
+document.getElementById('btnGsCopyInvite').onclick = async () => {
+  if (!gsState.url) return toast('Chưa có link Google Sheets!');
+  const base = location.origin + location.pathname;
+  const params = new URLSearchParams({ gs_url: gsState.url });
+  if (gsState.activeSheet) params.set('gs_sheet', gsState.activeSheet);
+  const inviteUrl = `${base}?${params.toString()}`;
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    toast('Đã copy link mời nhóm! Gửi cho đồng nghiệp bấm vào là kết nối ngay.');
+  } catch (_) {
+    prompt('Copy link mời nhóm bên dưới:', inviteUrl);
+  }
+};
+document.getElementById('btnGsDisconnect').onclick = () => {
+  clearInterval(gsState.pollTimer);
+  clearTimeout(gsState.pushTimer);
+  gsState.connected = false;
+  gsState.activeSheet = '';
+  gsState.url = '';
+  gsSaveConfig();
+  document.getElementById('inpGsUrl').value = '';
+  document.getElementById('gsWorkspacePanel').classList.add('hidden');
+  gsSetStatus('Đã ngắt kết nối Google Sheets', '');
+  gsUpdateTopbarUI();
+  toast('Đã ngắt kết nối Google Sheets');
+};
+document.getElementById('btnCopyGasCode').onclick = async () => {
+  try {
+    const code = await fetch('/static/google_apps_script.gs').then(r => r.text());
+    await navigator.clipboard.writeText(code);
+    document.getElementById('gasCopyMsg').textContent = '✓ Đã copy! Dán vào Apps Script rồi bấm Triển khai.';
+    toast('Đã copy toàn bộ mã Google Apps Script!');
+  } catch (err) {
+    toast('Không copy được: ' + err.message);
+  }
+};
+
+async function initGoogleSheets() {
+  gsLoadConfig();
+  const params = new URLSearchParams(location.search);
+  const qUrl = params.get('gs_url');
+  const qSheet = params.get('gs_sheet');
+  if (qUrl) {
+    gsState.url = qUrl.trim();
+    if (qSheet) gsState.activeSheet = qSheet.trim();
+    gsState.autoSync = true;
+    gsSaveConfig();
+    // Clean URL bar without reloading
+    try { history.replaceState({}, '', location.pathname); } catch (_) {}
+  }
+  if (gsState.url) {
+    const ok = await gsConnect(true);
+    if (ok && gsState.activeSheet) {
+      await gsLoadActiveSheet(gsState.activeSheet, true);
+      if (qUrl) toast(`Đã tự động kết nối Google Sheets · Tab "${gsState.activeSheet}"!`);
+    }
+  }
+  gsUpdateTopbarUI();
+}
+
 // ---- Init ----
 (function init() {
   let saved = {};
@@ -2399,4 +2826,5 @@ document.addEventListener('paste', (e) => {
   ['mlvb', 'hop', 'bangke', 'bia', 'dangay', 'nhanhop'].forEach(m => {
     getMoldHistory(m).lastSnap = JSON.stringify(collectPayload(m));
   });
+  initGoogleSheets();
 })();
