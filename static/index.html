@@ -148,6 +148,11 @@
         <svg class="ic-sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         Quét ảnh AI
       </button>
+      <button class="tbtn" id="btnImportExcel" title="Nhập dữ liệu từ file Excel (.xlsx) vào bảng hiện tại">
+        <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Nhập Excel
+      </button>
+      <input type="file" id="inpImportExcelFile" accept=".xlsx" hidden />
       <button class="tbtn" id="btnSortDate" title="Tự động sắp xếp theo Ngày tháng năm từ nhỏ đến lớn (cũ → mới)">
         <svg class="ic-sm" viewBox="0 0 24 24"><path d="M11 5h10"/><path d="M11 9h7"/><path d="M11 13h4"/><path d="M3 17l3 3 3-3"/><path d="M6 18V4"/></svg>
         Xếp ngày ↑
@@ -716,6 +721,45 @@
 
       <div class="modal-actions" style="margin-top:14px">
         <button type="button" class="btn btn-outline" onclick="closeModal('modalGSheets')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT EXCEL (.XLSX) -->
+  <div id="modalImportXlsx" class="modal hidden">
+    <div class="modal-box" style="max-width:500px">
+      <div class="modal-head-row">
+        <h3 class="modal-title" style="margin:0">
+          <span class="modal-icon-circle green">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </span>
+          Nhập từ file Excel (.xlsx)
+        </h3>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalImportXlsx')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="xlsxImportMeta" class="gs-status-box ok" style="margin-top:12px"></div>
+      <div class="print-field" id="xlsxSheetWrap" style="margin-top:10px">
+        <label>Chọn trang tính (Sheet) cần nhập</label>
+        <select id="selXlsxSheet" class="modal-input" style="width:100%;padding:8px 10px"></select>
+      </div>
+      <div class="print-field" style="margin-top:10px">
+        <label>Cách nhập vào bảng hiện tại</label>
+        <div style="display:flex;gap:14px;margin-top:4px;font-size:13px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="xlsxImportMode" value="replace" checked />
+            <span>Thay thế bảng hiện tại</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="xlsxImportMode" value="append" />
+            <span>Nối thêm vào cuối bảng</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-actions" style="margin-top:16px">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modalImportXlsx')">Hủy</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmImportXlsx">Nhập vào bảng</button>
       </div>
     </div>
   </div>

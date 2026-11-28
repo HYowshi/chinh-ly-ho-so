@@ -316,6 +316,7 @@ function switchMold(mold) {
   const isTableMold = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
   document.getElementById('mlvbOptions').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
   document.getElementById('btnOcrPhoto').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
+  document.getElementById('btnImportExcel').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
   document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
@@ -2209,6 +2210,96 @@ document.getElementById('btnPrintBrowser').onclick = () => {
   const isLand = getMoldOrientation(currentMold) === 'landscape';
   setPrintPageOrientation(isLand);
   window.print();
+};
+
+// ---- Import Excel (.xlsx) ----
+let _pendingXlsxState = null;
+
+async function fetchParsedXlsx(b64, mold, sheetIdx = 0) {
+  const res = await fetch('/api/import_xlsx', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file_base64: b64, mold, sheet_index: sheetIdx }),
+  });
+  return res.json();
+}
+
+function applyImportedXlsx(result, mode = 'replace') {
+  const incoming = result.payload || {};
+  const rows = incoming.rows || [];
+  if (!rows.length) return toast('Sheet này không có dòng dữ liệu nào!');
+  recordSnapshot(true);
+  if (mode === 'append') {
+    const cur = collectPayload(currentMold);
+    const dataKeys = (cur.columns || []).filter(c => !c.is_stt).map(c => c.key);
+    const nonEmptyCur = (cur.rows || []).filter(r => r.is_group || !isRowBlank(r, dataKeys));
+    cur.rows = [...nonEmptyCur, ...rows];
+    applyPayload(currentMold, cur);
+  } else {
+    const cur = collectPayload(currentMold);
+    const merged = { ...cur, rows };
+    if (incoming.titles && incoming.titles.length) merged.titles = incoming.titles;
+    applyPayload(currentMold, merged);
+  }
+  saveLocal(true);
+  recordSnapshot(true);
+  closeModal('modalImportXlsx');
+  toast(`Đã nhập ${rows.length} dòng từ Excel (${result.sheet_name})! (Ctrl+Z để hoàn tác)`);
+}
+
+document.getElementById('btnImportExcel').onclick = () => {
+  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) {
+    return toast('Nhập Excel hỗ trợ cho Mục lục VB, Hộp số và Bảng kê ĐVBQ!');
+  }
+  document.getElementById('inpImportExcelFile').click();
+};
+
+document.getElementById('inpImportExcelFile').onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.xlsx')) {
+    return toast('Vui lòng chọn file Excel định dạng .xlsx!');
+  }
+  toast('Đang đọc file Excel...');
+  try {
+    const dataUrl = await readFileAsDataURL(file);
+    const res = await fetchParsedXlsx(dataUrl, currentMold, 0);
+    if (!res.ok) return toast('Lỗi: ' + (res.error || 'Không đọc được file Excel'));
+    _pendingXlsxState = { fileName: file.name, b64: dataUrl, result: res };
+
+    const sel = document.getElementById('selXlsxSheet');
+    sel.innerHTML = (res.sheets || []).map((name, idx) =>
+      `<option value="${idx}" ${idx === res.sheet_index ? 'selected' : ''}>${esc(name)}</option>`
+    ).join('');
+    document.getElementById('xlsxSheetWrap').style.display = (res.sheets && res.sheets.length > 1) ? 'block' : 'none';
+    document.getElementById('xlsxImportMeta').textContent =
+      `File: ${file.name} · Sheet "${res.sheet_name}" · Tìm thấy ${res.row_count} dòng dữ liệu`;
+    openModal('modalImportXlsx');
+  } catch (err) {
+    toast('Lỗi đọc file Excel: ' + err.message);
+  }
+};
+
+document.getElementById('selXlsxSheet').onchange = async (e) => {
+  if (!_pendingXlsxState) return;
+  const idx = parseInt(e.target.value, 10) || 0;
+  document.getElementById('xlsxImportMeta').textContent = 'Đang đọc sheet...';
+  const res = await fetchParsedXlsx(_pendingXlsxState.b64, currentMold, idx);
+  if (!res.ok) {
+    document.getElementById('xlsxImportMeta').textContent = 'Lỗi: ' + (res.error || 'Sheet trống');
+    _pendingXlsxState.result = null;
+    return;
+  }
+  _pendingXlsxState.result = res;
+  document.getElementById('xlsxImportMeta').textContent =
+    `File: ${_pendingXlsxState.fileName} · Sheet "${res.sheet_name}" · Tìm thấy ${res.row_count} dòng dữ liệu`;
+};
+
+document.getElementById('btnConfirmImportXlsx').onclick = () => {
+  if (!_pendingXlsxState || !_pendingXlsxState.result) return toast('Không có dữ liệu hợp lệ để nhập!');
+  const mode = document.querySelector('input[name="xlsxImportMode"]:checked')?.value || 'replace';
+  applyImportedXlsx(_pendingXlsxState.result, mode);
 };
 
 // ---- Export Excel (.xlsx) ----

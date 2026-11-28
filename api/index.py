@@ -3,6 +3,7 @@ Vercel Serverless Function entrypoint for ToolChinhLyHoSo.
 Serves /api/env, /api/render/* (Word .docx), /api/render_xlsx/* (Excel .xlsx), and /api/ocr_image.
 100% Python Standard Library — zero pip dependencies.
 """
+import base64
 import json
 import re
 import sys
@@ -16,6 +17,7 @@ if str(ROOT_DIR) not in sys.path:
 
 import docx_exporter as exp
 import xlsx_exporter as xexp
+import xlsx_importer as ximp
 from app import call_gemini_ocr, safe_filename
 
 
@@ -94,6 +96,19 @@ class handler(BaseHTTPRequestHandler):
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 fname,
             )
+
+        if path == '/api/import_xlsx':
+            try:
+                b64 = data.get('file_base64', '')
+                if ',' in b64:
+                    b64 = b64.split(',', 1)[1]
+                raw_bytes = base64.b64decode(b64)
+                mold = data.get('mold', 'mlvb')
+                sheet_idx = int(data.get('sheet_index', 0) or 0)
+                res = ximp.parse_xlsx_bytes(raw_bytes, mold=mold, sheet_index=sheet_idx)
+                return self._send_json(res, status=200 if res.get('ok') else 400)
+            except Exception as exc:
+                return self._send_json({'ok': False, 'error': f'Không đọc được file Excel (.xlsx): {exc}'}, 400)
 
         if path == '/api/ocr_image':
             api_key = str(data.get('api_key') or '').strip()

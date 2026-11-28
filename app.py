@@ -2,6 +2,7 @@
 Simple Visual Template-Fill & Exact Word Exporter (Tool Chỉnh Lý Hồ Sơ).
 100% Python Standard Library — zero pip dependencies.
 """
+import base64
 import hashlib
 import json
 import mimetypes
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import docx_exporter as exp
 import xlsx_exporter as xexp
+import xlsx_importer as ximp
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / 'static'
@@ -419,6 +421,19 @@ class Handler(BaseHTTPRequestHandler):
                 cfg['gemini_api_key'] = str(data.get('gemini_api_key') or '').strip()
             save_config(cfg)
             return self._send_json({'ok': True, 'has_key': bool(cfg.get('gemini_api_key'))})
+
+        if path == '/api/import_xlsx':
+            try:
+                b64 = data.get('file_base64', '')
+                if ',' in b64:
+                    b64 = b64.split(',', 1)[1]
+                raw_bytes = base64.b64decode(b64)
+                mold = data.get('mold', 'mlvb')
+                sheet_idx = int(data.get('sheet_index', 0) or 0)
+                res = ximp.parse_xlsx_bytes(raw_bytes, mold=mold, sheet_index=sheet_idx)
+                return self._send_json(res, status=200 if res.get('ok') else 400)
+            except Exception as exc:
+                return self._send_json({'ok': False, 'error': f'Không đọc được file Excel (.xlsx): {exc}'}, 400)
 
         if path == '/api/ocr_image':
             cfg = load_config()
