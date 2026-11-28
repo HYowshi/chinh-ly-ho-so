@@ -503,7 +503,8 @@ DEFAULT_MLVB_COLS = [
 
 def render_mlvb(data):
     entries, root = _load_template('tpl_mlvb.docx')
-    _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134, right=794)
+    is_land = (data.get('orientation') == 'landscape')
+    _enforce_a4_margins(root, landscape=is_land, top=1134, bottom=1134, left=1134, right=794)
     _add_page_number_footer(entries, root)
 
     body = root.find(f'{W}body')
@@ -526,11 +527,12 @@ def render_mlvb(data):
             _set_para_text(title_paras[2], data.get('title3', ''))
 
     columns = data.get('columns') or DEFAULT_MLVB_COLS
-    col_widths = _compute_twip_widths(columns, 10772)  # 19.00 cm matching all 46 official samples
+    total_w = 14900 if is_land else 10772  # 19.00 cm portrait matching official samples, or full A4 landscape
+    col_widths = _compute_twip_widths(columns, total_w)
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')
-    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=-601)
+    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=(0 if is_land else -601))
     _build_dynamic_header_row(trs[0], columns, col_widths, force_sz_val='24')
 
     proto_row = copy.deepcopy(trs[2])
@@ -589,6 +591,9 @@ DEFAULT_HOP_COLS = [
 
 def render_hop(data):
     entries, root = _load_template('tpl_hop.docx')
+    is_land = (data.get('orientation') == 'landscape')
+    if data.get('orientation'):
+        _enforce_a4_margins(root, landscape=is_land, top=1134, bottom=1134, left=1134, right=794)
     body = root.find(f'{W}body')
 
     if data.get('titles'):
@@ -607,7 +612,7 @@ def render_hop(data):
                 _set_para_text(title_paras[idx], data.get(key, ''))
 
     columns = data.get('columns') or DEFAULT_HOP_COLS
-    col_widths = _compute_twip_widths(columns, 9923)
+    col_widths = _compute_twip_widths(columns, 14600 if is_land else 9923)
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')
@@ -645,6 +650,9 @@ DEFAULT_BK_COLS = [
 
 def render_bangke(data):
     entries, root = _load_template('tpl_bangke.docx')
+    is_land = (data.get('orientation', 'landscape') == 'landscape')
+    if data.get('orientation'):
+        _enforce_a4_margins(root, landscape=is_land, top=1020, bottom=1020, left=1020, right=794)
     body = root.find(f'{W}body')
 
     if data.get('titles'):
@@ -664,7 +672,7 @@ def render_bangke(data):
             _set_para_text(title_paras[1], data.get('title2', ''))
 
     columns = data.get('columns') or DEFAULT_BK_COLS
-    col_widths = _compute_twip_widths(columns, 15313)
+    col_widths = _compute_twip_widths(columns, 15313 if is_land else 10200)
 
     tbl = body.find(f'{W}tbl')
     trs = tbl.findall(f'{W}tr')

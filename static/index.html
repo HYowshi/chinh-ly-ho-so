@@ -360,6 +360,39 @@
           </div>
 
           <div class="print-field">
+            <label>Hướng giấy (Orientation)</label>
+            <div class="orient-wrap" id="orientWrap">
+              <button type="button" class="orient-trigger" id="btnOrientTrigger">
+                <span class="orient-ic" id="orientTriggerIcon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2h8l4 4v16H6z"/><polyline points="14 2 14 6 18 6"/></svg>
+                </span>
+                <span class="orient-lbl" id="orientTriggerLabel">Portrait Orientation (Khổ dọc)</span>
+                <span class="orient-caret">▾</span>
+              </button>
+              <div class="orient-menu hidden" id="orientMenu">
+                <button type="button" class="orient-opt active" data-orient="portrait">
+                  <span class="orient-ic">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2h8l4 4v16H6z"/><polyline points="14 2 14 6 18 6"/></svg>
+                  </span>
+                  <div>
+                    <div class="orient-opt-title">Portrait Orientation</div>
+                    <div class="orient-opt-sub">Khổ dọc (A4 đứng)</div>
+                  </div>
+                </button>
+                <button type="button" class="orient-opt" data-orient="landscape">
+                  <span class="orient-ic">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6h20v8l-4 4H2z"/><polyline points="18 18 18 14 22 14"/></svg>
+                  </span>
+                  <div>
+                    <div class="orient-opt-title">Landscape Orientation</div>
+                    <div class="orient-opt-sub">Khổ ngang (A4 nằm ngang)</div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="print-field">
             <label>Chọn chế độ in</label>
             <div class="mode-cards">
               <label class="mode-card">

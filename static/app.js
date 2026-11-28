@@ -1715,7 +1715,71 @@ document.getElementById('btnClearSheet').onclick = () => {
   toast('Đã làm mới khuôn!');
 };
 
-// ---- Print Support (1-sided, Manual 2-sided Odd/Even, Auto-Duplex) ----
+// ---- Print Support (1-sided, Manual 2-sided Odd/Even, Auto-Duplex, Portrait/Landscape) ----
+const DEFAULT_ORIENTATIONS = {
+  mlvb: 'portrait',
+  hop: 'portrait',
+  bangke: 'landscape',
+  bia: 'portrait',
+  dangay: 'portrait',
+  nhanhop: 'portrait',
+};
+let moldOrientations = { ...DEFAULT_ORIENTATIONS };
+try {
+  const savedOri = JSON.parse(localStorage.getItem('chinhly_orientations') || '{}');
+  moldOrientations = { ...DEFAULT_ORIENTATIONS, ...savedOri };
+} catch (_) {}
+
+function getMoldOrientation(mold = currentMold) {
+  return moldOrientations[mold] || DEFAULT_ORIENTATIONS[mold] || 'portrait';
+}
+
+const ORIENT_ICONS = {
+  portrait: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2h8l4 4v16H6z"/><polyline points="14 2 14 6 18 6"/></svg>',
+  landscape: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6h20v8l-4 4H2z"/><polyline points="18 18 18 14 22 14"/></svg>',
+};
+
+function applyOrientationUI(mold = currentMold) {
+  const ori = getMoldOrientation(mold);
+  const isLand = ori === 'landscape';
+  setPrintPageOrientation(isLand);
+
+  const sheet = document.getElementById(`sheet-${mold}`);
+  if (sheet) {
+    sheet.classList.toggle('paper-landscape', isLand);
+  }
+
+  const trigIcon = document.getElementById('orientTriggerIcon');
+  const trigLbl = document.getElementById('orientTriggerLabel');
+  if (trigIcon) trigIcon.innerHTML = ORIENT_ICONS[ori] || ORIENT_ICONS.portrait;
+  if (trigLbl) trigLbl.textContent = isLand ? 'Landscape Orientation (Khổ ngang)' : 'Portrait Orientation (Khổ dọc)';
+
+  document.querySelectorAll('#orientMenu .orient-opt').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.orient === ori);
+  });
+}
+
+document.getElementById('btnOrientTrigger').onclick = (e) => {
+  e.stopPropagation();
+  document.getElementById('orientMenu').classList.toggle('hidden');
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#orientWrap')) {
+    document.getElementById('orientMenu')?.classList.add('hidden');
+  }
+});
+document.querySelectorAll('#orientMenu .orient-opt').forEach(btn => {
+  btn.onclick = () => {
+    const ori = btn.dataset.orient;
+    moldOrientations[currentMold] = ori;
+    try { localStorage.setItem('chinhly_orientations', JSON.stringify(moldOrientations)); } catch (_) {}
+    document.getElementById('orientMenu').classList.add('hidden');
+    applyOrientationUI(currentMold);
+    loadPrintPreviewAndInfo();
+    toast(ori === 'landscape' ? 'Đã chuyển sang Khổ ngang (Landscape)' : 'Đã chuyển sang Khổ dọc (Portrait)');
+  };
+});
+
 function setPrintPageOrientation(landscape) {
   let st = document.getElementById('dynamicPrintPage');
   if (!st) {
@@ -1771,6 +1835,7 @@ document.getElementById('inpPageNum').oninput = updateSinglePageLabel;
 
 async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   const payload = collectPayload(currentMold);
+  payload.orientation = getMoldOrientation(currentMold);
   payload.print_mode = mode;
   payload.print_step = step;
   payload.page_num = pageNum;
@@ -1880,6 +1945,7 @@ async function loadPrintPreviewAndInfo() {
 
 document.getElementById('btnOpenPrint').onclick = () => {
   openModal('modalPrint');
+  applyOrientationUI(currentMold);
   try {
     const savedMode = localStorage.getItem('chinhly_print_mode');
     if (savedMode) {
@@ -1934,7 +2000,7 @@ document.getElementById('btnOpenInWord').onclick = async () => {
 
 document.getElementById('btnPrintBrowser').onclick = () => {
   closeModal('modalPrint');
-  const isLand = (currentMold === 'bangke' || currentMold === 'bia');
+  const isLand = getMoldOrientation(currentMold) === 'landscape';
   setPrintPageOrientation(isLand);
   window.print();
 };
@@ -1968,6 +2034,7 @@ document.getElementById('btnExportExcel').onclick = async () => {
 // ---- Export Word (.docx) ----
 document.getElementById('btnExportWord').onclick = async () => {
   const payload = collectPayload(currentMold);
+  payload.orientation = getMoldOrientation(currentMold);
   try {
     const res = await fetch(`/api/render/${currentMold}`, {
       method: 'POST',

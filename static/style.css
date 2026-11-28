@@ -1035,6 +1035,71 @@ body.is-selecting-cells {
 .gs-steps { margin: 8px 0 4px 18px; line-height: 1.6; color: #334155; }
 .gs-steps code { background: #e2e8f0; padding: 1px 4px; border-radius: 4px; font-size: 11.5px; }
 
+/* ---- Word-Style Orientation Dropdown (Print Modal) ---- */
+.orient-wrap { position: relative; }
+.orient-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .15s, background .15s;
+}
+.orient-trigger:hover { background: #f1f5f9; border-color: #94a3b8; }
+.orient-ic {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #334155;
+  flex-shrink: 0;
+}
+.orient-ic svg { width: 22px; height: 22px; }
+.orient-lbl { flex: 1; }
+.orient-caret { font-size: 11px; color: #64748b; }
+.orient-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .14);
+  z-index: 50;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.orient-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background .12s;
+}
+.orient-opt:hover { background: #eff6ff; }
+.orient-opt.active { background: #eff6ff; border-color: #93c5fd; }
+.orient-opt.active .orient-opt-title { color: #1d4ed8; font-weight: 700; }
+.orient-opt-title { font-size: 13px; font-weight: 600; color: #0f172a; line-height: 1.2; }
+.orient-opt-sub { font-size: 11.5px; color: #64748b; margin-top: 2px; }
+
 /* ---- Column Drag-and-Drop Reorder ---- */
 .word-table th[data-col-idx] {
   position: relative;
