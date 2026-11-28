@@ -7,7 +7,9 @@ import base64
 import json
 import re
 import sys
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -96,6 +98,32 @@ class handler(BaseHTTPRequestHandler):
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 fname,
             )
+
+        if path == '/api/gsheets_proxy':
+            gs_url = str(data.get('url') or '').strip()
+            body_obj = data.get('body') or {}
+            if not gs_url.startswith('https://script.google.com/macros/'):
+                return self._send_json({'ok': False, 'error': 'Link Apps Script phải bắt đầu bằng https://script.google.com/macros/...'}, 400)
+            try:
+                req = urllib.request.Request(
+                    gs_url,
+                    data=json.dumps(body_obj, ensure_ascii=False).encode('utf-8'),
+                    headers={'Content-Type': 'text/plain; charset=utf-8'},
+                    method='POST',
+                )
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    raw = resp.read().decode('utf-8', errors='replace')
+                try:
+                    parsed = json.loads(raw)
+                except Exception:
+                    return self._send_json({'ok': False, 'error': 'Apps Script trả về trang HTML thay vì JSON. Hãy kiểm tra quyền truy cập đã chọn "Bất kỳ ai (Anyone)" chưa!'}, 400)
+                return self._send_json(parsed, status=200)
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    return self._send_json({'ok': False, 'error': 'Lỗi 401: Apps Script chưa bật quyền "Bất kỳ ai (Anyone)"! Vào Apps Script → Triển khai → Quản lý → Bút ✏️ → đổi sang "Bất kỳ ai".'}, 400)
+                return self._send_json({'ok': False, 'error': f'Google Apps Script lỗi HTTP {e.code}'}, 400)
+            except Exception as e:
+                return self._send_json({'ok': False, 'error': f'Không kết nối được Apps Script: {e}'}, 400)
 
         if path == '/api/import_xlsx':
             try:

@@ -3566,20 +3566,13 @@ function gsSetDetail(msg) {
 
 async function gsCallApi(body) {
   if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
-  // Use text/plain to avoid CORS preflight OPTIONS (which Apps Script rejects)
-  const res = await fetch(gsState.url, {
+  // Route through our own backend proxy (/api/gsheets_proxy) to eliminate all browser CORS issues
+  const res = await fetch('/api/gsheets_proxy', {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body),
-    redirect: 'follow',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: gsState.url, body }),
   });
-  const text = await res.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch (_) {
-    throw new Error('Link Apps Script không hợp lệ hoặc chưa bật quyền "Bất kỳ ai (Anyone)"!');
-  }
+  const json = await res.json();
   if (!json.ok) throw new Error(json.error || 'Lỗi từ Google Sheets');
   return json;
 }
