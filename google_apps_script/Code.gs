@@ -420,6 +420,12 @@ function readSheetData(sh) {
         }
       }
       if (!hasContent) continue;
+      // Fallback: if Tổng số trang cell is blank (or formula hasn't evaluated), compute Số trang * Số bản
+      if (!String(obj.tong_trang || '').trim()) {
+        var stR = parseLeadingInt(obj.so_trang);
+        var sbR = parseLeadingInt(obj.so_ban);
+        if (stR > 0 && sbR > 0) obj.tong_trang = String(stR * sbR);
+      }
       if (!obj._row_id) obj._row_id = 'sr_' + sh.getSheetId() + '_' + (headerRow + 1 + r);
       rows.push(obj);
     }
@@ -645,6 +651,17 @@ function handleLoadSheet(sheetName) {
  * - Ép kiểu Number cho các cột số (_stt, so_trang, so_ban, _tong_trang).
  * - Ghi setValues() TRƯỚC → CHỈ xóa dòng dư bên dưới SAU KHI ghi thành công!
  */
+function colIdxToLetter(idx) {
+  var s = '';
+  var n = idx + 1;
+  while (n > 0) {
+    var rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
 function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   var schema = MOLD_SCHEMAS[mold] || MOLD_SCHEMAS.mlvb;
   var ts = nowStr();
@@ -722,10 +739,16 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
           var rawNum = String(r[key] !== undefined && r[key] !== null ? r[key] : '').trim();
           rowArr[cIdx] = /^\d+$/.test(rawNum) ? Number(rawNum) : rawNum;
         } else if (key === 'tong_trang') {
-          var st = parseLeadingInt(r.so_trang);
-          var sb = parseLeadingInt(r.so_ban);
-          var manualTot = parseLeadingInt(r.tong_trang);
-          rowArr[cIdx] = (st > 0 && sb > 0) ? (st * sb) : (manualTot > 0 ? manualTot : '');
+          var sheetRowNum = headerRow + 1 + i;
+          if (colMap.so_trang !== undefined && colMap.so_ban !== undefined) {
+            // Preserve live Google Sheets formula (e.g. =F5*H5) so manual edits on Sheet auto-recalculate!
+            rowArr[cIdx] = '=' + colIdxToLetter(colMap.so_trang) + sheetRowNum + '*' + colIdxToLetter(colMap.so_ban) + sheetRowNum;
+          } else {
+            var st = parseLeadingInt(r.so_trang);
+            var sb = parseLeadingInt(r.so_ban);
+            var manualTot = parseLeadingInt(r.tong_trang);
+            rowArr[cIdx] = (st > 0 && sb > 0) ? (st * sb) : (manualTot > 0 ? manualTot : '');
+          }
         } else {
           rowArr[cIdx] = (r[key] !== undefined && r[key] !== null) ? String(r[key]) : '';
         }

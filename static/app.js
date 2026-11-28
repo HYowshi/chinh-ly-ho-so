@@ -1555,7 +1555,15 @@ function applyPayload(mold, data) {
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
     const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}, {}];
-    rows.forEach(r => addMlvbRow(r, null, frag));
+    rows.forEach(r => {
+      // Auto-fill tong_trang if blank (e.g. formula column from Google Sheets / Excel)
+      if (r && !String(r.tong_trang || '').trim() && r.so_trang && r.so_ban) {
+        const st = parseInt(String(r.so_trang).replace(/\D/g, ''), 10) || 0;
+        const sb = parseInt(String(r.so_ban).replace(/\D/g, ''), 10) || 0;
+        if (st > 0 && sb > 0) r.tong_trang = String(st * sb);
+      }
+      addMlvbRow(r, null, frag);
+    });
     tbody.appendChild(frag);
     renumberMlvbs();
     batchAutoResize(tbody);
