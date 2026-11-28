@@ -3494,6 +3494,69 @@ document.addEventListener('paste', (e) => {
 
 // ---- Google Sheets 2-Way Multi-User Sync Engine ----
 const GS_STORE_KEY = 'chinhly_gsheets_cfg_v1';
+const GS_LINKS_KEY = 'chinhly_gsheets_saved_links_v1';
+
+function gsGetSavedLinks() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(GS_LINKS_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) { return []; }
+}
+
+function gsRememberLink(url, name = '') {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl) return;
+  const list = gsGetSavedLinks().filter(x => x.url !== cleanUrl);
+  list.unshift({
+    url: cleanUrl,
+    name: (name || '').trim() || 'Google Sheets',
+    savedAt: Date.now(),
+  });
+  if (list.length > 15) list.length = 15;
+  try { localStorage.setItem(GS_LINKS_KEY, JSON.stringify(list)); } catch (_) {}
+  gsRenderSavedLinks();
+}
+
+function gsRemoveSavedLink(url) {
+  const list = gsGetSavedLinks().filter(x => x.url !== url);
+  try { localStorage.setItem(GS_LINKS_KEY, JSON.stringify(list)); } catch (_) {}
+  gsRenderSavedLinks();
+}
+
+function gsRenderSavedLinks() {
+  const wrap = document.getElementById('gsSavedLinksWrap');
+  const box = document.getElementById('gsSavedLinksList');
+  if (!wrap || !box) return;
+  const list = gsGetSavedLinks();
+  wrap.classList.toggle('hidden', list.length === 0);
+  if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = list.map(item => {
+    const isAct = gsState.connected && gsState.url === item.url;
+    return `
+      <span class="gs-saved-chip ${isAct ? 'active' : ''}" data-url="${esc(item.url)}" title="${esc(item.url)}">
+        <span class="gs-saved-pick">${esc(item.name)}</span>
+        <button type="button" class="gs-saved-del" data-url="${esc(item.url)}" title="Xóa khỏi danh sách đã nhớ">✕</button>
+      </span>
+    `;
+  }).join('');
+
+  box.querySelectorAll('.gs-saved-chip').forEach(chip => {
+    chip.onclick = (e) => {
+      if (e.target.closest('.gs-saved-del')) return;
+      const u = chip.dataset.url;
+      document.getElementById('inpGsUrl').value = u;
+      gsState.url = u;
+      gsSaveConfig();
+      gsConnect(false);
+    };
+  });
+  box.querySelectorAll('.gs-saved-del').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      gsRemoveSavedLink(btn.dataset.url);
+    };
+  });
+}
 const gsState = {
   url: '',
   userName: '',
@@ -3613,6 +3676,7 @@ async function gsConnect(silent = false) {
     gsState.spreadsheetUrl = data.spreadsheet_url || '#';
     gsState.sheets = data.sheets || [];
     gsSaveConfig();
+    gsRememberLink(gsState.url, gsState.spreadsheetName);
     gsSetStatus(`Đã kết nối (${gsState.sheets.length} Tab)`, 'ok');
     document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
     document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
@@ -3820,8 +3884,18 @@ document.getElementById('btnOpenGSheets').onclick = () => {
   document.getElementById('inpGsUrl').value = gsState.url;
   document.getElementById('inpGsUser').value = gsState.userName;
   document.getElementById('chkGsAutoSync').checked = gsState.autoSync;
+  gsRenderSavedLinks();
   openModal('modalGSheets');
 };
+
+// Remember pasted/typed URL immediately so refreshing never loses it
+document.getElementById('inpGsUrl').addEventListener('change', (e) => {
+  const u = e.target.value.trim();
+  if (u) {
+    gsState.url = u;
+    gsSaveConfig();
+  }
+});
 
 document.getElementById('btnGsConnect').onclick = () => gsConnect(false);
 document.getElementById('inpGsUser').onchange = (e) => {
@@ -3907,11 +3981,12 @@ document.getElementById('btnGsDisconnect').onclick = () => {
   clearTimeout(gsState.pushTimer);
   gsState.connected = false;
   gsState.activeSheet = '';
-  gsState.url = '';
+  gsState.loadedSheet = '';
   gsSaveConfig();
-  document.getElementById('inpGsUrl').value = '';
+  // Keep URL in saved chips & input box so user can reconnect in 1 click!
   document.getElementById('gsWorkspacePanel').classList.add('hidden');
-  gsSetStatus('Đã ngắt kết nối Google Sheets', '');
+  gsSetStatus('Đã ngắt kết nối (link vẫn được lưu ở trên để kết nối lại nhanh)', '');
+  gsRenderSavedLinks();
   gsUpdateTopbarUI();
   toast('Đã ngắt kết nối Google Sheets');
 };
