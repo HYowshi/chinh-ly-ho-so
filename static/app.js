@@ -351,14 +351,16 @@ document.querySelectorAll('.mold-tab').forEach(b => {
 // ---- Smart Dynamic Column Engine (mlvb, hop, bangke) ----
 const DEFAULT_COLUMNS = {
   mlvb: [
-    { key: 'stt', label: 'Số\nTT', width_pct: 5.8, align: 'center', is_stt: true },
-    { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 14.0, align: 'center' },
-    { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 12.6, align: 'center' },
-    { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 34.4, align: 'left' },
-    { key: 'tac_gia', label: 'Tác giả\nvăn bản', width_pct: 9.8, align: 'center' },
-    { key: 'so_trang', label: 'Số\ntrang', width_pct: 7.8, align: 'center' },
-    { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 8.8, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.8, align: 'center' },
+    { key: 'stt', label: 'Số\nTT', width_pct: 5.2, align: 'center', is_stt: true },
+    { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 12.5, align: 'center' },
+    { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 11.5, align: 'center' },
+    { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 28.0, align: 'left' },
+    { key: 'tac_gia', label: 'Tác giả', width_pct: 8.2, align: 'center' },
+    { key: 'so_trang', label: 'Số\ntrang', width_pct: 6.6, align: 'center' },
+    { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 7.8, align: 'center' },
+    { key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' },
+    { key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.6, align: 'center' },
   ],
   hop: [
     { key: 'stt', label: 'STT', width_pct: 12, align: 'center', is_stt: true },
@@ -804,22 +806,26 @@ function syncSoBanButtonUI() {
 }
 
 function ensureSoBanColumn(enable = true, silent = false) {
-  const exists = hasSoBanColumn();
-  if (enable === exists) { syncSoBanButtonUI(); return; }
+  const hasSb = hasSoBanColumn();
+  const hasTt = (tableColumns.mlvb || []).some(c => c.key === 'tong_trang');
+  if (enable && hasSb && hasTt) { syncSoBanButtonUI(); return; }
+  if (!enable && !hasSb && !hasTt) { syncSoBanButtonUI(); return; }
   recordSnapshot(true);
   const saved = collectPayload('mlvb');
   if (enable) {
     const ghiChuIdx = saved.columns.findIndex(c => c.key === 'ghi_chu');
-    const newCol = { key: 'so_ban', label: 'Số\nbản', width_pct: 6.5, align: 'center' };
-    if (ghiChuIdx >= 0) saved.columns.splice(ghiChuIdx + 1, 0, newCol);
-    else saved.columns.push(newCol);
+    const toInsert = [];
+    if (!hasSb) toInsert.push({ key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' });
+    if (!hasTt) toInsert.push({ key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' });
+    if (ghiChuIdx >= 0) saved.columns.splice(ghiChuIdx, 0, ...toInsert);
+    else saved.columns.push(...toInsert);
   } else {
-    saved.columns = saved.columns.filter(c => c.key !== 'so_ban');
+    saved.columns = saved.columns.filter(c => c.key !== 'so_ban' && c.key !== 'tong_trang');
   }
   applyPayload('mlvb', saved);
   autoFitColumnWidths('mlvb', true);
   syncSoBanButtonUI();
-  if (!silent) toast(enable ? 'Đã thêm cột "Số bản" và tự căn lại độ rộng cột!' : 'Đã ẩn cột "Số bản" và tự căn lại độ rộng cột!');
+  if (!silent) toast(enable ? 'Đã bật cột "Số bản" & "Tổng số trang" (khớp 10 cột Google Sheet)!' : 'Đã ẩn cột "Số bản" & "Tổng số trang"!');
 }
 
 document.getElementById('btnToggleSoBan').onclick = () => {

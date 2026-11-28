@@ -185,6 +185,8 @@ def _map_header_to_key(header_text, mold):
             return 'trich_yeu'
         if 'tac gia' in h or 'co quan' in h or 'ban hanh' in h:
             return 'tac_gia'
+        if 'tong so trang' in h or 'tong trang' in h:
+            return 'tong_trang'
         if 'so trang' in h or 'so to' in h or 'to so' in h or h == 'trang':
             return 'so_trang'
         if 'ban chinh' in h or 'ban sao' in h or 'bc/bs' in h or 'bc' == h:

@@ -499,14 +499,16 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
 # Dynamic columns supported (add/delete/rename) | Auto STT (<w:numPr>) + Footer
 # ==============================================================================
 DEFAULT_MLVB_COLS = [
-    {'key': 'stt', 'label': 'Số\nTT', 'width_pct': 5.8, 'align': 'center', 'is_stt': True},
-    {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu\nvăn bản', 'width_pct': 14.1, 'align': 'center'},
-    {'key': 'ngay_thang', 'label': 'Ngày tháng\nvăn bản', 'width_pct': 12.4, 'align': 'center'},
-    {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 36.8, 'align': 'left'},
-    {'key': 'tac_gia', 'label': 'Tác giả\nvăn bản', 'width_pct': 9.8, 'align': 'center'},
-    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 7.2, 'align': 'center'},
-    {'key': 'ban_chinh_sao', 'label': 'Bản chính\n/Bản sao', 'width_pct': 7.4, 'align': 'center'},
-    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 6.5, 'align': 'center'},
+    {'key': 'stt', 'label': 'Số\nTT', 'width_pct': 5.2, 'align': 'center', 'is_stt': True},
+    {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu\nvăn bản', 'width_pct': 12.5, 'align': 'center'},
+    {'key': 'ngay_thang', 'label': 'Ngày tháng\nvăn bản', 'width_pct': 11.5, 'align': 'center'},
+    {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 28.0, 'align': 'left'},
+    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 8.2, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 6.6, 'align': 'center'},
+    {'key': 'ban_chinh_sao', 'label': 'Bản chính\n/Bản sao', 'width_pct': 7.8, 'align': 'center'},
+    {'key': 'so_ban', 'label': 'Số\nbản', 'width_pct': 6.4, 'align': 'center'},
+    {'key': 'tong_trang', 'label': 'Tổng số\ntrang', 'width_pct': 7.2, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 6.6, 'align': 'center'},
 ]
 
 

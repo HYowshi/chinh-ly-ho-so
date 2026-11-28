@@ -174,14 +174,16 @@ def _extract_titles(data, fallback_keys):
 def render_xlsx_mlvb(data):
     titles = _extract_titles(data, ['title1', 'title2', 'title3']) or ['MỤC LỤC TÀI LIỆU VĂN BẢN']
     cols = data.get('columns') or [
-        {'key': 'stt', 'label': 'Số TT', 'width_pct': 6, 'is_stt': True},
-        {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu văn bản', 'width_pct': 14},
-        {'key': 'ngay_thang', 'label': 'Ngày tháng văn bản', 'width_pct': 13},
-        {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 36, 'align': 'left'},
-        {'key': 'tac_gia', 'label': 'Tác giả văn bản', 'width_pct': 10},
-        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 7},
-        {'key': 'ban_chinh_sao', 'label': 'Bản chính/Bản sao', 'width_pct': 8},
-        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 6},
+        {'key': 'stt', 'label': 'Số TT', 'width_pct': 5.2, 'is_stt': True},
+        {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu văn bản', 'width_pct': 12.5},
+        {'key': 'ngay_thang', 'label': 'Ngày tháng văn bản', 'width_pct': 11.5},
+        {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 28.0, 'align': 'left'},
+        {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 8.2},
+        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 6.6},
+        {'key': 'ban_chinh_sao', 'label': 'Bản chính/Bản sao', 'width_pct': 7.8},
+        {'key': 'so_ban', 'label': 'Số bản', 'width_pct': 6.4},
+        {'key': 'tong_trang', 'label': 'Tổng số trang', 'width_pct': 7.2},
+        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 6.6},
     ]
     headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
     widths = [max(8, round(float(c.get('width_pct') or 12) * 1.35)) for c in cols]
