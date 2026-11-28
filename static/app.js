@@ -83,6 +83,23 @@ document.addEventListener('mousedown', (e) => {
 });
 
 // ---- Word-Style Formatting Helpers (Works on BOTH Header lines AND Table cells!) ----
+function isAutoUpperTitle(el) {
+  return Boolean(el) && !el.classList.contains('no-upper') &&
+    (Boolean(el.closest('.paper-titles')) || el.classList.contains('bia-input'));
+}
+
+// Auto-commit real UPPERCASE value on blur (safe for Vietnamese IME like Unikey/EVKey while typing)
+document.addEventListener('focusout', (e) => {
+  const el = e.target;
+  if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && isAutoUpperTitle(el)) {
+    const up = (el.value || '').toLocaleUpperCase('vi-VN');
+    if (el.value !== up) {
+      el.value = up;
+      if (el.tagName === 'TEXTAREA') autoResize(el);
+    }
+  }
+});
+
 function getElStyle(el) {
   const isTitle = el.classList.contains('title-input');
   const isBia = el.classList.contains('bia-input');
@@ -91,8 +108,9 @@ function getElStyle(el) {
   if (isTitle) defaultSize = el.classList.contains('title-lg') ? 16 : 14;
   else if (isBia) defaultSize = el.classList.contains('bia-26') ? 26 : (el.classList.contains('bia-20') ? 20 : 18);
   const defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
+  const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;
   return {
-    text: el.value,
+    text: textVal,
     bold: el.dataset.bold !== undefined ? el.dataset.bold === '1' : defaultBold,
     italic: el.dataset.italic === '1',
     underline: el.dataset.underline === '1',
@@ -250,8 +268,16 @@ document.getElementById('rbUpper').onclick = () => {
   if (!targets.length) return toast('Hãy bấm vào 1 ô trong bảng hoặc dòng tiêu đề trước!');
   recordSnapshot(true);
   targets.forEach(el => {
-    const cur = el.value;
-    el.value = (cur === cur.toUpperCase()) ? cur.toLowerCase() : cur.toUpperCase();
+    const cur = el.value || '';
+    const isTitleLike = Boolean(el.closest('.paper-titles')) || el.classList.contains('bia-input');
+    const currentlyUpper = (cur === cur.toLocaleUpperCase('vi-VN')) && (!isTitleLike || !el.classList.contains('no-upper'));
+    if (currentlyUpper) {
+      if (isTitleLike) el.classList.add('no-upper');
+      el.value = cur.toLocaleLowerCase('vi-VN');
+    } else {
+      el.classList.remove('no-upper');
+      el.value = cur.toLocaleUpperCase('vi-VN');
+    }
     if (el.tagName === 'TEXTAREA') autoResize(el);
   });
   saveLocal();
