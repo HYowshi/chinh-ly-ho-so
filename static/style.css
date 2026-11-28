@@ -1419,20 +1419,20 @@ body.col-resizing, body.col-resizing * {
   }
 }
 
-/* PRINT STYLES — crisp static A4 sheet for wired USB / LAN / Wi-Fi printers from Web Online */
+/* PRINT STYLES — @page margin:0 automatically hides Chrome/Edge URL, Date & Title! */
 #printStageRoot { display: none; }
 @page {
   size: A4 portrait;
-  margin: 1.5cm 1.5cm 1.5cm 1.5cm;
+  margin: 0 !important;
 }
 @media print {
-  body { background: #fff !important; }
+  html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
   body.printing-stage > *:not(#printStageRoot) { display: none !important; }
   body.printing-stage #printStageRoot {
     display: block !important;
     width: 100% !important;
     margin: 0 !important;
-    padding: 0 !important;
+    box-sizing: border-box !important;
   }
   .topbar, .unified-bar, .find-bar, .col-act, .btn-del-row, .dangay-del, .modal, .toast, .no-print { display: none !important; }
   .desk { padding: 0 !important; display: block !important; }

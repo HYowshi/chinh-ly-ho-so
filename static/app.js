@@ -2591,7 +2591,9 @@ function setPrintPageOrientation(landscape) {
   }
   const m = getPageMarginsCm();
   const sz = landscape ? 'A4 landscape' : 'A4 portrait';
-  st.textContent = `@page { size: ${sz}; margin: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm; }`;
+  // margin: 0 on @page forces Chrome/Edge to completely suppress the URL, date & document title at page corners;
+  // actual margins are applied cleanly via padding on #printStageRoot!
+  st.textContent = `@page { size: ${sz}; margin: 0 !important; } @media print { #printStageRoot { padding: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm !important; } }`;
 }
 
 let currentTotalPages = 1;
@@ -2838,7 +2840,11 @@ function triggerBrowserPrint(guideToast = '') {
     document.body.classList.add('printing-stage');
   }
 
+  const origTitle = document.title;
+  document.title = ' ';
+
   const cleanup = () => {
+    document.title = origTitle;
     document.body.classList.remove('printing-stage');
     if (stage) stage.innerHTML = '';
     window.removeEventListener('afterprint', cleanup);
