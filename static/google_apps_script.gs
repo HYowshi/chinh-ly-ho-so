@@ -85,6 +85,21 @@ function normCode(s) {
  * Tính độ tương đồng giữa 2 tiêu đề tiếng Việt (0..1).
  * Kết hợp hệ số Dice trên từ + tỷ lệ bao hàm (nếu tiêu đề ngắn nằm gọn trong tiêu đề dài).
  */
+function charBigramDice(na, nb) {
+  if (na.length < 2 || nb.length < 2) return na === nb ? 1 : 0;
+  var bgA = {};
+  for (var i = 0; i < na.length - 1; i++) {
+    var g = na.slice(i, i + 2);
+    bgA[g] = (bgA[g] || 0) + 1;
+  }
+  var hits = 0;
+  for (var j = 0; j < nb.length - 1; j++) {
+    var g2 = nb.slice(j, j + 2);
+    if (bgA[g2] > 0) { hits++; bgA[g2]--; }
+  }
+  return (2 * hits) / ((na.length - 1) + (nb.length - 1));
+}
+
 function titleSimilarity(a, b) {
   var na = normVN(a);
   var nb = normVN(b);
@@ -105,10 +120,11 @@ function titleSimilarity(a, b) {
       mapA[wb[j]]--;
     }
   }
-  var dice = (2 * overlap) / (wa.length + wb.length);
+  var wordDice = (2 * overlap) / (wa.length + wb.length);
   var minLen = Math.min(wa.length, wb.length);
   var contain = minLen >= 3 ? (overlap / minLen) : 0;
-  return Math.max(dice, contain * 0.85);
+  var bigram = charBigramDice(na, nb);
+  return Math.max(wordDice, contain * 0.85, bigram);
 }
 
 function mapHeaderToKey(headerText, mold) {

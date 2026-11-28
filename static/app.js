@@ -870,6 +870,22 @@ function normDocCode(s) {
     .trim();
 }
 
+function charBigramDice(na, nb) {
+  if (na.length < 2 || nb.length < 2) return na === nb ? 1 : 0;
+  const bgA = new Map();
+  for (let i = 0; i < na.length - 1; i++) {
+    const g = na.slice(i, i + 2);
+    bgA.set(g, (bgA.get(g) || 0) + 1);
+  }
+  let hits = 0;
+  for (let j = 0; j < nb.length - 1; j++) {
+    const g = nb.slice(j, j + 2);
+    const c = bgA.get(g) || 0;
+    if (c > 0) { hits++; bgA.set(g, c - 1); }
+  }
+  return (2 * hits) / ((na.length - 1) + (nb.length - 1));
+}
+
 function titleSimilarity(a, b) {
   const na = normVN(a);
   const nb = normVN(b);
@@ -885,10 +901,11 @@ function titleSimilarity(a, b) {
   wb.forEach(w => {
     if (mapA[w] > 0) { overlap++; mapA[w]--; }
   });
-  const dice = (2 * overlap) / (wa.length + wb.length);
+  const wordDice = (2 * overlap) / (wa.length + wb.length);
   const minLen = Math.min(wa.length, wb.length);
   const contain = minLen >= 3 ? (overlap / minLen) : 0;
-  return Math.max(dice, contain * 0.85);
+  const bigram = charBigramDice(na, nb);
+  return Math.max(wordDice, contain * 0.85, bigram);
 }
 
 function getTbodyForMold(mold) {
