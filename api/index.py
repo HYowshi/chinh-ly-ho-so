@@ -1,6 +1,6 @@
 """
 Vercel Serverless Function entrypoint for ToolChinhLyHoSo.
-Serves /api/env, /api/render/* (Word .docx), /api/render_xlsx/* (Excel .xlsx), and /api/ocr_image.
+Serves /api/env, /api/render/* (Word .docx), /api/render_xlsx/* (Excel .xlsx), /api/import_xlsx, and /api/gsheets_proxy.
 100% Python Standard Library — zero pip dependencies.
 """
 import base64
@@ -20,7 +20,7 @@ if str(ROOT_DIR) not in sys.path:
 import docx_exporter as exp
 import xlsx_exporter as xexp
 import xlsx_importer as ximp
-from app import call_gemini_ocr, safe_filename
+from app import safe_filename
 
 
 class handler(BaseHTTPRequestHandler):
@@ -138,15 +138,5 @@ class handler(BaseHTTPRequestHandler):
                 return self._send_json(res, status=200 if res.get('ok') else 400)
             except Exception as exc:
                 return self._send_json({'ok': False, 'error': f'Không đọc được file Excel (.xlsx): {exc}'}, 400)
-
-        if path == '/api/ocr_image':
-            api_key = str(data.get('api_key') or '').strip()
-            img_b64 = data.get('image_base64', '')
-            if ',' in img_b64:
-                img_b64 = img_b64.split(',', 1)[1]
-            mime = data.get('mime_type', 'image/jpeg')
-            def_tg = data.get('default_tac_gia', '')
-            res = call_gemini_ocr(img_b64, mime, api_key, def_tg)
-            return self._send_json(res, status=200 if res.get('ok') else 400)
 
         self.send_error(404)

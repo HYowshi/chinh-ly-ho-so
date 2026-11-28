@@ -315,7 +315,6 @@ function switchMold(mold) {
   document.querySelectorAll('.paper').forEach(p => p.classList.toggle('active', p.id === `sheet-${mold}`));
   const isTableMold = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
   document.getElementById('mlvbOptions').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
-  document.getElementById('btnOcrPhoto').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
   document.getElementById('btnImportExcel').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
@@ -3693,48 +3692,6 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// ---- AI Photo OCR Scanner (Gemini Vision) ----
-async function refreshOcrKeyStatus() {
-  try {
-    const st = document.getElementById('ocrKeyStatus');
-    if (isCloudMode) {
-      const k = localStorage.getItem('chinhly_gemini_key') || '';
-      st.textContent = k
-        ? `Đã lưu API Key trên trình duyệt của bạn (${k.slice(0, 6)}...${k.slice(-4)}) — sẵn sàng quét ảnh!`
-        : 'Chưa có API Key. Bấm "Lấy key miễn phí" rồi dán vào ô trên.';
-      st.style.color = k ? '#15803d' : '#b45309';
-      return;
-    }
-    const d = await fetch('/api/settings').then(r => r.json());
-    st.textContent = d.has_key
-      ? `Đã lưu API Key (${d.masked_key}) — sẵn sàng quét ảnh!`
-      : 'Chưa có API Key. Bấm "Lấy key miễn phí" rồi dán vào ô trên.';
-    st.style.color = d.has_key ? '#15803d' : '#b45309';
-  } catch (_) {}
-}
-
-document.getElementById('btnOcrPhoto').onclick = () => {
-  openModal('modalOcr');
-  refreshOcrKeyStatus();
-};
-
-document.getElementById('btnSaveGeminiKey').onclick = async () => {
-  const key = document.getElementById('inpGeminiKey').value.trim();
-  if (!key) return toast('Vui lòng dán mã Gemini API Key!');
-  if (isCloudMode) {
-    localStorage.setItem('chinhly_gemini_key', key);
-  } else {
-    await fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ gemini_api_key: key }),
-    });
-  }
-  document.getElementById('inpGeminiKey').value = '';
-  await refreshOcrKeyStatus();
-  toast('Đã lưu Gemini API Key!');
-};
-
 function readFileAsDataURL(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -3743,106 +3700,6 @@ function readFileAsDataURL(file) {
     reader.readAsDataURL(file);
   });
 }
-
-async function processOcrFiles(fileList) {
-  const files = [...fileList].filter(f => f.type.startsWith('image/'));
-  if (!files.length) return toast('Vui lòng chọn file ảnh (JPG, PNG...)!');
-
-  const queue = document.getElementById('ocrQueue');
-  const typedKey = document.getElementById('inpGeminiKey').value.trim() || (isCloudMode ? (localStorage.getItem('chinhly_gemini_key') || '') : '');
-  // Guess default author from last non-empty row in MLVB
-  const existingRows = [...document.querySelectorAll('#mlvbBody tr')].map(readMlvbRow);
-  const lastTg = [...existingRows].reverse().find(r => r.tac_gia && r.tac_gia !== '//')?.tac_gia || '';
-
-  for (const file of files) {
-    const dataUrl = await readFileAsDataURL(file);
-    const itemEl = document.createElement('div');
-    itemEl.className = 'ocr-item';
-    itemEl.innerHTML = `
-      <img class="ocr-thumb" src="${dataUrl}" />
-      <div class="ocr-item-body">
-        <div class="ocr-item-title">${esc(file.name || 'Ảnh dán')}</div>
-        <div class="ocr-item-sub">Đang đọc văn bản bằng AI...</div>
-      </div>
-    `;
-    queue.prepend(itemEl);
-
-    try {
-      const res = await fetch('/api/ocr_image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image_base64: dataUrl,
-          mime_type: file.type || 'image/jpeg',
-          api_key: typedKey,
-          default_tac_gia: lastTg,
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) {
-        itemEl.classList.add('ocr-err');
-        itemEl.querySelector('.ocr-item-sub').textContent = 'Lỗi: ' + (json.error || 'Không đọc được');
-        continue;
-      }
-      const d = json.data || {};
-      recordSnapshot(true);
-      // Fill first completely empty row if available, otherwise append a new row
-      const emptyTr = [...document.querySelectorAll('#mlvbBody tr')].find(tr => {
-        const r = readMlvbRow(tr);
-        return !Object.values(r).some(v => typeof v === 'string' && v.trim());
-      });
-      const rowData = {
-        so_ky_hieu: normalizeDocNumber(d.so_ky_hieu || ''),
-        ngay_thang: normalizeDate(d.ngay_thang || ''),
-        trich_yeu: (d.trich_yeu || '').trim(),
-        tac_gia: (d.tac_gia || lastTg || '').trim(),
-        so_trang: '',
-        ban_chinh_sao: (d.ban_chinh_sao || 'BC').trim(),
-        ghi_chu: (d.ghi_chu || '').trim(),
-      };
-      if (emptyTr) {
-        Object.entries(rowData).forEach(([k, v]) => {
-          const inp = emptyTr.querySelector(`[data-k="${k}"]`);
-          if (inp) { inp.value = v; autoResize(inp); }
-        });
-      } else {
-        addMlvbRow(rowData);
-      }
-      saveLocal(true);
-      recordSnapshot(true);
-      itemEl.classList.add('ocr-ok');
-      itemEl.querySelector('.ocr-item-title').textContent = `${rowData.so_ky_hieu || '(chưa rõ số)'} · ${rowData.ngay_thang || ''}`;
-      itemEl.querySelector('.ocr-item-sub').textContent = rowData.trich_yeu || 'Đã điền vào bảng';
-    } catch (err) {
-      itemEl.classList.add('ocr-err');
-      itemEl.querySelector('.ocr-item-sub').textContent = 'Lỗi kết nối: ' + err.message;
-    }
-  }
-  toast(`Đã xử lý xong ${files.length} ảnh!`);
-}
-
-const dropzone = document.getElementById('ocrDropzone');
-const ocrInput = document.getElementById('ocrFileInput');
-dropzone.onclick = () => ocrInput.click();
-ocrInput.onchange = (e) => { if (e.target.files.length) processOcrFiles(e.target.files); e.target.value = ''; };
-dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('dragover'); };
-dropzone.ondragleave = () => dropzone.classList.remove('dragover');
-dropzone.ondrop = (e) => {
-  e.preventDefault();
-  dropzone.classList.remove('dragover');
-  if (e.dataTransfer?.files?.length) processOcrFiles(e.dataTransfer.files);
-};
-
-// Support pasting an image (Ctrl+V) directly when OCR modal is open!
-document.addEventListener('paste', (e) => {
-  if (document.getElementById('modalOcr').classList.contains('hidden')) return;
-  const items = [...(e.clipboardData?.items || [])];
-  const imgFiles = items.filter(it => it.type.startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
-  if (imgFiles.length) {
-    e.preventDefault();
-    processOcrFiles(imgFiles);
-  }
-});
 
 // ---- Google Sheets 2-Way Multi-User Sync Engine ----
 const GS_STORE_KEY = 'chinhly_gsheets_cfg_v1';

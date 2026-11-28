@@ -113,8 +113,6 @@ body {
 .tbtn:hover { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
 .tbtn-primary { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 .tbtn-primary:hover { background: #dbeafe; border-color: #93c5fd; color: #1e40af; }
-.tbtn-ai { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
-.tbtn-ai:hover { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
 .tbtn-danger:hover { background: #fef2f2; border-color: #fca5a5; color: #dc2626; }
 
 /* COMPACT SEGMENTED ROW / COLUMN CONTROLS */
@@ -974,55 +972,6 @@ body.is-selecting-cells {
 .find-opts { display: flex; gap: 12px; margin-top: 7px; padding-top: 6px; border-top: 1px solid #f1f5f9; }
 .find-match { background: #fef08a !important; }
 .find-match-active { background: #fde047 !important; box-shadow: inset 0 0 0 2px #d97706 !important; }
-
-/* AI PHOTO OCR MODAL */
-.ocr-warn {
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
-  color: #92400e;
-  border-radius: 8px;
-  padding: 8px 11px;
-  font-size: 12px;
-}
-.ocr-dropzone {
-  margin-top: 12px;
-  border: 2px dashed #93c5fd;
-  background: #f8fafc;
-  border-radius: 10px;
-  padding: 22px 14px;
-  text-align: center;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.15s;
-}
-.ocr-dropzone:hover, .ocr-dropzone.dragover { background: #eff6ff; border-color: #2563eb; }
-.ocr-queue {
-  margin-top: 10px;
-  max-height: 210px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ocr-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 12.5px;
-  background: #fff;
-}
-.ocr-thumb { width: 38px; height: 38px; object-fit: cover; border-radius: 5px; border: 1px solid #cbd5e1; flex-shrink: 0; }
-.ocr-item-body { flex: 1; min-width: 0; }
-.ocr-item-title { font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ocr-item-sub { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ocr-ok { border-color: #86efac; background: #f0fdf4; }
-.ocr-err { border-color: #fca5a5; background: #fef2f2; }
 
 /* ---- Google Sheets Sync UI ---- */
 .btn-gsheets {

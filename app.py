@@ -46,67 +46,6 @@ def save_config(cfg):
     CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
-def call_gemini_ocr(image_b64, mime_type, api_key, default_tac_gia=''):
-    """Call Gemini Flash Vision REST API (pure stdlib urllib) to extract archival document metadata."""
-    if not api_key:
-        return {'ok': False, 'error': 'Chưa nhập Gemini API Key!'}
-
-    prompt = (
-        'Bạn là chuyên viên chỉnh lý hồ sơ lưu trữ cơ quan Đảng Việt Nam. '
-        'Hãy đọc ảnh chụp văn bản hành chính Việt Nam này và trích xuất CHÍNH XÁC các trường sau dưới dạng JSON:\n'
-        '{\n'
-        '  "so_ky_hieu": "Số và ký hiệu văn bản, vd: 05-QĐ/ĐU hoặc 12-CV/ĐUK (nếu số từ 1-9 thêm số 0 phía trước thành 01..09)",\n'
-        '  "ngay_thang": "Ngày tháng văn bản định dạng dd/mm/yyyy, vd: 04/03/2025",\n'
-        '  "trich_yeu": "Trích yếu nội dung văn bản đầy đủ, ghép tên loại văn bản + nội dung (vd: Quyết định về việc thành lập...)",\n'
-        '  "tac_gia": "Tên viết tắt cơ quan ban hành (nếu không rõ dùng: ' + (default_tac_gia or 'ĐUCCQ ĐẢNG') + ')",\n'
-        '  "ban_chinh_sao": "BC nếu có dấu đỏ tươi bản chính, BS nếu là bản sao hoặc photo đen trắng",\n'
-        '  "ghi_chu": "Để trống, trừ khi có dấu Mật/Tối mật thì ghi Mật"\n'
-        '}\n'
-        'Chỉ trả về JSON hợp lệ, không giải thích thêm.'
-    )
-
-    body = {
-        'contents': [{
-            'parts': [
-                {'text': prompt},
-                {'inline_data': {'mime_type': mime_type or 'image/jpeg', 'data': image_b64}},
-            ]
-        }],
-        'generationConfig': {
-            'temperature': 0.1,
-            'responseMimeType': 'application/json',
-        },
-    }
-    raw_body = json.dumps(body).encode('utf-8')
-    last_err = 'Không gọi được Gemini API'
-
-    for model in ('gemini-2.5-flash', 'gemini-2.0-flash'):
-        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}'
-        req = urllib.request.Request(url, data=raw_body, headers={'Content-Type': 'application/json'}, method='POST')
-        try:
-            with urllib.request.urlopen(req, timeout=35) as resp:
-                res_obj = json.loads(resp.read().decode('utf-8'))
-            text = res_obj['candidates'][0]['content']['parts'][0]['text'].strip()
-            # Strip markdown code fences if any
-            text = re.sub(r'^```(?:json)?\s*|\s*```$', '', text, flags=re.S).strip()
-            parsed = json.loads(text)
-            return {'ok': True, 'data': parsed, 'model': model}
-        except urllib.error.HTTPError as e:
-            err_body = ''
-            try:
-                err_body = e.read().decode('utf-8', errors='ignore')
-                err_json = json.loads(err_body)
-                last_err = err_json.get('error', {}).get('message') or f'HTTP {e.code}'
-            except Exception:
-                last_err = f'HTTP {e.code}: {err_body[:150]}'
-            if e.code in (400, 401, 403):
-                break  # Invalid API key or bad request — don't retry another model
-        except Exception as e:
-            last_err = str(e)
-
-    return {'ok': False, 'error': last_err}
-
-
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -482,17 +421,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(res, status=200 if res.get('ok') else 400)
             except Exception as exc:
                 return self._send_json({'ok': False, 'error': f'Không đọc được file Excel (.xlsx): {exc}'}, 400)
-
-        if path == '/api/ocr_image':
-            cfg = load_config()
-            api_key = str(data.get('api_key') or cfg.get('gemini_api_key') or '').strip()
-            img_b64 = data.get('image_base64', '')
-            if ',' in img_b64:
-                img_b64 = img_b64.split(',', 1)[1]
-            mime = data.get('mime_type', 'image/jpeg')
-            def_tg = data.get('default_tac_gia', '')
-            res = call_gemini_ocr(img_b64, mime, api_key, def_tg)
-            return self._send_json(res, status=200 if res.get('ok') else 400)
 
         m_ren = re.match(r'^/api/drafts/(\d+)/rename$', path)
         if m_ren:
