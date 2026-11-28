@@ -603,7 +603,14 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   }
   if (matrix.length > 0) {
     var rng = sh.getRange(headerRow + 1, 1, matrix.length, schema.headers.length);
-    rng.setNumberFormat('@');
+    // Keep text format '@' for code/date columns so leading zeros ('01', '04/03/2025') are never stripped,
+    // while keeping numeric format for STT, Số trang, Số bản, Tổng số trang so SUM() works!
+    var fmtRow = schema.keys.map(function(k) {
+      return (k === '_stt' || k === 'so_trang' || k === 'so_ban' || k === '_tong_trang') ? '0' : '@';
+    });
+    var fmtMatrix = [];
+    for (var fi = 0; fi < matrix.length; fi++) fmtMatrix.push(fmtRow);
+    rng.setNumberFormats(fmtMatrix);
     rng.setValues(matrix);
   }
 
@@ -716,8 +723,9 @@ function handleSyncSheet(body) {
     if (mold === 'dangay' || mold === 'nhanhop') outPayload.labels = finalRows;
     else outPayload.rows = finalRows;
 
-    // Cross-sheet duplicate scan & highlight directly on Google Sheets!
-    var scan = (mold === 'mlvb') ? handleScanAllDuplicates(sh.getName(), true) : { conflicts: [], total_sheets_scanned: 1 };
+    // Fast read-only cross-sheet duplicate scan during sync (avoids slowing down 8 concurrent users!)
+    // Use "Quét trùng tất cả Tab" button or Sheets menu to paint all tabs red on Google Sheets.
+    var scan = (mold === 'mlvb') ? handleScanAllDuplicates(sh.getName(), false) : { conflicts: [], total_sheets_scanned: 1 };
 
     return {
       ok: true,

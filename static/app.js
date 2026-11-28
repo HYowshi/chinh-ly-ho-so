@@ -3574,10 +3574,57 @@ const gsState = {
   isApplyingRemote: false,
   dirtyIds: new Set(),
   deletedIds: new Set(),
+  baseRowMap: new Map(), // Snapshot of last loaded/synced rowId -> JSON for 100% accurate diffing
   crossConflicts: [],
   pushTimer: null,
   pollTimer: null,
 };
+
+function gsRowSig(r) {
+  const clean = {};
+  Object.keys(r || {}).sort().forEach(k => {
+    if (k.startsWith('_') && k !== '_row_id') return;
+    clean[k] = r[k] ?? '';
+  });
+  return JSON.stringify(clean);
+}
+
+function gsSnapshotBase(mold, payload) {
+  gsState.baseRowMap.clear();
+  const rows = (mold === 'dangay' || mold === 'nhanhop') ? (payload?.labels || []) : (payload?.rows || []);
+  rows.forEach(r => {
+    if (r && r._row_id) gsState.baseRowMap.set(r._row_id, gsRowSig(r));
+  });
+}
+
+function gsComputeDiff(mold, payload) {
+  const rows = (mold === 'dangay' || mold === 'nhanhop') ? (payload?.labels || []) : (payload?.rows || []);
+  const dirty = new Set(gsState.dirtyIds);
+  const deleted = new Set(gsState.deletedIds);
+  const currentIds = new Set();
+
+  rows.forEach(r => {
+    if (!r) return;
+    // Skip completely empty rows from dirty tracking
+    const hasVal = r.is_group
+      ? Boolean(String(r.ten_dvbq || '').trim())
+      : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '');
+    if (!hasVal) return;
+    if (r._row_id) {
+      currentIds.add(r._row_id);
+      const prev = gsState.baseRowMap.get(r._row_id);
+      if (prev === undefined || prev !== gsRowSig(r)) {
+        dirty.add(r._row_id);
+      }
+    }
+  });
+
+  gsState.baseRowMap.forEach((_, id) => {
+    if (!currentIds.has(id)) deleted.add(id);
+  });
+
+  return { dirtyArr: [...dirty], deletedArr: [...deleted] };
+}
 
 function gsLoadConfig() {
   try {
@@ -3767,6 +3814,7 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
       data.payload.columns = cols;
     }
     gsApplyRemotePayload(data.mold, data.payload, false);
+    gsSnapshotBase(data.mold || currentMold, collectPayload(data.mold || currentMold));
     checkDuplicates(data.mold || currentMold);
     const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
     const crossMsg = crossCnt ? ` · ⚠ ${crossCnt} trùng với Tab khác!` : '';
@@ -3785,13 +3833,16 @@ async function gsSyncNow(fullReplace = false, silent = false) {
     if (!silent) toast('Hãy kết nối và chọn 1 Tab Google Sheets trước!');
     return;
   }
+  if (!fullReplace && gsState.loadedSheet !== gsState.activeSheet) {
+    if (!silent) toast(`Hãy bấm "Tải từ Sheet" cho Tab "${gsState.activeSheet}" trước khi đồng bộ!`);
+    return;
+  }
   if (gsState.syncing) return;
   gsState.syncing = true;
   gsUpdateTopbarUI();
   try {
     const payload = collectPayload(currentMold);
-    const dirtyArr = [...gsState.dirtyIds];
-    const deletedArr = [...gsState.deletedIds];
+    const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
     const data = await gsCallApi({
       action: 'sync_sheet',
       sheet_name: gsState.activeSheet,
@@ -3808,9 +3859,20 @@ async function gsSyncNow(fullReplace = false, silent = false) {
     gsState.lastVersion = data.version || gsState.lastVersion;
     gsState.lastSyncText = data.last_sync || '';
     if (Array.isArray(data.cross_conflicts)) gsState.crossConflicts = data.cross_conflicts;
-    // Apply merged rows from server (includes teammates' rows!)
+
+    // Only re-render DOM if server actually has different rows (e.g. merged teammate rows)
+    // so we NEVER yank the user's cursor or wipe a blank row they just created!
     if (data.payload) {
-      gsApplyRemotePayload(data.mold || currentMold, data.payload, true);
+      const m = data.mold || currentMold;
+      const srvRows = (m === 'dangay' || m === 'nhanhop') ? (data.payload.labels || []) : (data.payload.rows || []);
+      const locRows = (m === 'dangay' || m === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
+      const locNonEmpty = locRows.filter(r => r && (r.is_group ? String(r.ten_dvbq || '').trim() : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '')));
+      const srvSig = JSON.stringify(srvRows.map(gsRowSig));
+      const locSig = JSON.stringify(locNonEmpty.map(gsRowSig));
+      if (srvSig !== locSig) {
+        gsApplyRemotePayload(m, data.payload, true);
+      }
+      gsSnapshotBase(m, data.payload);
     }
     checkDuplicates(data.mold || currentMold);
     const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
@@ -3827,9 +3889,11 @@ async function gsSyncNow(fullReplace = false, silent = false) {
 }
 
 async function gsPollRemote() {
-  if (!gsState.connected || !gsState.activeSheet || !gsState.autoSync || gsState.syncing || document.hidden) return;
+  if (!gsState.connected || !gsState.activeSheet || gsState.loadedSheet !== gsState.activeSheet || !gsState.autoSync || gsState.syncing || document.hidden) return;
+  const payload = collectPayload(currentMold);
+  const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
   // If we have local unsynced changes, push-merge instead of plain pull!
-  if (gsState.dirtyIds.size > 0 || gsState.deletedIds.size > 0) {
+  if (dirtyArr.length > 0 || deletedArr.length > 0) {
     return gsSyncNow(false, true);
   }
   try {
@@ -3842,6 +3906,7 @@ async function gsPollRemote() {
       gsState.lastVersion = data.version;
       gsState.lastSyncText = data.last_sync || '';
       gsApplyRemotePayload(data.mold || currentMold, data.payload, true);
+      gsSnapshotBase(data.mold || currentMold, data.payload);
       gsSetDetail(`Cập nhật mới từ nhóm · v${gsState.lastVersion} · ${gsState.lastSyncText}`);
     }
   } catch (_) {}
