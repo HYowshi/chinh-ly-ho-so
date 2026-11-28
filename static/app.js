@@ -339,7 +339,6 @@ function switchMold(mold) {
   document.querySelectorAll('.mold-tab').forEach(b => b.classList.toggle('active', b.dataset.mold === mold));
   document.querySelectorAll('.paper').forEach(p => p.classList.toggle('active', p.id === `sheet-${mold}`));
   const isTableMold = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
-  document.getElementById('mlvbOptions').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
   document.getElementById('btnImportExcel').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
@@ -1456,7 +1455,7 @@ function collectPayload(mold = currentMold) {
       title1: titles[0]?.text || '',
       title2: titles[1]?.text || '',
       title3: titles[2]?.text || '',
-      use_ditto: document.getElementById('chkDitto').checked,
+      use_ditto: false,
       filename: titles[1]?.text || titles[0]?.text || 'MUC_LUC_VAN_BAN',
       rows,
     };
