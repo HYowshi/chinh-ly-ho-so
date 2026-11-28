@@ -1172,7 +1172,7 @@ def render_biahoso(data):
     # ======================== PAGE 3: CHỨNG TỪ KẾT THÚC ========================
     append_el(_bhs_page_break())
     append_el(_bhs_make_p('CHỨNG TỪ KẾT THÚC', size_pt=16, bold=True, align='center', space_before=900, space_after=120))
-    append_el(_bhs_make_p('❧ • ❦', size_pt=14, bold=False, align='center', space_before=0, space_after=420))
+    append_el(_bhs_make_p('☙  ●  ❧', size_pt=14, bold=False, align='center', space_before=0, space_after=420))
 
     so_tr = str(data.get('ct_so_trang') or '').strip() or '....................'
     b_chu = str(data.get('ct_bang_chu') or '').strip() or '........................................'
