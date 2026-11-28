@@ -1214,7 +1214,26 @@ body.is-selecting-cells {
   padding: 10px 12px;
   z-index: 60;
 }
-.dup-popup-title { font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+.dup-popup-title { font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
+.dup-smart-chk {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 12px;
+  color: #1e3a8a;
+  line-height: 1.35;
+  cursor: pointer;
+}
+#btnToggleSoBan.active {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+  font-weight: 600;
+}
 .dup-col-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }
 .dup-col-item {
   display: flex;

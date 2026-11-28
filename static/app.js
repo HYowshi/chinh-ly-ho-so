@@ -458,6 +458,7 @@ function renderTableHead(mold) {
       saveLocal();
     });
   });
+  if (mold === 'mlvb' && typeof syncSoBanButtonUI === 'function') syncSoBanButtonUI();
 
   // Drag & Drop column reorder handlers
   thead.querySelectorAll('.col-drag-handle').forEach(handle => {
@@ -605,13 +606,53 @@ document.getElementById('btnDelCol').onclick = () => {
   toast(`Đã xóa cột "${target.label.replace(/\n/g, ' ')}"`);
 };
 
-// ---- Configurable Column Duplicate Detector & Filter (mlvb, hop, bangke) ----
+// ---- Toggle "Số bản" Column on Mục lục VB ----
+function hasSoBanColumn() {
+  return (tableColumns.mlvb || []).some(c => c.key === 'so_ban');
+}
+
+function syncSoBanButtonUI() {
+  const btn = document.getElementById('btnToggleSoBan');
+  const lbl = document.getElementById('lblToggleSoBan');
+  if (!btn || !lbl) return;
+  const active = hasSoBanColumn();
+  btn.classList.toggle('active', active);
+  lbl.textContent = active ? '✓ Số bản' : '+ Số bản';
+}
+
+function ensureSoBanColumn(enable = true, silent = false) {
+  const exists = hasSoBanColumn();
+  if (enable === exists) { syncSoBanButtonUI(); return; }
+  recordSnapshot(true);
+  const saved = collectPayload('mlvb');
+  if (enable) {
+    const ghiChuIdx = saved.columns.findIndex(c => c.key === 'ghi_chu');
+    const newCol = { key: 'so_ban', label: 'Số\nbản', width_pct: 6.5, align: 'center' };
+    if (ghiChuIdx >= 0) saved.columns.splice(ghiChuIdx + 1, 0, newCol);
+    else saved.columns.push(newCol);
+  } else {
+    saved.columns = saved.columns.filter(c => c.key !== 'so_ban');
+  }
+  applyPayload('mlvb', saved);
+  saveLocal(true);
+  recordSnapshot(true);
+  syncSoBanButtonUI();
+  if (!silent) toast(enable ? 'Đã thêm cột "Số bản" vào Mục lục VB!' : 'Đã ẩn cột "Số bản"');
+}
+
+document.getElementById('btnToggleSoBan').onclick = () => {
+  if (currentMold !== 'mlvb') return;
+  ensureSoBanColumn(!hasSoBanColumn(), false);
+};
+
+// ---- Configurable & Smart (>50% Title Similarity + Cross-Sheet) Duplicate Detector ----
 const DUP_STORE_KEY = 'chinhly_dup_cols_v1';
 let dupSelectedCols = {
   mlvb: ['so_ky_hieu'],
   hop: [],
   bangke: [],
 };
+let dupSmartMode = true; // Default ON for MLVB: Mã trùng + Trích yếu giống > 50% (cả liên Tab Sheets)
 let dupShowOnlyByMold = { mlvb: false, hop: false, bangke: false };
 try {
   const savedDup = JSON.parse(localStorage.getItem(DUP_STORE_KEY) || '{}');
@@ -619,11 +660,54 @@ try {
     ['mlvb', 'hop', 'bangke'].forEach(m => {
       if (Array.isArray(savedDup[m])) dupSelectedCols[m] = savedDup[m];
     });
+    if (typeof savedDup._smart === 'boolean') dupSmartMode = savedDup._smart;
   }
 } catch (_) {}
 
 function saveDupConfig() {
-  try { localStorage.setItem(DUP_STORE_KEY, JSON.stringify(dupSelectedCols)); } catch (_) {}
+  try { localStorage.setItem(DUP_STORE_KEY, JSON.stringify({ ...dupSelectedCols, _smart: dupSmartMode })); } catch (_) {}
+}
+
+function normVN(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normDocCode(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, '')
+    .trim();
+}
+
+function titleSimilarity(a, b) {
+  const na = normVN(a);
+  const nb = normVN(b);
+  if (!na && !nb) return 1;
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  const wa = na.split(' ').filter(Boolean);
+  const wb = nb.split(' ').filter(Boolean);
+  if (!wa.length || !wb.length) return 0;
+  const mapA = {};
+  wa.forEach(w => { mapA[w] = (mapA[w] || 0) + 1; });
+  let overlap = 0;
+  wb.forEach(w => {
+    if (mapA[w] > 0) { overlap++; mapA[w]--; }
+  });
+  const dice = (2 * overlap) / (wa.length + wb.length);
+  const minLen = Math.min(wa.length, wb.length);
+  const contain = minLen >= 3 ? (overlap / minLen) : 0;
+  return Math.max(dice, contain * 0.85);
 }
 
 function getTbodyForMold(mold) {
@@ -632,6 +716,11 @@ function getTbodyForMold(mold) {
 }
 
 function renderDupColMenu(mold = currentMold) {
+  const smartWrap = document.getElementById('dupSmartWrap');
+  const smartChk = document.getElementById('chkSmartDup');
+  if (smartWrap) smartWrap.style.display = (mold === 'mlvb') ? 'flex' : 'none';
+  if (smartChk) smartChk.checked = dupSmartMode;
+
   const listEl = document.getElementById('dupColList');
   if (!listEl || !tableColumns[mold]) return;
   const cols = tableColumns[mold].filter(c => !c.is_stt);
@@ -650,7 +739,11 @@ function renderDupColMenu(mold = currentMold) {
     chk.onchange = () => {
       const checked = [...listEl.querySelectorAll('.dup-col-chk:checked')].map(x => x.value);
       dupSelectedCols[mold] = checked;
-      if (!checked.length) {
+      if (mold === 'mlvb' && checked.length) {
+        dupSmartMode = false;
+        if (smartChk) smartChk.checked = false;
+      }
+      if (!checked.length && !(mold === 'mlvb' && dupSmartMode)) {
         dupShowOnlyByMold[mold] = false;
         const onlyChk = document.getElementById('chkShowOnlyDup');
         if (onlyChk) onlyChk.checked = false;
@@ -671,13 +764,91 @@ function checkDuplicates(mold = currentMold) {
     if (badge) badge.classList.add('hidden');
     return;
   }
+  const rows = [...tbody.querySelectorAll('tr')];
+
+  // SMART MODE FOR MLVB: Mã trùng + Tiêu đề (Trích yếu) giống > 50% (cả trong bảng hiện tại lẫn liên Tab Google Sheets!)
+  if (mold === 'mlvb' && dupSmartMode) {
+    const showOnly = Boolean(dupShowOnlyByMold.mlvb);
+    const items = rows.map((tr, idx) => {
+      const codeEl = tr.querySelector('[data-k="so_ky_hieu"]');
+      const titleEl = tr.querySelector('[data-k="trich_yeu"]');
+      const codeRaw = codeEl ? codeEl.value.trim() : '';
+      const titleRaw = titleEl ? titleEl.value.trim() : '';
+      return {
+        tr, idx, codeEl, titleEl, codeRaw, titleRaw,
+        code: normDocCode(codeRaw),
+        rowId: tr.dataset.rowId || '',
+        reasons: [],
+      };
+    });
+
+    // 1. Local sheet comparison: same code AND titleSimilarity > 0.50
+    const byCode = new Map();
+    items.forEach(it => {
+      if (!it.code || it.code === '//') return;
+      if (!byCode.has(it.code)) byCode.set(it.code, []);
+      byCode.get(it.code).push(it);
+    });
+    byCode.forEach(bucket => {
+      if (bucket.length < 2) return;
+      for (let i = 0; i < bucket.length; i++) {
+        for (let j = i + 1; j < bucket.length; j++) {
+          const a = bucket[i];
+          const b = bucket[j];
+          const sim = titleSimilarity(a.titleRaw, b.titleRaw);
+          if (sim > 0.5) {
+            const pct = Math.round(sim * 100);
+            a.reasons.push(`Trùng hàng #${b.idx + 1} (giống ${pct}%): "${b.titleRaw || b.codeRaw}"`);
+            b.reasons.push(`Trùng hàng #${a.idx + 1} (giống ${pct}%): "${a.titleRaw || a.codeRaw}"`);
+          }
+        }
+      }
+    });
+
+    // 2. Cross-sheet conflicts from Google Sheets (across all 8 team members' tabs!)
+    const crossList = (typeof gsState !== 'undefined' && Array.isArray(gsState.crossConflicts)) ? gsState.crossConflicts : [];
+    if (crossList.length) {
+      items.forEach(it => {
+        if (!it.code) return;
+        crossList.forEach(c => {
+          if (!c.cross_sheet) return;
+          const sameId = it.rowId && c.row_id && it.rowId === c.row_id;
+          const sameCodeAndSim = normDocCode(c.code) === it.code && titleSimilarity(it.titleRaw, c.match_title) > 0.5;
+          if (sameId || sameCodeAndSim) {
+            const msg = `TRÙNG TAB "${c.match_sheet}" (dòng ${c.match_row} · giống ${c.similarity}%): "${c.match_title || c.code}"`;
+            if (!it.reasons.includes(msg)) it.reasons.push(msg);
+          }
+        });
+      });
+    }
+
+    let dupRowCount = 0;
+    items.forEach(it => {
+      const isDup = it.reasons.length > 0;
+      if (isDup) dupRowCount++;
+      it.tr.classList.toggle('row-dup', isDup);
+      it.tr.classList.toggle('row-dup-hidden', showOnly && !isDup);
+      const tip = isDup ? '⚠ ' + it.reasons.join(' | ') : '';
+      it.tr.querySelectorAll('textarea[data-k]').forEach(el => {
+        const isKeyCell = isDup && (el.dataset.k === 'so_ky_hieu' || el.dataset.k === 'trich_yeu');
+        el.classList.toggle('cell-dup-key', isKeyCell);
+        el.title = isKeyCell ? tip : '';
+      });
+    });
+
+    if (mold === currentMold && badge) {
+      badge.textContent = String(dupRowCount);
+      badge.classList.toggle('hidden', dupRowCount === 0);
+    }
+    return;
+  }
+
+  // MANUAL COLUMN-SELECT MODE
   const keys = (dupSelectedCols[mold] || []).filter(k =>
     (tableColumns[mold] || []).some(c => c.key === k && !c.is_stt)
   );
   const showOnly = Boolean(dupShowOnlyByMold[mold]) && keys.length > 0;
-  const rows = [...tbody.querySelectorAll('tr')];
 
-  // Clear previous state if no columns selected
   if (!keys.length) {
     rows.forEach(tr => {
       tr.classList.remove('row-dup', 'row-dup-hidden');
@@ -694,7 +865,6 @@ function checkDuplicates(mold = currentMold) {
       const inp = tr.querySelector(`[data-k="${CSS.escape(k)}"]`);
       return inp ? inp.value.trim() : '';
     });
-    // Ignore rows where all checked columns are empty or ditto '//'
     const hasMeaningful = vals.some(v => v && v !== '//');
     const sig = hasMeaningful ? vals.join('\u0001') : '';
     if (sig) counts.set(sig, (counts.get(sig) || 0) + 1);
@@ -737,16 +907,23 @@ document.addEventListener('click', (e) => {
     document.getElementById('dupPopup')?.classList.add('hidden');
   }
 });
+document.getElementById('chkSmartDup').onchange = (e) => {
+  dupSmartMode = e.target.checked;
+  saveDupConfig();
+  checkDuplicates(currentMold);
+};
 document.getElementById('chkShowOnlyDup').onchange = (e) => {
-  if (e.target.checked && !(dupSelectedCols[currentMold] || []).length) {
+  const hasRule = (currentMold === 'mlvb' && dupSmartMode) || (dupSelectedCols[currentMold] || []).length > 0;
+  if (e.target.checked && !hasRule) {
     e.target.checked = false;
-    return toast('Hãy tích chọn ít nhất 1 cột cần lọc trùng trước!');
+    return toast('Hãy bật lọc thông minh hoặc tích chọn ít nhất 1 cột trước!');
   }
   dupShowOnlyByMold[currentMold] = e.target.checked;
   checkDuplicates(currentMold);
 };
 document.getElementById('btnClearDupCols').onclick = () => {
   dupSelectedCols[currentMold] = [];
+  if (currentMold === 'mlvb') dupSmartMode = false;
   dupShowOnlyByMold[currentMold] = false;
   saveDupConfig();
   renderDupColMenu(currentMold);
@@ -758,7 +935,10 @@ document.getElementById('btnClearDupCols').onclick = () => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el && el.dataset && el.dataset.k && el.closest('tbody tr')) {
-    if ((dupSelectedCols[currentMold] || []).includes(el.dataset.k)) {
+    if (
+      (currentMold === 'mlvb' && dupSmartMode && (el.dataset.k === 'so_ky_hieu' || el.dataset.k === 'trich_yeu')) ||
+      (dupSelectedCols[currentMold] || []).includes(el.dataset.k)
+    ) {
       checkDuplicates(currentMold);
     }
   }
@@ -3132,6 +3312,7 @@ const gsState = {
   isApplyingRemote: false,
   dirtyIds: new Set(),
   deletedIds: new Set(),
+  crossConflicts: [],
   pushTimer: null,
   pollTimer: null,
 };
@@ -3314,10 +3495,26 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
     gsState.lastSyncText = data.last_sync || '';
     gsState.dirtyIds.clear();
     gsState.deletedIds.clear();
+    gsState.crossConflicts = data.cross_conflicts || [];
     gsSaveConfig();
+    if (data.mold === 'mlvb' && (data.has_so_ban || (data.payload?.rows || []).some(r => r.so_ban))) {
+      const cols = (data.payload.columns && data.payload.columns.length)
+        ? data.payload.columns
+        : JSON.parse(JSON.stringify(tableColumns.mlvb));
+      if (!cols.some(c => c.key === 'so_ban')) {
+        const idx = cols.findIndex(c => c.key === 'ghi_chu');
+        const sb = { key: 'so_ban', label: 'Số\nbản', width_pct: 6.5, align: 'center' };
+        if (idx >= 0) cols.splice(idx + 1, 0, sb);
+        else cols.push(sb);
+      }
+      data.payload.columns = cols;
+    }
     gsApplyRemotePayload(data.mold, data.payload, false);
-    gsSetDetail(`Đang mở Tab "${gsState.activeSheet}" · Phiên bản v${gsState.lastVersion} · ${gsState.lastSyncText}`);
-    if (!silent) toast(`Đã tải dữ liệu từ Tab "${gsState.activeSheet}"!`);
+    checkDuplicates(data.mold || currentMold);
+    const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
+    const crossMsg = crossCnt ? ` · ⚠ ${crossCnt} trùng với Tab khác!` : '';
+    gsSetDetail(`Đang mở Tab "${gsState.activeSheet}" · v${gsState.lastVersion} · ${gsState.lastSyncText}${crossMsg}`);
+    if (!silent) toast(`Đã tải dữ liệu từ Tab "${gsState.activeSheet}"!${crossMsg}`);
   } catch (err) {
     if (!silent) toast('Lỗi tải Sheet: ' + err.message);
   } finally {
@@ -3353,12 +3550,16 @@ async function gsSyncNow(fullReplace = false, silent = false) {
     deletedArr.forEach(id => gsState.deletedIds.delete(id));
     gsState.lastVersion = data.version || gsState.lastVersion;
     gsState.lastSyncText = data.last_sync || '';
+    if (Array.isArray(data.cross_conflicts)) gsState.crossConflicts = data.cross_conflicts;
     // Apply merged rows from server (includes teammates' rows!)
     if (data.payload) {
       gsApplyRemotePayload(data.mold || currentMold, data.payload, true);
     }
-    gsSetDetail(`Đã đồng bộ Tab "${gsState.activeSheet}" · v${gsState.lastVersion} · ${gsState.lastSyncText}`);
-    if (!silent) toast(`Đã đồng bộ 2 chiều với Google Sheets (v${gsState.lastVersion})!`);
+    checkDuplicates(data.mold || currentMold);
+    const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
+    const crossMsg = crossCnt ? ` · ⚠ ${crossCnt} trùng với Tab khác!` : '';
+    gsSetDetail(`Đã đồng bộ Tab "${gsState.activeSheet}" · v${gsState.lastVersion} · ${gsState.lastSyncText}${crossMsg}`);
+    if (!silent) toast(`Đã đồng bộ 2 chiều với Google Sheets (v${gsState.lastVersion})!${crossMsg}`);
   } catch (err) {
     gsSetDetail('Lỗi đồng bộ: ' + err.message);
     if (!silent) toast('Lỗi đồng bộ Google Sheets: ' + err.message);
@@ -3376,6 +3577,10 @@ async function gsPollRemote() {
   }
   try {
     const data = await gsCallApi({ action: 'load_sheet', sheet_name: gsState.activeSheet });
+    if (Array.isArray(data.cross_conflicts)) {
+      gsState.crossConflicts = data.cross_conflicts;
+      checkDuplicates(currentMold);
+    }
     if ((data.version || 0) > gsState.lastVersion) {
       gsState.lastVersion = data.version;
       gsState.lastSyncText = data.last_sync || '';
@@ -3481,6 +3686,23 @@ document.getElementById('btnGsCopyInvite').onclick = async () => {
     prompt('Copy link mời nhóm bên dưới:', inviteUrl);
   }
 };
+document.getElementById('btnGsScanCrossDup').onclick = async () => {
+  if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
+  toast('Đang quét trùng giữa tất cả các Tab trên Google Sheets...');
+  try {
+    const res = await gsCallApi({
+      action: 'scan_duplicates',
+      sheet_name: gsState.activeSheet || '',
+      paint_sheet: true,
+    });
+    gsState.crossConflicts = res.conflicts || [];
+    checkDuplicates(currentMold);
+    toast(`Đã quét ${res.total_sheets_scanned} Tab · Phát hiện ${res.conflict_count} lượt trùng (đã tô đỏ trên cả Web & Google Sheets)!`);
+  } catch (err) {
+    toast('Lỗi quét trùng: ' + err.message);
+  }
+};
+
 document.getElementById('btnGsDisconnect').onclick = () => {
   clearInterval(gsState.pollTimer);
   clearTimeout(gsState.pushTimer);

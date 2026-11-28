@@ -1,31 +1,36 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE — TOOL CHỈNH LÝ HỒ SƠ (ĐA NGƯỜI NHẬP 2 CHIỀU)
+ * GOOGLE APPS SCRIPT BRIDGE v2 — TOOL CHỈNH LÝ HỒ SƠ (8+ NGƯỜI NHẬP & LỌC TRÙNG LIÊN TAB)
  * ============================================================================
- * HƯỚNG DẪN CÀI ĐẶT (2 PHÚT — MIỄN PHÍ 100%):
- * 1. Mở file Google Sheets của nhóm (hoặc tạo mới tại sheets.new).
- * 2. Chọn menu: Tiện ích mở rộng (Extensions) -> Apps Script.
- * 3. Xóa hết code mặc định, dán toàn bộ file này vào -> bấm Lưu (Ctrl+S).
- * 4. Bấm nút "Triển khai" (Deploy) -> "Tùy chọn triển khai mới" (New deployment).
- * 5. Chọn loại: "Ứng dụng web" (Web app):
- *      - Thực thi với tư cách (Execute as): Tôi (Me)
- *      - Ai có quyền truy cập (Who has access): Bất kỳ ai (Anyone)
- * 6. Bấm "Triển khai" -> Cấp quyền -> Copy "URL ứng dụng web" (dạng https://script.google.com/macros/s/.../exec).
- * 7. Dán URL đó vào nút "Google Sheets" trên web chỉnh lý hồ sơ!
+ * TÍNH NĂNG NỔI BẬT:
+ * - Tương thích 100% với file Google Sheets CÓ SẴN của nhóm (Dòng 1: Tiêu đề, Dòng 2: Header cột).
+ * - Hỗ trợ đầy đủ cột "Số bản" và tự tính "Tổng số trang" (= Số trang * Số bản).
+ * - Quét trùng XUYÊN SUỐT TẤT CẢ CÁC TAB của mọi người nhập:
+ *     Điều kiện báo đỏ: TRÙNG "Số, ký hiệu" VÀ "Trích yếu" giống > 50%.
+ *     (Nếu Mã trùng nhưng Tiêu đề khác <= 50% thì KHÔNG báo đỏ!)
+ * - Tự động tô đỏ nguyên hàng bị trùng trên cả Website lẫn trực tiếp trên Google Sheets!
+ *
+ * HƯỚNG DẪN CÀI ĐẶT / CẬP NHẬT:
+ * 1. Mở file Google Sheets chung của nhóm -> Tiện ích mở rộng -> Apps Script.
+ * 2. Dán toàn bộ mã này vào -> Lưu (Ctrl+S).
+ * 3. Bấm Triển khai (Deploy) -> Tùy chọn triển khai mới (New deployment) -> Ứng dụng web (Web app)
+ *    - Thực thi với tư cách: Tôi (Me)
+ *    - Ai có quyền truy cập: Bất kỳ ai (Anyone)
+ * 4. Copy URL ứng dụng web dán vào nút "Google Sheets" trên web!
  */
 
 var MOLD_SCHEMAS = {
   mlvb: {
-    headers: ['STT', 'Số ký hiệu', 'Ngày tháng', 'Trích yếu nội dung', 'Tác giả', 'Số trang', 'BC/BS', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Ghi chú', 'Số bản', 'Tổng số trang', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'ghi_chu', 'so_ban', '_tong_trang', '_row_id', '_updated_by', '_updated_at']
   },
   hop: {
-    headers: ['STT', 'Nội dung hồ sơ', 'Thời hạn BQ', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'noi_dung', 'thoi_han', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Nội dung hồ sơ', 'Hồ sơ (ĐVBQ)', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['_stt', 'noi_dung', 'so_dvbq', '_row_id', '_updated_by', '_updated_at']
   },
   bangke: {
-    headers: ['Loại dòng', 'Số ĐVBQ', 'Tên đơn vị bảo quản / Mục', 'Thời gian', 'Số tờ', 'Thời hạn BQ', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_row_type', 'so_dvbq', 'ten_dvbq', 'thoi_gian', 'so_to', 'thoi_han', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['Loại dòng', 'Số ĐVBQ', 'Tên đơn vị bảo quản / Mục', 'Ngày bắt đầu và kết thúc', 'Số tờ', 'Thời hạn BQ', 'Số hộp', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['_row_type', 'so_dvbq', 'ten_dvbq', 'ngay', 'so_to', 'thoi_han', 'so_hop', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
   },
   bia: {
     headers: ['Trường', 'Giá trị', '_updated_by', '_updated_at'],
@@ -55,16 +60,144 @@ function genId() {
   return 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
 }
 
+function normVN(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normCode(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, '')
+    .trim();
+}
+
+/**
+ * Tính độ tương đồng giữa 2 tiêu đề tiếng Việt (0..1).
+ * Kết hợp hệ số Dice trên từ + tỷ lệ bao hàm (nếu tiêu đề ngắn nằm gọn trong tiêu đề dài).
+ */
+function titleSimilarity(a, b) {
+  var na = normVN(a);
+  var nb = normVN(b);
+  if (!na && !nb) return 1;
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+
+  var wa = na.split(' ').filter(Boolean);
+  var wb = nb.split(' ').filter(Boolean);
+  if (!wa.length || !wb.length) return 0;
+
+  var mapA = {};
+  for (var i = 0; i < wa.length; i++) mapA[wa[i]] = (mapA[wa[i]] || 0) + 1;
+  var overlap = 0;
+  for (var j = 0; j < wb.length; j++) {
+    if (mapA[wb[j]] > 0) {
+      overlap++;
+      mapA[wb[j]]--;
+    }
+  }
+  var dice = (2 * overlap) / (wa.length + wb.length);
+  var minLen = Math.min(wa.length, wb.length);
+  var contain = minLen >= 3 ? (overlap / minLen) : 0;
+  return Math.max(dice, contain * 0.85);
+}
+
+function mapHeaderToKey(headerText, mold) {
+  var h = normVN(headerText);
+  if (!h) return null;
+  if (h === 'row id' || h === '_row_id' || h === 'row_id') return '_row_id';
+  if (h === 'updated by' || h === '_updated_by') return '_updated_by';
+  if (h === 'updated at' || h === '_updated_at') return '_updated_at';
+  if (h === 'stt' || h === 'so tt' || h === 'tt') return '_stt';
+
+  if (mold === 'mlvb') {
+    if (h.indexOf('ky hieu') >= 0 || h.indexOf('so hieu') >= 0 || h === 'so') return 'so_ky_hieu';
+    if (h.indexOf('ngay') >= 0 || h.indexOf('thang') >= 0) return 'ngay_thang';
+    if (h.indexOf('trich yeu') >= 0 || h.indexOf('noi dung') >= 0) return 'trich_yeu';
+    if (h.indexOf('tac gia') >= 0 || h.indexOf('co quan') >= 0) return 'tac_gia';
+    if (h.indexOf('tong so trang') >= 0 || h.indexOf('tong trang') >= 0) return '_tong_trang';
+    if (h.indexOf('so trang') >= 0 || h === 'trang') return 'so_trang';
+    if (h.indexOf('ban chinh') >= 0 || h.indexOf('ban sao') >= 0 || h === 'bc bs') return 'ban_chinh_sao';
+    if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
+    if (h.indexOf('so ban') >= 0 || h === 'ban') return 'so_ban';
+  } else if (mold === 'hop') {
+    if (h.indexOf('noi dung') >= 0) return 'noi_dung';
+    if (h.indexOf('ho so') >= 0 || h.indexOf('dvbq') >= 0) return 'so_dvbq';
+  } else if (mold === 'bangke') {
+    if (h.indexOf('loai dong') >= 0) return '_row_type';
+    if (h.indexOf('so dvbq') >= 0) return 'so_dvbq';
+    if (h.indexOf('ten don vi') >= 0 || h.indexOf('ten dvbq') >= 0) return 'ten_dvbq';
+    if (h.indexOf('ngay') >= 0 || h.indexOf('thoi gian') >= 0) return 'ngay';
+    if (h.indexOf('so to') >= 0) return 'so_to';
+    if (h.indexOf('thoi han') >= 0) return 'thoi_han';
+    if (h.indexOf('so hop') >= 0) return 'so_hop';
+    if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
+  }
+  return null;
+}
+
+function getSheetMetaStore() {
+  return PropertiesService.getDocumentProperties();
+}
+
+function loadSheetMeta(sheetName) {
+  try {
+    var raw = getSheetMetaStore().getProperty('META_' + sheetName);
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveSheetMeta(sheetName, metaObj) {
+  try {
+    getSheetMetaStore().setProperty('META_' + sheetName, JSON.stringify(metaObj || {}));
+  } catch (_) {}
+}
+
+function detectHeaderRow(sh, mold) {
+  var maxScan = Math.min(5, Math.max(2, sh.getLastRow()));
+  var maxCol = Math.max(10, sh.getLastColumn());
+  var bestRow = 2;
+  var bestHits = 0;
+  var bestMap = {};
+
+  for (var r = 1; r <= maxScan; r++) {
+    var vals = sh.getRange(r, 1, 1, maxCol).getDisplayValues()[0];
+    var map = {};
+    var hits = 0;
+    for (var c = 0; c < vals.length; c++) {
+      var k = mapHeaderToKey(vals[c], mold);
+      if (k && map[k] === undefined) {
+        map[k] = c;
+        if (k !== '_stt') hits++;
+      }
+    }
+    if (hits > bestHits) {
+      bestHits = hits;
+      bestRow = r;
+      bestMap = map;
+    }
+  }
+  return { headerRow: bestHits >= 2 ? bestRow : 2, colMap: bestHits >= 2 ? bestMap : null };
+}
+
 function doGet(e) {
   try {
     var p = (e && e.parameter) ? e.parameter : {};
     var action = p.action || 'ping';
-    if (action === 'ping' || action === 'list_sheets') {
-      return jsonOut(handleListSheets());
-    }
-    if (action === 'load_sheet') {
-      return jsonOut(handleLoadSheet(p.sheet || ''));
-    }
+    if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets());
+    if (action === 'load_sheet') return jsonOut(handleLoadSheet(p.sheet || ''));
+    if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(p.sheet || '', false));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -77,47 +210,30 @@ function doPost(e) {
     var body = JSON.parse(raw);
     var action = body.action || 'ping';
 
-    if (action === 'ping' || action === 'list_sheets') {
-      return jsonOut(handleListSheets());
-    }
-    if (action === 'create_sheet') {
-      return jsonOut(handleCreateSheet(body));
-    }
-    if (action === 'load_sheet') {
-      return jsonOut(handleLoadSheet(body.sheet_name || ''));
-    }
-    if (action === 'sync_sheet') {
-      return jsonOut(handleSyncSheet(body));
-    }
+    if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets());
+    if (action === 'create_sheet') return jsonOut(handleCreateSheet(body));
+    if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || ''));
+    if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
+    if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(body.sheet_name || '', Boolean(body.paint_sheet)));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
   }
 }
 
-function detectMoldFromSheet(sh) {
-  var a1 = String(sh.getRange(1, 1).getValue() || '').trim();
-  if (a1.indexOf('MOLD:') === 0) {
-    var m = a1.slice(5).trim();
-    if (MOLD_SCHEMAS[m]) return m;
-  }
-  return 'mlvb';
-}
-
 function handleListSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheets = ss.getSheets().map(function(sh) {
-    var a1 = String(sh.getRange(1, 1).getValue() || '');
-    var c1 = Number(sh.getRange(1, 3).getValue() || 0);
-    var d1 = String(sh.getRange(1, 4).getValue() || '');
-    var mold = (a1.indexOf('MOLD:') === 0) ? a1.slice(5).trim() : 'mlvb';
-    var lastRow = Math.max(0, sh.getLastRow() - 2);
+    var meta = loadSheetMeta(sh.getName());
+    var mold = meta.mold || 'mlvb';
+    var det = detectHeaderRow(sh, mold);
+    var rowCount = Math.max(0, sh.getLastRow() - det.headerRow);
     return {
       name: sh.getName(),
       mold: MOLD_SCHEMAS[mold] ? mold : 'mlvb',
-      version: c1,
-      last_sync: d1,
-      row_count: lastRow
+      version: meta.version || 0,
+      last_sync: meta.last_sync || '',
+      row_count: rowCount
     };
   });
   return {
@@ -130,29 +246,39 @@ function handleListSheets() {
 
 function initSheetStructure(sh, mold, payload, userName) {
   var schema = MOLD_SCHEMAS[mold] || MOLD_SCHEMAS.mlvb;
-  var meta = buildMetaJson(mold, payload || {});
+  var titleText = (payload && payload.title2) || (payload && payload.title1) || sh.getName().toUpperCase();
   sh.clear();
-  sh.getRange(1, 1, 1, 4).setValues([[
-    'MOLD:' + mold,
-    JSON.stringify(meta),
-    1,
-    (userName || 'Web') + ' · ' + nowStr()
-  ]]);
-  sh.getRange(1, 1, 1, 4).setBackground('#e2e8f0').setFontSize(8).setFontColor('#475569');
+  // Row 1: Clean merged title banner (matching team's existing Sheet style!)
+  var visibleCols = Math.min(10, schema.headers.length);
+  sh.getRange(1, 1, 1, visibleCols).merge();
+  sh.getRange(1, 1).setValue(titleText)
+    .setFontWeight('bold')
+    .setFontSize(14)
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sh.setRowHeight(1, 30);
+
+  // Row 2: Dark green archival table headers
   sh.getRange(2, 1, 1, schema.headers.length).setValues([schema.headers]);
   sh.getRange(2, 1, 1, schema.headers.length)
-    .setBackground('#1e3a8a')
+    .setBackground('#2d5a3d')
     .setFontColor('#ffffff')
     .setFontWeight('bold')
-    .setHorizontalAlignment('center');
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setWrap(true);
   sh.setFrozenRows(2);
-  // Hide metadata row 1 height small for clean view
-  sh.setRowHeight(1, 18);
-  sh.setRowHeight(2, 28);
+  sh.setRowHeight(2, 34);
+
+  var meta = buildMetaJson(mold, payload || {});
+  meta.mold = mold;
+  meta.version = 1;
+  meta.last_sync = (userName || 'Web') + ' · ' + nowStr();
+  saveSheetMeta(sh.getName(), meta);
 }
 
 function buildMetaJson(mold, payload) {
-  var meta = {};
+  var meta = { mold: mold };
   if (payload.titles) meta.titles = payload.titles;
   if (payload.columns) meta.columns = payload.columns;
   if (payload.use_ditto !== undefined) meta.use_ditto = payload.use_ditto;
@@ -177,8 +303,7 @@ function handleCreateSheet(body) {
     var name = String(body.sheet_name || '').trim() || ('HoSo_' + Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'ddMM_HHmm'));
     var mold = body.mold || 'mlvb';
     if (!MOLD_SCHEMAS[mold]) mold = 'mlvb';
-    var existing = ss.getSheetByName(name);
-    if (existing) {
+    if (ss.getSheetByName(name)) {
       return { ok: false, error: 'Tab "' + name + '" đã tồn tại! Hãy chọn tên khác hoặc mở Tab đó.' };
     }
     var sh = ss.insertSheet(name);
@@ -196,84 +321,194 @@ function handleCreateSheet(body) {
 }
 
 function readSheetData(sh) {
-  var mold = detectMoldFromSheet(sh);
-  var schema = MOLD_SCHEMAS[mold] || MOLD_SCHEMAS.mlvb;
-  var metaStr = String(sh.getRange(1, 2).getValue() || '{}');
-  var version = Number(sh.getRange(1, 3).getValue() || 0);
-  var lastSync = String(sh.getRange(1, 4).getValue() || '');
-  var meta = {};
-  try { meta = JSON.parse(metaStr); } catch (_) { meta = {}; }
+  var meta = loadSheetMeta(sh.getName());
+  var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
+  var schema = MOLD_SCHEMAS[mold];
+  var det = detectHeaderRow(sh, mold);
+  var headerRow = det.headerRow;
+  var colMap = det.colMap;
+
+  if (!colMap) {
+    colMap = {};
+    for (var i = 0; i < schema.keys.length; i++) colMap[schema.keys[i]] = i;
+  }
 
   var lastRow = sh.getLastRow();
   var lastCol = Math.max(sh.getLastColumn(), schema.keys.length);
   var rows = [];
-  var needsIdBackfill = false;
 
-  if (lastRow >= 3) {
-    var values = sh.getRange(3, 1, lastRow - 2, lastCol).getDisplayValues();
-    for (var i = 0; i < values.length; i++) {
-      var arr = values[i];
-      // Check if completely empty row
+  if (lastRow > headerRow) {
+    var values = sh.getRange(headerRow + 1, 1, lastRow - headerRow, lastCol).getDisplayValues();
+    for (var r = 0; r < values.length; r++) {
+      var arr = values[r];
+      var obj = { _sheet_row: headerRow + 1 + r };
       var hasContent = false;
-      for (var c = 0; c < Math.min(arr.length, schema.keys.length - 3); c++) {
-        if (String(arr[c] || '').trim() !== '') { hasContent = true; break; }
-      }
-      if (!hasContent) continue;
-
-      var obj = {};
-      for (var k = 0; k < schema.keys.length; k++) {
-        var key = schema.keys[k];
-        var val = String(arr[k] || '');
-        if (key === '_stt') continue;
+      for (var key in colMap) {
+        if (key === '_stt' || key === '_tong_trang') continue;
+        var val = String(arr[colMap[key]] || '').trim();
         if (key === '_row_type') {
           obj.is_group = (val.toUpperCase() === 'MỤC' || val.toUpperCase() === 'GROUP');
         } else {
           obj[key] = val;
+          if (val && key.indexOf('_') !== 0) hasContent = true;
         }
       }
-      if (!obj._row_id) {
-        obj._row_id = genId();
-        needsIdBackfill = true;
-      }
+      if (!hasContent) continue;
+      if (!obj._row_id) obj._row_id = 'sr_' + sh.getSheetId() + '_' + (headerRow + 1 + r);
       rows.push(obj);
     }
   }
 
-  // Backfill _row_id if someone typed rows directly in Google Sheets!
-  if (needsIdBackfill && (mold === 'mlvb' || mold === 'hop' || mold === 'bangke' || mold === 'dangay' || mold === 'nhanhop')) {
-    var idColIdx = schema.keys.indexOf('_row_id') + 1;
-    if (idColIdx > 0 && lastRow >= 3) {
-      var rawVals = sh.getRange(3, 1, lastRow - 2, lastCol).getDisplayValues();
-      var rIdx = 0;
-      for (var r = 0; r < rawVals.length; r++) {
-        var nonEmpty = false;
-        for (var cc = 0; cc < Math.min(rawVals[r].length, schema.keys.length - 3); cc++) {
-          if (String(rawVals[r][cc] || '').trim() !== '') { nonEmpty = true; break; }
-        }
-        if (!nonEmpty) continue;
-        if (!String(rawVals[r][idColIdx - 1] || '').trim() && rows[rIdx]) {
-          sh.getRange(3 + r, idColIdx).setValue(rows[rIdx]._row_id);
-        }
-        rIdx++;
-      }
+  // Extract row 1 title if no saved titles
+  var payload = {};
+  for (var mk in meta) {
+    if (mk !== 'mold' && mk !== 'version' && mk !== 'last_sync') payload[mk] = meta[mk];
+  }
+  if (!payload.titles && headerRow >= 2) {
+    var r1Title = String(sh.getRange(1, 1).getDisplayValue() || '').trim();
+    if (r1Title && r1Title.indexOf('MOLD:') !== 0) {
+      payload.titles = [
+        { text: 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
+        { text: r1Title, bold: true, size: 14, align: 'center' }
+      ];
     }
   }
-
-  var payload = {};
-  for (var mk in meta) payload[mk] = meta[mk];
-  if (mold === 'dangay' || mold === 'nhanhop') {
-    payload.labels = rows;
-  } else if (mold !== 'bia') {
-    payload.rows = rows;
-  }
+  if (mold === 'dangay' || mold === 'nhanhop') payload.labels = rows;
+  else if (mold !== 'bia') payload.rows = rows;
 
   return {
     ok: true,
     sheet_name: sh.getName(),
     mold: mold,
-    version: version,
-    last_sync: lastSync,
+    version: meta.version || 0,
+    last_sync: meta.last_sync || '',
+    has_so_ban: colMap.so_ban !== undefined,
     payload: payload
+  };
+}
+
+/**
+ * QUÉT TRÙNG LIÊN TAB TOÀN BỘ FILE GOOGLE SHEETS (8+ người nhập):
+ * Điều kiện: TRÙNG Số, ký hiệu văn bản VÀ Trích yếu giống > 50%.
+ */
+function handleScanAllDuplicates(focusSheetName, paintSheet) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var allSheets = ss.getSheets();
+  var byCode = {}; // normCode -> array of items
+  var sheetInfoMap = {};
+
+  for (var s = 0; s < allSheets.length; s++) {
+    var sh = allSheets[s];
+    var sName = sh.getName();
+    var det = detectHeaderRow(sh, 'mlvb');
+    if (!det.colMap || det.colMap.so_ky_hieu === undefined) continue;
+    var lastRow = sh.getLastRow();
+    var lastCol = Math.max(sh.getLastColumn(), 10);
+    sheetInfoMap[sName] = { sh: sh, headerRow: det.headerRow, lastRow: lastRow, visibleCols: Math.min(10, lastCol), dupRows: {} };
+    if (lastRow <= det.headerRow) continue;
+
+    var vals = sh.getRange(det.headerRow + 1, 1, lastRow - det.headerRow, lastCol).getDisplayValues();
+    var cCode = det.colMap.so_ky_hieu;
+    var cTitle = det.colMap.trich_yeu;
+    var cDate = det.colMap.ngay_thang;
+    var cId = det.colMap._row_id;
+
+    for (var r = 0; r < vals.length; r++) {
+      var codeRaw = String(vals[r][cCode] || '').trim();
+      var code = normCode(codeRaw);
+      if (!code || code === '//') continue;
+      var titleRaw = cTitle !== undefined ? String(vals[r][cTitle] || '').trim() : '';
+      var dateRaw = cDate !== undefined ? String(vals[r][cDate] || '').trim() : '';
+      var rowId = (cId !== undefined && String(vals[r][cId] || '').trim()) ? String(vals[r][cId]).trim() : ('sr_' + sh.getSheetId() + '_' + (det.headerRow + 1 + r));
+      if (!byCode[code]) byCode[code] = [];
+      byCode[code].push({
+        sheet: sName,
+        sheet_row: det.headerRow + 1 + r,
+        row_id: rowId,
+        code: codeRaw,
+        title: titleRaw,
+        date: dateRaw
+      });
+    }
+  }
+
+  // Compare pairs within each matching code bucket
+  var conflicts = []; // For focusSheetName (or all)
+  for (var codeKey in byCode) {
+    var arr = byCode[codeKey];
+    if (arr.length < 2) continue;
+    for (var i = 0; i < arr.length; i++) {
+      for (var j = i + 1; j < arr.length; j++) {
+        var a = arr[i];
+        var b = arr[j];
+        var sim = titleSimilarity(a.title, b.title);
+        if (sim > 0.5) {
+          var pct = Math.round(sim * 100);
+          if (sheetInfoMap[a.sheet]) sheetInfoMap[a.sheet].dupRows[a.sheet_row] = true;
+          if (sheetInfoMap[b.sheet]) sheetInfoMap[b.sheet].dupRows[b.sheet_row] = true;
+          if (!focusSheetName || a.sheet === focusSheetName) {
+            conflicts.push({
+              row_id: a.row_id,
+              sheet_row: a.sheet_row,
+              code: a.code,
+              title: a.title,
+              match_sheet: b.sheet,
+              match_row: b.sheet_row,
+              match_title: b.title,
+              similarity: pct,
+              cross_sheet: a.sheet !== b.sheet
+            });
+          }
+          if (!focusSheetName || b.sheet === focusSheetName) {
+            conflicts.push({
+              row_id: b.row_id,
+              sheet_row: b.sheet_row,
+              code: b.code,
+              title: b.title,
+              match_sheet: a.sheet,
+              match_row: a.sheet_row,
+              match_title: a.title,
+              similarity: pct,
+              cross_sheet: a.sheet !== b.sheet
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Optionally paint duplicate rows red directly on Google Sheets so everyone watching sees it!
+  if (paintSheet) {
+    for (var sn in sheetInfoMap) {
+      var info = sheetInfoMap[sn];
+      if (info.lastRow <= info.headerRow) continue;
+      var numRows = info.lastRow - info.headerRow;
+      var bgMatrix = [];
+      var fgMatrix = [];
+      for (var rIdx = 0; rIdx < numRows; rIdx++) {
+        var actualRow = info.headerRow + 1 + rIdx;
+        var isDup = Boolean(info.dupRows[actualRow]);
+        var bgRow = [];
+        var fgRow = [];
+        for (var cIdx = 0; cIdx < info.visibleCols; cIdx++) {
+          bgRow.push(isDup ? '#fecaca' : '#ffffff');
+          fgRow.push(isDup ? '#991b1b' : '#000000');
+        }
+        bgMatrix.push(bgRow);
+        fgMatrix.push(fgRow);
+      }
+      var rng = info.sh.getRange(info.headerRow + 1, 1, numRows, info.visibleCols);
+      rng.setBackgrounds(bgMatrix);
+      rng.setFontColors(fgMatrix);
+    }
+  }
+
+  return {
+    ok: true,
+    focus_sheet: focusSheetName || '',
+    total_sheets_scanned: Object.keys(sheetInfoMap).length,
+    conflict_count: conflicts.length,
+    conflicts: conflicts
   };
 }
 
@@ -281,7 +516,13 @@ function handleLoadSheet(sheetName) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
   if (!sh) return { ok: false, error: 'Không tìm thấy Tab "' + sheetName + '"' };
-  return readSheetData(sh);
+  var data = readSheetData(sh);
+  if (data.mold === 'mlvb') {
+    var scan = handleScanAllDuplicates(sh.getName(), false);
+    data.cross_conflicts = scan.conflicts || [];
+    data.total_sheets_scanned = scan.total_sheets_scanned || 1;
+  }
+  return data;
 }
 
 function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
@@ -289,14 +530,25 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   var ts = nowStr();
   var stamp = (userName || 'Web') + ' · ' + ts;
 
-  // Ensure header rows exist
-  var a1 = String(sh.getRange(1, 1).getValue() || '');
-  if (a1.indexOf('MOLD:') !== 0) {
+  var det = detectHeaderRow(sh, mold);
+  var headerRow = det.headerRow;
+  if (!det.colMap) {
     initSheetStructure(sh, mold, meta, userName);
+    headerRow = 2;
+  } else {
+    // Ensure hidden metadata columns exist at the end if missing
+    var curCols = sh.getLastColumn();
+    var hVals = sh.getRange(headerRow, 1, 1, Math.max(curCols, schema.headers.length)).getDisplayValues()[0];
+    if (det.colMap._row_id === undefined) {
+      sh.getRange(headerRow, 1, 1, schema.headers.length).setValues([schema.headers]);
+    }
   }
 
-  sh.getRange(1, 1, 1, 4).setValues([['MOLD:' + mold, JSON.stringify(meta), newVersion, stamp]]);
-  sh.getRange(2, 1, 1, schema.headers.length).setValues([schema.headers]);
+  // Update title in Row 1 if present
+  if (headerRow >= 2 && meta.titles && meta.titles.length) {
+    var tStr = (meta.titles[1] && meta.titles[1].text) ? meta.titles[1].text : meta.titles[0].text;
+    if (tStr) sh.getRange(1, 1).setValue(tStr);
+  }
 
   var matrix = [];
   if (mold === 'bia') {
@@ -316,8 +568,11 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
           rowArr.push(stt);
         } else if (key === '_row_type') {
           rowArr.push(r.is_group ? 'MỤC' : 'HS');
+        } else if (key === '_tong_trang') {
+          var st = parseInt(String(r.so_trang || '').replace(/\D/g, ''), 10) || 0;
+          var sb = parseInt(String(r.so_ban || '').replace(/\D/g, ''), 10) || 0;
+          rowArr.push((st > 0 && sb > 0) ? String(st * sb) : '');
         } else {
-          // Prefix with single quote if starts with 0 (like '01) or date so Sheets doesn't strip leading zeros
           var v = r[key] !== undefined && r[key] !== null ? String(r[key]) : '';
           rowArr.push(v);
         }
@@ -327,14 +582,19 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   }
 
   var prevLast = sh.getLastRow();
-  if (prevLast >= 3) {
-    sh.getRange(3, 1, prevLast - 2, Math.max(sh.getLastColumn(), schema.headers.length)).clearContent();
+  if (prevLast > headerRow) {
+    sh.getRange(headerRow + 1, 1, prevLast - headerRow, Math.max(sh.getLastColumn(), schema.headers.length)).clearContent();
   }
   if (matrix.length > 0) {
-    var rng = sh.getRange(3, 1, matrix.length, schema.headers.length);
-    rng.setNumberFormat('@'); // Plain text so '01', '04/03/2025' never get mangled by Google Sheets!
+    var rng = sh.getRange(headerRow + 1, 1, matrix.length, schema.headers.length);
+    rng.setNumberFormat('@');
     rng.setValues(matrix);
   }
+
+  meta.mold = mold;
+  meta.version = newVersion;
+  meta.last_sync = stamp;
+  saveSheetMeta(sh.getName(), meta);
   return { version: newVersion, last_sync: stamp };
 }
 
@@ -363,20 +623,11 @@ function handleSyncSheet(body) {
     var current = readSheetData(sh);
     var nextVersion = (current.version || 0) + 1;
     var ts = nowStr();
-
-    // Merge metadata
     var mergedMeta = buildMetaJson(mold, payload);
 
     if (mold === 'bia') {
       var infoBia = writeRowsToSheet(sh, mold, [], mergedMeta, nextVersion, userName);
-      return {
-        ok: true,
-        sheet_name: sh.getName(),
-        mold: mold,
-        version: infoBia.version,
-        last_sync: infoBia.last_sync,
-        payload: mergedMeta
-      };
+      return { ok: true, sheet_name: sh.getName(), mold: mold, version: infoBia.version, last_sync: infoBia.last_sync, payload: mergedMeta };
     }
 
     var incomingRows = (mold === 'dangay' || mold === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
@@ -394,17 +645,12 @@ function handleSyncSheet(body) {
         finalRows.push(r);
       }
     } else {
-      // MULTI-USER SAFE ROW-LEVEL MERGE:
-      // 1. Index server rows by _row_id
       var serverMap = {};
       for (var s = 0; s < serverRows.length; s++) {
         var sr = serverRows[s];
-        if (sr._row_id && !deletedIds[sr._row_id]) {
-          serverMap[sr._row_id] = sr;
-        }
+        if (sr._row_id && !deletedIds[sr._row_id]) serverMap[sr._row_id] = sr;
       }
       var seen = {};
-      // 2. Walk incoming rows: if dirty or new -> use incoming; else -> keep server version (teammate's edit wins!)
       for (var j = 0; j < incomingRows.length; j++) {
         var ir = incomingRows[j];
         if (!ir._row_id) ir._row_id = genId();
@@ -418,7 +664,6 @@ function handleSyncSheet(body) {
           finalRows.push(serverMap[ir._row_id]);
         }
       }
-      // 3. Append any brand-new rows added by teammates on server that this client hasn't seen yet!
       for (var t = 0; t < serverRows.length; t++) {
         var tr = serverRows[t];
         if (tr._row_id && !seen[tr._row_id] && !deletedIds[tr._row_id]) {
@@ -433,15 +678,38 @@ function handleSyncSheet(body) {
     if (mold === 'dangay' || mold === 'nhanhop') outPayload.labels = finalRows;
     else outPayload.rows = finalRows;
 
+    // Cross-sheet duplicate scan & highlight directly on Google Sheets!
+    var scan = (mold === 'mlvb') ? handleScanAllDuplicates(sh.getName(), true) : { conflicts: [], total_sheets_scanned: 1 };
+
     return {
       ok: true,
       sheet_name: sh.getName(),
       mold: mold,
       version: info.version,
       last_sync: info.last_sync,
-      payload: outPayload
+      payload: outPayload,
+      cross_conflicts: scan.conflicts || [],
+      total_sheets_scanned: scan.total_sheets_scanned || 1
     };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Menu trực tiếp trên thanh công cụ Google Sheets để quét & tô đỏ trùng tất cả các Tab bất cứ lúc nào!
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('🔍 Chỉnh Lý Hồ Sơ')
+    .addItem('Quét & Tô đỏ hàng trùng giữa tất cả các Tab', 'menuScanAllDuplicates')
+    .addToUi();
+}
+
+function menuScanAllDuplicates() {
+  var res = handleScanAllDuplicates('', true);
+  SpreadsheetApp.getUi().alert(
+    'Đã quét xong ' + res.total_sheets_scanned + ' Tab!\n' +
+    'Phát hiện ' + res.conflict_count + ' lượt trùng (Mã trùng + Trích yếu giống > 50%) và đã tô đỏ trực tiếp trên bảng.'
+  );
 }

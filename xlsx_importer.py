@@ -191,6 +191,8 @@ def _map_header_to_key(header_text, mold):
             return 'ban_chinh_sao'
         if 'ghi chu' in h:
             return 'ghi_chu'
+        if 'so ban' in h or h == 'ban':
+            return 'so_ban'
 
     elif mold == 'hop':
         if 'noi dung' in h or 'tieu de' in h or 'ten ho so' in h:
