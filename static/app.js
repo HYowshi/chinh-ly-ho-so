@@ -316,6 +316,7 @@ function switchMold(mold) {
   const isTableMold = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
   document.getElementById('mlvbOptions').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
   document.getElementById('btnOcrPhoto').style.display = mold === 'mlvb' ? 'inline-flex' : 'none';
+  document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
   document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
@@ -1724,6 +1725,95 @@ document.addEventListener('keydown', (e) => {
     }
   }
 });
+
+function parseDateSortKey(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return Infinity;
+  // 1. dd/mm/yyyy or dd-mm-yyyy or dd.mm.yyyy (also matches first date in a range like "04/03/2025 - 20/12/2025")
+  const mFull = s.match(/(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{2,4})/);
+  if (mFull) {
+    const dd = parseInt(mFull[1], 10);
+    const mm = parseInt(mFull[2], 10);
+    let yy = parseInt(mFull[3], 10);
+    if (mFull[3].length === 2) yy += 2000;
+    return yy * 10000 + mm * 100 + dd;
+  }
+  // 2. mm/yyyy
+  const mMonth = s.match(/(\d{1,2})\s*[/.\-]\s*(\d{4})/);
+  if (mMonth) {
+    return parseInt(mMonth[2], 10) * 10000 + parseInt(mMonth[1], 10) * 100;
+  }
+  // 3. yyyy
+  const mYear = s.match(/\b(19\d{2}|20\d{2})\b/);
+  if (mYear) {
+    return parseInt(mYear[1], 10) * 10000;
+  }
+  return Infinity - 1;
+}
+
+function parseDocNumKey(skh) {
+  const m = String(skh || '').trim().match(/^(\d+)/);
+  return m ? parseInt(m[1], 10) : Infinity;
+}
+
+function isRowBlank(r, keys) {
+  return !keys.some(k => String(r[k] || '').trim() !== '');
+}
+
+document.getElementById('btnSortDate').onclick = () => {
+  if (currentMold !== 'mlvb' && currentMold !== 'bangke') return;
+  recordSnapshot(true);
+  const saved = collectPayload(currentMold);
+  const rows = saved.rows || [];
+
+  if (currentMold === 'mlvb') {
+    const dataKeys = (saved.columns || []).filter(c => !c.is_stt).map(c => c.key);
+    const nonEmpty = [];
+    const empty = [];
+    rows.forEach((r, idx) => {
+      if (isRowBlank(r, dataKeys)) empty.push(r);
+      else nonEmpty.push({ r, idx, dk: parseDateSortKey(r.ngay_thang), nk: parseDocNumKey(r.so_ky_hieu) });
+    });
+    if (nonEmpty.length < 2) return toast('Cần ít nhất 2 dòng có dữ liệu để sắp xếp!');
+    nonEmpty.sort((a, b) => (a.dk - b.dk) || (a.nk - b.nk) || (a.idx - b.idx));
+    saved.rows = [...nonEmpty.map(x => x.r), ...empty];
+    applyPayload('mlvb', saved);
+    saveLocal(true);
+    recordSnapshot(true);
+    toast(`Đã sắp xếp ${nonEmpty.length} văn bản theo Ngày tháng từ nhỏ → lớn! (Ctrl+Z để hoàn tác)`);
+  } else if (currentMold === 'bangke') {
+    const dataKeys = (saved.columns || []).map(c => c.key);
+    // Sort items inside each group independently while preserving group headers in place
+    const result = [];
+    let bucket = [];
+    const flushBucket = () => {
+      if (!bucket.length) return;
+      const nonEmpty = [];
+      const empty = [];
+      bucket.forEach((r, idx) => {
+        if (isRowBlank(r, dataKeys)) empty.push(r);
+        else nonEmpty.push({ r, idx, dk: parseDateSortKey(r.ngay) });
+      });
+      nonEmpty.sort((a, b) => (a.dk - b.dk) || (a.idx - b.idx));
+      result.push(...nonEmpty.map(x => x.r), ...empty);
+      bucket = [];
+    };
+    rows.forEach(r => {
+      if (r.is_group) {
+        flushBucket();
+        result.push(r);
+      } else {
+        bucket.push(r);
+      }
+    });
+    flushBucket();
+    saved.rows = result;
+    applyPayload('bangke', saved);
+    saveLocal(true);
+    recordSnapshot(true);
+    toast('Đã sắp xếp các ĐVBQ theo Ngày bắt đầu từ nhỏ → lớn! (Ctrl+Z để hoàn tác)');
+  }
+};
 
 document.getElementById('btnClearSheet').onclick = () => {
   if (!confirm('Xóa trống dữ liệu trên tờ hiện tại để nhập mới?')) return;
