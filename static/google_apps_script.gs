@@ -181,7 +181,7 @@ function saveSheetMeta(sheetName, metaObj) {
 }
 
 function detectHeaderRow(sh, mold) {
-  var maxScan = Math.min(5, Math.max(2, sh.getLastRow()));
+  var maxScan = Math.min(15, Math.max(2, sh.getLastRow()));
   var maxCol = Math.max(10, sh.getLastColumn());
   var bestRow = 2;
   var bestHits = 0;
@@ -549,14 +549,17 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   var det = detectHeaderRow(sh, mold);
   var headerRow = det.headerRow;
   if (!det.colMap) {
+    // SAFETY: NEVER call sh.clear() on an existing non-empty sheet if headers aren't recognized!
+    if (sh.getLastRow() > 0) {
+      throw new Error('Không nhận diện được dòng tiêu đề cột của Tab "' + sh.getName() + '" — đã dừng đồng bộ để bảo vệ dữ liệu gốc!');
+    }
     initSheetStructure(sh, mold, meta, userName);
     headerRow = 2;
   } else {
-    // Ensure hidden metadata columns exist at the end if missing
-    var curCols = sh.getLastColumn();
-    var hVals = sh.getRange(headerRow, 1, 1, Math.max(curCols, schema.headers.length)).getDisplayValues()[0];
+    // Only append _row_id / _updated_by / _updated_at columns at the end without touching existing table headers!
     if (det.colMap._row_id === undefined) {
-      sh.getRange(headerRow, 1, 1, schema.headers.length).setValues([schema.headers]);
+      var baseCols = Math.max(10, sh.getLastColumn());
+      sh.getRange(headerRow, baseCols + 1, 1, 3).setValues([['_row_id', '_updated_by', '_updated_at']]);
     }
   }
 
@@ -715,6 +718,15 @@ function handleSyncSheet(body) {
           finalRows.push(tr);
         }
       }
+    }
+
+    // IRONCLAD ANTI-WIPE & ANTI-MASS-DELETE GUARD:
+    // Never allow a sync to wipe out an existing non-empty sheet!
+    if (serverRows.length > 0 && finalRows.length === 0) {
+      return {
+        ok: false,
+        error: 'Đã chặn đồng bộ vì thao tác này sẽ xóa toàn bộ ' + serverRows.length + ' dòng đang có trên Tab "' + sh.getName() + '"! Hãy bấm "Tải từ Sheet" trước.'
+      };
     }
 
     var info = writeRowsToSheet(sh, mold, finalRows, mergedMeta, nextVersion, userName);

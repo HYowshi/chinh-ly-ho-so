@@ -2444,9 +2444,16 @@ document.getElementById('btnSortDate').onclick = () => {
 document.getElementById('btnClearSheet').onclick = () => {
   if (!confirm('Xóa trống dữ liệu trên tờ hiện tại để nhập mới?')) return;
   currentDraftId = null;
+  // Detach active loadedSheet so clearing local sheet NEVER syncs a mass-delete to Google Sheets!
+  if (typeof gsState !== 'undefined') {
+    gsState.loadedSheet = '';
+    gsState.dirtyIds.clear();
+    gsState.deletedIds.clear();
+    gsState.baseRowMap.clear();
+  }
   applyPayload(currentMold, {});
   saveLocal();
-  toast('Đã làm mới khuôn!');
+  toast('Đã làm mới khuôn (không ảnh hưởng dữ liệu trên Google Sheets)!');
 };
 
 // ---- Print Support (1-sided, Manual 2-sided Odd/Even, Auto-Duplex, Portrait/Landscape) ----
@@ -3656,7 +3663,7 @@ const gsState = {
   activeMold: '',
   lastVersion: 0,
   lastSyncText: '',
-  autoSync: true,
+  autoSync: false, // Safer default: manual sync or explicitly toggled on after loading tab
   syncing: false,
   isApplyingRemote: false,
   dirtyIds: new Set(),
@@ -3719,7 +3726,7 @@ function gsLoadConfig() {
     gsState.url = c.url || '';
     gsState.userName = c.userName || '';
     gsState.activeSheet = c.activeSheet || '';
-    gsState.autoSync = c.autoSync !== false;
+    gsState.autoSync = c.autoSync === true;
   } catch (_) {}
 }
 
