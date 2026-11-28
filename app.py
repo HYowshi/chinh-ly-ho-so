@@ -431,6 +431,20 @@ class Handler(BaseHTTPRequestHandler):
             res = call_gemini_ocr(img_b64, mime, api_key, def_tg)
             return self._send_json(res, status=200 if res.get('ok') else 400)
 
+        m_ren = re.match(r'^/api/drafts/(\d+)/rename$', path)
+        if m_ren:
+            new_name = str(data.get('name') or '').strip()
+            if not new_name:
+                return self._send_json({'ok': False, 'error': 'Tên không được để trống'}, 400)
+            conn = get_db()
+            conn.execute(
+                'UPDATE drafts SET name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
+                (new_name, int(m_ren.group(1))),
+            )
+            conn.commit()
+            conn.close()
+            return self._send_json({'ok': True, 'id': int(m_ren.group(1)), 'name': new_name})
+
         if path == '/api/drafts':
             conn = get_db()
             draft_id = data.get('id')

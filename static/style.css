@@ -1176,6 +1176,20 @@ body.is-selecting-cells {
   box-shadow: inset 0 -3px 0 #2563eb !important;
 }
 
+/* ---- Inline Rename Input in Saved Drafts ---- */
+.draft-rename-inp {
+  flex: 1;
+  min-width: 140px;
+  padding: 3px 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border: 1.5px solid #2563eb;
+  border-radius: 5px;
+  outline: none;
+  background: #fff;
+  color: #0f172a;
+}
+
 /* ---- Duplicate Số, ký hiệu văn bản Warning Highlight ---- */
 .word-table tbody tr.row-dup,
 .word-table tbody tr.row-dup > td {

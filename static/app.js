@@ -2413,6 +2413,9 @@ function renderDraftList() {
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
           <button class="btn btn-sm btn-primary open-d" data-id="${d.id}">Mở</button>
+          <button class="btn btn-sm btn-outline ren-d" data-id="${d.id}" title="Đổi tên bản lưu">
+            <svg class="ic-sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </button>
           <button class="btn btn-sm btn-outline del-d" data-id="${d.id}" title="Xóa bản lưu">
             <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
           </button>
@@ -2420,6 +2423,64 @@ function renderDraftList() {
       </div>
     `;
   }).join('');
+
+  box.querySelectorAll('.ren-d').forEach(b => {
+    b.onclick = () => {
+      const item = b.closest('.draft-item');
+      const nameEl = item?.querySelector('.draft-name');
+      if (!nameEl || item.querySelector('.draft-rename-inp')) return;
+      const oldName = nameEl.textContent;
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'draft-rename-inp';
+      inp.value = oldName;
+      nameEl.replaceWith(inp);
+      inp.focus();
+      inp.select();
+
+      let done = false;
+      const commitRename = async (save) => {
+        if (done) return;
+        done = true;
+        const newName = inp.value.trim();
+        if (!save || !newName || newName === oldName) {
+          renderDraftList();
+          return;
+        }
+        try {
+          if (isCloudMode) {
+            const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+            const arr = getLocalDrafts().map(x =>
+              String(x.id) === String(b.dataset.id) ? { ...x, name: newName, updated_at: now } : x
+            );
+            setLocalDrafts(arr);
+          } else {
+            const res = await fetch(`/api/drafts/${b.dataset.id}/rename`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: newName }),
+            });
+            if (!res.ok) throw new Error('Không đổi tên được');
+          }
+          if (String(b.dataset.id) === String(currentDraftId)) {
+            currentDraftName = newName;
+          }
+          await refreshDraftCount();
+          renderDraftList();
+          toast(`Đã đổi tên thành: ${newName}`);
+        } catch (err) {
+          toast('Lỗi đổi tên: ' + err.message);
+          renderDraftList();
+        }
+      };
+
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commitRename(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); commitRename(false); }
+      });
+      inp.addEventListener('blur', () => commitRename(true));
+    };
+  });
 
   box.querySelectorAll('.open-d').forEach(b => {
     b.onclick = async () => {
