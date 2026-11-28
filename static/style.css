@@ -1139,6 +1139,26 @@ body.is-selecting-cells {
   background: #eff6ff !important;
 }
 
+/* ---- Duplicate Số, ký hiệu văn bản Warning Highlight ---- */
+.word-table tbody tr.row-dup,
+.word-table tbody tr.row-dup > td {
+  background: #fee2e2 !important;
+}
+.word-table tbody tr.row-dup td textarea[data-k="so_ky_hieu"] {
+  color: #b91c1c !important;
+  font-weight: 700 !important;
+}
+@media print {
+  .word-table tbody tr.row-dup,
+  .word-table tbody tr.row-dup > td {
+    background: transparent !important;
+  }
+  .word-table tbody tr.row-dup td textarea[data-k="so_ky_hieu"] {
+    color: inherit !important;
+    font-weight: inherit !important;
+  }
+}
+
 /* PRINT STYLES — exact A4 (2cm top/bottom/left, 1.4cm right) */
 @page {
   size: A4 portrait;

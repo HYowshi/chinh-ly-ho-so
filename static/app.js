@@ -597,11 +597,28 @@ document.getElementById('btnDelCol').onclick = () => {
 };
 
 // ---- KHUÔN 1: MLVB ----
+function checkDuplicateDocNumbers() {
+  const rows = [...document.querySelectorAll('#mlvbBody tr')];
+  const counts = new Map();
+  const vals = rows.map(tr => {
+    const inp = tr.querySelector('[data-k="so_ky_hieu"]');
+    const v = inp ? inp.value.trim() : '';
+    if (v && v !== '//') counts.set(v, (counts.get(v) || 0) + 1);
+    return { tr, inp, v };
+  });
+  vals.forEach(({ tr, inp, v }) => {
+    const isDup = Boolean(v && v !== '//' && (counts.get(v) || 0) >= 2);
+    tr.classList.toggle('row-dup', isDup);
+    if (inp) inp.title = isDup ? `⚠ Trùng Số, ký hiệu văn bản "${v}" (${counts.get(v)} hàng)!` : '';
+  });
+}
+
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
     if (c) c.textContent = `${i + 1}.`;
   });
+  checkDuplicateDocNumbers();
 }
 
 function addMlvbRow(data = {}, focusField = null, targetParent = null) {
@@ -625,7 +642,8 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       ta.addEventListener('blur', () => { ta.value = normalizeDate(ta.value); autoResize(ta); saveLocal(); });
     }
     if (ta.dataset.k === 'so_ky_hieu') {
-      ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); saveLocal(); });
+      ta.addEventListener('input', () => { checkDuplicateDocNumbers(); });
+      ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); checkDuplicateDocNumbers(); saveLocal(); });
     }
     if (ta.dataset.k === 'so_trang') {
       ta.addEventListener('blur', () => {
@@ -1857,7 +1875,8 @@ function showInstantSheetPreview() {
   if (!src) return;
   const clone = src.cloneNode(true);
   clone.removeAttribute('id');
-  clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del').forEach(x => x.remove());
+  clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del, .no-print').forEach(x => x.remove());
+  clone.querySelectorAll('.row-dup').forEach(x => x.classList.remove('row-dup'));
   // Convert inputs/textareas in clone to clean static text
   clone.querySelectorAll('textarea, input').forEach(el => {
     const div = document.createElement('div');
