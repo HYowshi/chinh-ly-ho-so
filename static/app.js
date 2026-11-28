@@ -317,13 +317,6 @@ function normalizeDocNumber(skh) {
   return num + m[2];
 }
 
-function nextDocNumber(skh) {
-  const m = String(skh || '').trim().match(/^(\d+)(.*)$/);
-  if (!m) return '';
-  const width = Math.max(2, m[1].length);
-  return String(parseInt(m[1], 10) + 1).padStart(width, '0') + m[2];
-}
-
 function autoResize(el) {
   el.style.height = 'auto';
   el.style.height = Math.max(24, el.scrollHeight) + 'px';
@@ -670,7 +663,6 @@ function renderTableHead(mold) {
       saveLocal();
     });
   });
-  if (mold === 'mlvb' && typeof syncSoBanButtonUI === 'function') syncSoBanButtonUI();
 
   // Drag & Drop column reorder handlers
   thead.querySelectorAll('.col-drag-handle').forEach(handle => {
@@ -816,48 +808,6 @@ document.getElementById('btnDelCol').onclick = () => {
   saveLocal();
   recordSnapshot(true);
   toast(`Đã xóa cột "${target.label.replace(/\n/g, ' ')}"`);
-};
-
-// ---- Toggle "Số bản" Column on Mục lục VB ----
-function hasSoBanColumn() {
-  return (tableColumns.mlvb || []).some(c => c.key === 'so_ban');
-}
-
-function syncSoBanButtonUI() {
-  const btn = document.getElementById('btnToggleSoBan');
-  const lbl = document.getElementById('lblToggleSoBan');
-  if (!btn || !lbl) return;
-  const active = hasSoBanColumn();
-  btn.classList.toggle('active', active);
-  lbl.textContent = active ? '✓ Số bản' : '+ Số bản';
-}
-
-function ensureSoBanColumn(enable = true, silent = false) {
-  const hasSb = hasSoBanColumn();
-  const hasTt = (tableColumns.mlvb || []).some(c => c.key === 'tong_trang');
-  if (enable && hasSb && hasTt) { syncSoBanButtonUI(); return; }
-  if (!enable && !hasSb && !hasTt) { syncSoBanButtonUI(); return; }
-  recordSnapshot(true);
-  const saved = collectPayload('mlvb');
-  if (enable) {
-    const ghiChuIdx = saved.columns.findIndex(c => c.key === 'ghi_chu');
-    const toInsert = [];
-    if (!hasSb) toInsert.push({ key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' });
-    if (!hasTt) toInsert.push({ key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' });
-    if (ghiChuIdx >= 0) saved.columns.splice(ghiChuIdx, 0, ...toInsert);
-    else saved.columns.push(...toInsert);
-  } else {
-    saved.columns = saved.columns.filter(c => c.key !== 'so_ban' && c.key !== 'tong_trang');
-  }
-  applyPayload('mlvb', saved);
-  autoFitColumnWidths('mlvb', true);
-  syncSoBanButtonUI();
-  if (!silent) toast(enable ? 'Đã bật cột "Số bản" & "Tổng số trang" (khớp 10 cột Google Sheet)!' : 'Đã ẩn cột "Số bản" & "Tổng số trang"!');
-}
-
-document.getElementById('btnToggleSoBan').onclick = () => {
-  if (currentMold !== 'mlvb') return;
-  ensureSoBanColumn(!hasSoBanColumn(), false);
 };
 
 // ---- Configurable & Smart (>50% Title Similarity + Cross-Sheet) Duplicate Detector ----
@@ -1251,14 +1201,15 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
         e.preventDefault();
         recordSnapshot(true);
         const cur = readMlvbRow(tr);
-        const autoInc = document.getElementById('chkAutoInc').checked;
         const next = {
-          so_ky_hieu: autoInc ? nextDocNumber(cur.so_ky_hieu) : '',
+          so_ky_hieu: '',
           ngay_thang: cur.ngay_thang || '',
           trich_yeu: '',
           tac_gia: cur.tac_gia || '',
-          so_trang: cur.so_trang || '02',
+          so_trang: cur.so_trang || '',
           ban_chinh_sao: cur.ban_chinh_sao || 'BC',
+          so_ban: cur.so_ban || '',
+          tong_trang: '',
           ghi_chu: '',
         };
         const firstKey = (cols.find(c => !c.is_stt) || {}).key;
@@ -1606,6 +1557,16 @@ function applyPayload(mold, data) {
     tableColumns.mlvb = (data.columns && data.columns.length)
       ? JSON.parse(JSON.stringify(data.columns))
       : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb));
+    // Ensure "Số bản" & "Tổng số trang" are always present by default on Mục lục VB (migrates old 8-col drafts)
+    if (!tableColumns.mlvb.some(c => c.key === 'so_ban')) {
+      const gcIdx = tableColumns.mlvb.findIndex(c => c.key === 'ghi_chu');
+      const toAdd = [{ key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' }];
+      if (!tableColumns.mlvb.some(c => c.key === 'tong_trang')) {
+        toAdd.push({ key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' });
+      }
+      if (gcIdx >= 0) tableColumns.mlvb.splice(gcIdx, 0, ...toAdd);
+      else tableColumns.mlvb.push(...toAdd);
+    }
     renderTableHead('mlvb');
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
@@ -2147,11 +2108,7 @@ function duplicateLast() {
     const rows = document.querySelectorAll('#mlvbBody tr');
     if (!rows.length) return addMlvbRow({}, 'so_ky_hieu');
     const last = readMlvbRow(rows[rows.length - 1]);
-    const autoInc = document.getElementById('chkAutoInc').checked;
-    addMlvbRow({
-      ...last,
-      so_ky_hieu: autoInc ? (nextDocNumber(last.so_ky_hieu) || last.so_ky_hieu) : last.so_ky_hieu,
-    }, 'trich_yeu');
+    addMlvbRow({ ...last }, 'trich_yeu');
     toast('Đã nhân bản dòng cuối!');
   } else if (currentMold === 'hop') {
     const rows = document.querySelectorAll('#hopBody tr');

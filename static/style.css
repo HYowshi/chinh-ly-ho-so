@@ -1351,12 +1351,6 @@ body.col-resizing, body.col-resizing * {
   line-height: 1.35;
   cursor: pointer;
 }
-#btnToggleSoBan.active {
-  background: #dcfce7;
-  border-color: #86efac;
-  color: #166534;
-  font-weight: 600;
-}
 .dup-col-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; }
 .dup-col-item {
   display: flex;
