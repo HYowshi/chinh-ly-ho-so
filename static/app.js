@@ -3502,6 +3502,7 @@ const gsState = {
   spreadsheetUrl: '',
   sheets: [],
   activeSheet: '',
+  loadedSheet: '', // Safety guard: NEVER auto-sync to a tab until user explicitly loads or creates it!
   activeMold: '',
   lastVersion: 0,
   lastSyncText: '',
@@ -3585,9 +3586,9 @@ function gsRenderSheetOptions() {
     const selected = s.name === gsState.activeSheet ? 'selected' : '';
     return `<option value="${esc(s.name)}" ${selected}>${esc(s.name)} (${esc(mName)} · ${s.row_count} dòng)</option>`;
   }).join('');
+  // Do NOT auto-arm autoSync on an unloaded tab — user must click "Tải từ Sheet" first!
   if (!gsState.activeSheet && gsState.sheets.length) {
-    gsState.activeSheet = gsState.sheets[0].name;
-    sel.value = gsState.activeSheet;
+    sel.value = gsState.sheets[0].name;
   }
 }
 
@@ -3681,6 +3682,7 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
   try {
     const data = await gsCallApi({ action: 'load_sheet', sheet_name: target });
     gsState.activeSheet = data.sheet_name;
+    gsState.loadedSheet = data.sheet_name;
     gsState.activeMold = data.mold || currentMold;
     gsState.lastVersion = data.version || 0;
     gsState.lastSyncText = data.last_sync || '';
@@ -3788,6 +3790,8 @@ function gsStartPolling() {
 
 function gsOnLocalChange() {
   if (gsState.isApplyingRemote || !gsState.connected || !gsState.activeSheet || !gsState.autoSync) return;
+  // Safety guard: never auto-push to a tab that hasn't been loaded first!
+  if (gsState.loadedSheet !== gsState.activeSheet) return;
   clearTimeout(gsState.pushTimer);
   gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 2000);
 }
@@ -3836,6 +3840,9 @@ document.getElementById('btnGsLoadTab').onclick = () => {
 };
 document.getElementById('btnGsSyncNow').onclick = () => {
   const name = document.getElementById('selGsSheet').value;
+  if (name && gsState.loadedSheet !== name) {
+    return toast(`Hãy bấm "Tải từ Sheet" cho Tab "${name}" trước khi đồng bộ để tránh ghi đè dữ liệu cũ!`);
+  }
   if (name) gsState.activeSheet = name;
   gsSyncNow(false, false);
 };
@@ -3853,6 +3860,7 @@ document.getElementById('btnGsCreateTab').onclick = async () => {
     });
     gsState.sheets = data.sheets || gsState.sheets;
     gsState.activeSheet = data.sheet_name;
+    gsState.loadedSheet = data.sheet_name;
     gsState.lastVersion = data.version || 1;
     gsSaveConfig();
     gsRenderSheetOptions();

@@ -646,8 +646,30 @@ function handleSyncSheet(body) {
       return { ok: true, sheet_name: sh.getName(), mold: mold, version: infoBia.version, last_sync: infoBia.last_sync, payload: mergedMeta };
     }
 
-    var incomingRows = (mold === 'dangay' || mold === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
+    var rawIncoming = (mold === 'dangay' || mold === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
+    // Filter out completely blank rows from web so empty placeholder rows never pollute/wipe the sheet
+    var incomingRows = rawIncoming.filter(function(r) {
+      if (!r) return false;
+      if (r.is_group) return Boolean(String(r.ten_dvbq || '').trim());
+      for (var rk in r) {
+        if (rk.indexOf('_') === 0 || rk === 'is_group') continue;
+        if (String(r[rk] || '').trim() !== '') return true;
+      }
+      return false;
+    });
     var serverRows = (mold === 'dangay' || mold === 'nhanhop') ? (current.payload.labels || []) : (current.payload.rows || []);
+
+    // ANTI-WIPE GUARD: never wipe an existing non-empty sheet with an empty payload
+    if (incomingRows.length === 0 && serverRows.length > 0 && Object.keys(deletedIds).length === 0) {
+      return {
+        ok: true,
+        sheet_name: sh.getName(),
+        mold: mold,
+        version: current.version || 0,
+        last_sync: current.last_sync || '',
+        payload: current.payload
+      };
+    }
 
     var finalRows = [];
     if (fullReplace || serverRows.length === 0) {
