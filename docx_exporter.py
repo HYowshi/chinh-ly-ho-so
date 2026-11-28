@@ -539,7 +539,7 @@ def render_mlvb(data):
     for old_tr in trs[1:]:
         tbl.remove(old_tr)
 
-    use_ditto = bool(data.get('use_ditto', True))
+    use_ditto = bool(data.get('use_ditto', False))
     rows = data.get('rows', [])
     prev_tg = None
     prev_ban = None

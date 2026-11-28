@@ -185,7 +185,7 @@ def render_xlsx_mlvb(data):
     ]
     headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
     widths = [max(8, round(float(c.get('width_pct') or 12) * 1.35)) for c in cols]
-    use_ditto = bool(data.get('use_ditto', True))
+    use_ditto = bool(data.get('use_ditto', False))
     data_keys = [c['key'] for c in cols if not c.get('is_stt')]
 
     out_rows = []
