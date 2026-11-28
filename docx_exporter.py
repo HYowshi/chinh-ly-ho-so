@@ -576,14 +576,16 @@ def render_mlvb(data):
     prev_ban = None
     data_keys = [c['key'] for c in columns if not c.get('is_stt')]
 
+    stt_idx = 0
     for r in rows:
         if not any(str(r.get(k, '')).strip() for k in data_keys):
             continue
+        stt_idx += 1
         vals = []
         for col in columns:
             k = col['key']
             if col.get('is_stt'):
-                vals.append('')
+                vals.append(str(stt_idx))
                 continue
             v = str(r.get(k, '')).strip()
             if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
@@ -601,7 +603,7 @@ def render_mlvb(data):
                     prev_ban = v
                 v = disp
             vals.append(v)
-        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=True, cell_styles=r.get('_styles')))
+        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
     if len(tbl.findall(f'{W}tr')) == 1:
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, [''] * len(columns), keep_stt_numpr=False))
@@ -656,11 +658,13 @@ def render_hop(data):
         tbl.remove(old_tr)
 
     data_keys = [c['key'] for c in columns if not c.get('is_stt')]
+    hop_stt = 0
     for r in data.get('rows', []):
         if not any(str(r.get(k, '')).strip() for k in data_keys):
             continue
-        vals = ['' if c.get('is_stt') else str(r.get(c['key'], '')).strip() for c in columns]
-        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=True, cell_styles=r.get('_styles')))
+        hop_stt += 1
+        vals = [str(hop_stt) if c.get('is_stt') else str(r.get(c['key'], '')).strip() for c in columns]
+        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
     return _save_cloned_docx(entries, root)
 
@@ -944,7 +948,6 @@ def render_dangay(data):
     return _save_cloned_docx(entries, root)
 
 
-
 # ==============================================================================
 # KHUÔN 6: DÁN NHÃN HỘP (từ mẫu dán Nhãn Hộp.doc: Cơ quan / Phông số / ĐVBQ / Hộp số)
 # ==============================================================================
@@ -991,5 +994,226 @@ def render_nhanhop(data):
         row.append(c0)
         row.append(c1)
         tbl.append(row)
+
+    return _save_cloned_docx(entries, root)
+
+
+# ==============================================================================
+# KHUÔN 7: BÌA HỒ SƠ 4 MẶT (1 TỆP DUY NHẤT)
+# Trang 1: Bìa Hồ Sơ (khung viền kép) | Trang 2: Trống | Trang 3: Chứng từ kết thúc | Trang 4: Trống
+# ==============================================================================
+def _bhs_make_p(text='', size_pt=13.5, bold=False, italic=False, align='left', space_before=0, space_after=80, line_rule=None):
+    p = ET.Element(f'{W}p')
+    pPr = ET.SubElement(p, f'{W}pPr')
+    jc = ET.SubElement(pPr, f'{W}jc')
+    jc.set(f'{W}val', align)
+    sp = ET.SubElement(pPr, f'{W}spacing')
+    sp.set(f'{W}before', str(space_before))
+    sp.set(f'{W}after', str(space_after))
+    if line_rule:
+        sp.set(f'{W}line', str(line_rule))
+        sp.set(f'{W}lineRule', 'auto')
+    if text:
+        r = ET.SubElement(p, f'{W}r')
+        rPr = ET.SubElement(r, f'{W}rPr')
+        rFonts = ET.SubElement(rPr, f'{W}rFonts')
+        for attr in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+            rFonts.set(f'{W}{attr}', 'Times New Roman')
+        if bold:
+            ET.SubElement(rPr, f'{W}b')
+        if italic:
+            ET.SubElement(rPr, f'{W}i')
+        sz_v = str(int(round(size_pt * 2)))
+        sz = ET.SubElement(rPr, f'{W}sz')
+        sz.set(f'{W}val', sz_v)
+        szCs = ET.SubElement(rPr, f'{W}szCs')
+        szCs.set(f'{W}val', sz_v)
+        lines = str(text).split('\n')
+        for idx, ln in enumerate(lines):
+            if idx > 0:
+                ET.SubElement(r, f'{W}br')
+            t = ET.SubElement(r, f'{W}t')
+            t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+            t.text = ln
+    return p
+
+
+def _bhs_page_break():
+    p = ET.Element(f'{W}p')
+    r = ET.SubElement(p, f'{W}r')
+    br = ET.SubElement(r, f'{W}br')
+    br.set(f'{W}type', 'page')
+    return p
+
+
+def _bhs_kv_p(label, value, dots=22, size_pt=13):
+    p = ET.Element(f'{W}p')
+    pPr = ET.SubElement(p, f'{W}pPr')
+    sp = ET.SubElement(pPr, f'{W}spacing')
+    sp.set(f'{W}before', '40')
+    sp.set(f'{W}after', '100')
+
+    def _add_run(txt, bold=False, italic=False):
+        r = ET.SubElement(p, f'{W}r')
+        rPr = ET.SubElement(r, f'{W}rPr')
+        rFonts = ET.SubElement(rPr, f'{W}rFonts')
+        for attr in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+            rFonts.set(f'{W}{attr}', 'Times New Roman')
+        if bold:
+            ET.SubElement(rPr, f'{W}b')
+        if italic:
+            ET.SubElement(rPr, f'{W}i')
+        sz_v = str(int(round(size_pt * 2)))
+        ET.SubElement(rPr, f'{W}sz').set(f'{W}val', sz_v)
+        ET.SubElement(rPr, f'{W}szCs').set(f'{W}val', sz_v)
+        t = ET.SubElement(r, f'{W}t')
+        t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+        t.text = txt
+
+    _add_run(label + ' ', bold=True)
+    v = str(value or '').strip()
+    _add_run(v if v else ('.' * dots), bold=False)
+    return p
+
+
+def render_biahoso(data):
+    entries, root = _load_template('tpl_mlvb.docx')
+    # A4 Portrait, clean balanced margins (Top/Bot/Right 1.8cm, Left 2.2cm for folder spine)
+    _enforce_a4_margins(root, landscape=False, top=1020, bottom=1020, left=1247, right=1020)
+
+    body = root.find(f'{W}body')
+    sectPr = body.find(f'{W}sectPr')
+    # Strip any header/footer references so all 4 pages have ZERO page numbers
+    if sectPr is not None:
+        for tag in (f'{W}headerReference', f'{W}footerReference'):
+            for ref in list(sectPr.findall(tag)):
+                sectPr.remove(ref)
+    for ch in list(body):
+        if ch is not sectPr:
+            body.remove(ch)
+
+    def append_el(el):
+        if sectPr is not None:
+            body.insert(list(body).index(sectPr), el)
+        else:
+            body.append(el)
+
+    # ======================== PAGE 1: BÌA HỒ SƠ (DOUBLE BORDER FRAME) ========================
+    frame_tbl = ET.Element(f'{W}tbl')
+    tblPr = ET.SubElement(frame_tbl, f'{W}tblPr')
+    tblW = ET.SubElement(tblPr, f'{W}tblW')
+    tblW.set(f'{W}w', '9638')
+    tblW.set(f'{W}type', 'dxa')
+    ET.SubElement(tblPr, f'{W}jc').set(f'{W}val', 'center')
+    borders = ET.SubElement(tblPr, f'{W}tblBorders')
+    for side in ('top', 'left', 'bottom', 'right'):
+        b = ET.SubElement(borders, f'{W}{side}')
+        b.set(f'{W}val', 'double')
+        b.set(f'{W}sz', '12')
+        b.set(f'{W}space', '0')
+        b.set(f'{W}color', '000000')
+    cellMar = ET.SubElement(tblPr, f'{W}tblCellMar')
+    for side, val in (('top', '560'), ('bottom', '420'), ('left', '620'), ('right', '620')):
+        m = ET.SubElement(cellMar, f'{W}{side}')
+        m.set(f'{W}w', val)
+        m.set(f'{W}type', 'dxa')
+
+    tr = ET.SubElement(frame_tbl, f'{W}tr')
+    trPr = ET.SubElement(tr, f'{W}trPr')
+    trH = ET.SubElement(trPr, f'{W}trHeight')
+    trH.set(f'{W}val', '14200')
+    trH.set(f'{W}hRule', 'atLeast')
+    tc = ET.SubElement(tr, f'{W}tc')
+    tcPr = ET.SubElement(tc, f'{W}tcPr')
+    tcW = ET.SubElement(tcPr, f'{W}tcW')
+    tcW.set(f'{W}w', '9638')
+    tcW.set(f'{W}type', 'dxa')
+
+    tc.append(_bhs_make_p('ĐẢNG CỘNG SẢN VIỆT NAM', size_pt=16, bold=True, align='center', space_before=120, space_after=360))
+    tc.append(_bhs_make_p(data.get('phong_ten') or ('.' * 72), size_pt=13.5, bold=False, align='center', space_before=80, space_after=180))
+    tc.append(_bhs_make_p(data.get('nhiem_ky') or ('.' * 72), size_pt=13.5, bold=False, align='center', space_before=60, space_after=480))
+    tc.append(_bhs_make_p('HỒ SƠ', size_pt=42, bold=True, align='center', space_before=400, space_after=480))
+    tc.append(_bhs_make_p(data.get('tieu_de') or ('.' * 72), size_pt=14, bold=False, align='center', space_before=120, space_after=1400, line_rule=360))
+
+    # Nested 2-column metadata table at bottom of Cover
+    meta_tbl = ET.SubElement(tc, f'{W}tbl')
+    mtPr = ET.SubElement(meta_tbl, f'{W}tblPr')
+    mtW = ET.SubElement(mtPr, f'{W}tblW')
+    mtW.set(f'{W}w', '8398')
+    mtW.set(f'{W}type', 'dxa')
+    mtBorders = ET.SubElement(mtPr, f'{W}tblBorders')
+    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        ET.SubElement(mtBorders, f'{W}{side}').set(f'{W}val', 'none')
+    mtr = ET.SubElement(meta_tbl, f'{W}tr')
+    mc1 = ET.SubElement(mtr, f'{W}tc')
+    mc1Pr = ET.SubElement(mc1, f'{W}tcPr')
+    ET.SubElement(mc1Pr, f'{W}tcW').attrib.update({f'{W}w': '4200', f'{W}type': 'dxa'})
+    mc1.append(_bhs_kv_p('Phông số:', data.get('phong_so'), 18))
+    mc1.append(_bhs_kv_p('Mục lục số:', data.get('muc_luc_so'), 16))
+    mc1.append(_bhs_kv_p('Hồ sơ (đvbq):', data.get('ho_so_so'), 14))
+    mc1.append(_bhs_kv_p('Số tài liệu:', data.get('so_tai_lieu'), 16))
+    mc1.append(_bhs_kv_p('Số trang:', data.get('so_trang'), 18))
+
+    mc2 = ET.SubElement(mtr, f'{W}tc')
+    mc2Pr = ET.SubElement(mc2, f'{W}tcPr')
+    ET.SubElement(mc2Pr, f'{W}tcW').attrib.update({f'{W}w': '4198', f'{W}type': 'dxa'})
+    mc2.append(_bhs_kv_p('Bắt đầu:', data.get('bat_dau'), 18))
+    mc2.append(_bhs_kv_p('Kết thúc:', data.get('ket_thuc'), 18))
+    mc2.append(_bhs_kv_p('Thời hạn bảo quản:', data.get('thoi_han'), 12))
+    tc.append(_bhs_make_p('', size_pt=10, space_after=0))
+    append_el(frame_tbl)
+
+    # ======================== PAGE 2: TRANG TRỐNG ========================
+    append_el(_bhs_page_break())
+    append_el(_bhs_make_p('', size_pt=12, space_after=0))
+
+    # ======================== PAGE 3: CHỨNG TỪ KẾT THÚC ========================
+    append_el(_bhs_page_break())
+    append_el(_bhs_make_p('CHỨNG TỪ KẾT THÚC', size_pt=16, bold=True, align='center', space_before=900, space_after=120))
+    append_el(_bhs_make_p('❧ • ❦', size_pt=14, bold=False, align='center', space_before=0, space_after=420))
+
+    so_tr = str(data.get('ct_so_trang') or '').strip() or '....................'
+    b_chu = str(data.get('ct_bang_chu') or '').strip() or '........................................'
+    tu = str(data.get('ct_tu') or '').strip() or '................'
+    den = str(data.get('ct_den') or '').strip() or '........................................'
+    trung = str(data.get('ct_trung') or '').strip() or '................................................................'
+    khuyet = str(data.get('ct_khuyet') or '').strip() or '................................................................'
+    ml_tr = str(data.get('ct_ml_trang') or '').strip() or '................................................'
+    tinh_trang = str(data.get('ct_tinh_trang') or '').strip() or 'Bình thường'
+
+    append_el(_bhs_make_p(f'Trong hồ sơ (đvbq) này có: {so_tr} (bằng chữ: {b_chu})', size_pt=13.5, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'trang tài liệu, được đánh số từ: {tu} đến: {den}', size_pt=13.5, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Các trang trùng số: {trung}', size_pt=13.5, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Các trang khuyết số: {khuyet}', size_pt=13.5, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Mục lục văn bản, tài liệu có: {ml_tr} trang', size_pt=13.5, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Đặc điểm và tình trạng vật lý của tài liệu: {tinh_trang}', size_pt=13.5, space_after=600, line_rule=320))
+
+    dd = str(data.get('ct_diadanh') or 'Đồng Nai').strip()
+    ng = str(data.get('ct_ngay') or '......').strip() or '......'
+    th = str(data.get('ct_thang') or '......').strip() or '......'
+    nm = str(data.get('ct_nam') or '2026').strip() or '2026'
+    nl = str(data.get('ct_nguoilap') or '').strip()
+
+    # Right-aligned signature block using borderless 2-col table
+    sig_tbl = ET.Element(f'{W}tbl')
+    stPr = ET.SubElement(sig_tbl, f'{W}tblPr')
+    ET.SubElement(stPr, f'{W}tblW').attrib.update({f'{W}w': '9638', f'{W}type': 'dxa'})
+    stB = ET.SubElement(stPr, f'{W}tblBorders')
+    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        ET.SubElement(stB, f'{W}{side}').set(f'{W}val', 'none')
+    str_row = ET.SubElement(sig_tbl, f'{W}tr')
+    sc1 = ET.SubElement(str_row, f'{W}tc')
+    ET.SubElement(ET.SubElement(sc1, f'{W}tcPr'), f'{W}tcW').attrib.update({f'{W}w': '3800', f'{W}type': 'dxa'})
+    sc1.append(_bhs_make_p('', size_pt=12))
+    sc2 = ET.SubElement(str_row, f'{W}tc')
+    ET.SubElement(ET.SubElement(sc2, f'{W}tcPr'), f'{W}tcW').attrib.update({f'{W}w': '5838', f'{W}type': 'dxa'})
+    sc2.append(_bhs_make_p(f'{dd}, ngày {ng} tháng {th} năm {nm}', size_pt=13.5, italic=True, align='center', space_after=120))
+    sc2.append(_bhs_make_p('Người lập hồ sơ', size_pt=13.5, bold=True, align='center', space_after=1100))
+    sc2.append(_bhs_make_p(nl, size_pt=13.5, bold=True, align='center', space_after=0))
+    append_el(sig_tbl)
+
+    # ======================== PAGE 4: TRANG TRỐNG ========================
+    append_el(_bhs_page_break())
+    append_el(_bhs_make_p('', size_pt=12, space_after=0))
 
     return _save_cloned_docx(entries, root)

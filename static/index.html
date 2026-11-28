@@ -28,7 +28,11 @@
         </button>
         <button class="mold-tab" data-mold="bia">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          Bìa
+          Bìa ML
+        </button>
+        <button class="mold-tab" data-mold="biahoso">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="7" x2="17" y2="7"/><line x1="9" y1="11" x2="15" y2="11"/></svg>
+          Bìa Hồ Sơ
         </button>
         <button class="mold-tab" data-mold="dangay">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>
@@ -347,6 +351,106 @@
     <!-- KHUÔN 6: DÁN NHÃN HỘP -->
     <div id="sheet-nhanhop" class="paper paper-portrait">
       <div class="dangay-grid" id="nhanhopGrid"></div>
+    </div>
+
+    <!-- KHUÔN 7: BÌA HỒ SƠ 4 MẶT (Mặt 1: Bìa Hồ Sơ | Mặt 2: Trống | Mặt 3: Chứng từ kết thúc | Mặt 4: Trống) -->
+    <div id="sheet-biahoso" class="paper paper-bhs">
+      <!-- MẶT 1: BÌA HỒ SƠ -->
+      <section class="bhs-page bhs-p1">
+        <div class="bhs-page-badge no-print">Mặt 1 / 4 · Bìa Hồ Sơ</div>
+        <div class="bhs-double-frame">
+          <div class="bhs-header-party">ĐẢNG CỘNG SẢN VIỆT NAM</div>
+          <div class="bhs-top-lines">
+            <input type="text" id="bhs_phong_ten" class="bhs-dotted-inp" value="PHÔNG LƯU TRỮ ĐẢNG ỦY KHỐI DOANH NGHIỆP TỈNH ĐỒNG NAI" placeholder="Nhập tên phông lưu trữ..." />
+            <input type="text" id="bhs_nhiem_ky" class="bhs-dotted-inp" value="Nhiệm kỳ 2015 - 2020" placeholder="Nhập nhiệm kỳ..." />
+          </div>
+
+          <div class="bhs-big-title">HỒ SƠ</div>
+
+          <div class="bhs-title-lines">
+            <textarea rows="4" id="bhs_tieu_de" class="bhs-dotted-area" placeholder="Nhập tiêu đề hồ sơ...">Quyết định của Đảng ủy khối Doanh nghiệp tỉnh Đồng Nai về công tác nhân sự cụ thể từ tháng 4/2018 đến tháng 12/2018</textarea>
+          </div>
+
+          <div class="bhs-bottom-grid">
+            <div class="bhs-col-left">
+              <div class="bhs-kv"><span>Phông số:</span><input type="text" id="bhs_phong_so" class="bhs-inline-inp" value="24" /></div>
+              <div class="bhs-kv"><span>Mục lục số:</span><input type="text" id="bhs_muc_luc_so" class="bhs-inline-inp" value="04" /></div>
+              <div class="bhs-kv"><span>Hồ sơ (đvbq):</span><input type="text" id="bhs_ho_so_so" class="bhs-inline-inp" value="62" /></div>
+              <div class="bhs-kv"><span>Số tài liệu:</span><input type="text" id="bhs_so_tai_lieu" class="bhs-inline-inp" value="" /></div>
+              <div class="bhs-kv"><span>Số trang:</span><input type="text" id="bhs_so_trang" class="bhs-inline-inp" value="" /></div>
+            </div>
+            <div class="bhs-col-right">
+              <div class="bhs-kv"><span>Bắt đầu:</span><input type="text" id="bhs_bat_dau" class="bhs-inline-inp" value="11/4/2018" /></div>
+              <div class="bhs-kv"><span>Kết thúc:</span><input type="text" id="bhs_ket_thuc" class="bhs-inline-inp" value="19/12/2018" /></div>
+              <div class="bhs-kv"><span>Thời hạn bảo quản:</span><input type="text" id="bhs_thoi_han" class="bhs-inline-inp" value="70 năm" /></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MẶT 2: TRANG TRỐNG -->
+      <section class="bhs-page bhs-blank">
+        <div class="bhs-blank-note no-print">Mặt 2 / 4 · Trang trống (tự động in trắng khi xuất Word / In)</div>
+      </section>
+
+      <!-- MẶT 3: CHỨNG TỪ KẾT THÚC -->
+      <section class="bhs-page bhs-p3">
+        <div class="bhs-page-badge no-print">Mặt 3 / 4 · Chứng từ kết thúc</div>
+        <div class="bhs-ctkt-box">
+          <div class="bhs-ctkt-title">CHỨNG TỪ KẾT THÚC</div>
+          <div class="bhs-ctkt-ornament">❧ • ❦</div>
+
+          <div class="bhs-ctkt-body">
+            <div class="bhs-line-row">
+              <span>Trong hồ sơ (đvbq) này có:</span>
+              <input type="text" id="bhs_ct_so_trang" class="bhs-inline-inp" style="width:110px;text-align:center" value="" />
+              <span>(bằng chữ:</span>
+              <input type="text" id="bhs_ct_bang_chu" class="bhs-inline-inp" style="flex:1" value="" />
+              <span>)</span>
+            </div>
+            <div class="bhs-line-row">
+              <span>trang tài liệu, được đánh số từ:</span>
+              <input type="text" id="bhs_ct_tu" class="bhs-inline-inp" style="width:90px;text-align:center" value="" />
+              <span>đến:</span>
+              <input type="text" id="bhs_ct_den" class="bhs-inline-inp" style="flex:1" value="" />
+            </div>
+            <div class="bhs-line-row">
+              <span>Các trang trùng số:</span>
+              <input type="text" id="bhs_ct_trung" class="bhs-inline-inp" style="flex:1" value="" />
+            </div>
+            <div class="bhs-line-row">
+              <span>Các trang khuyết số:</span>
+              <input type="text" id="bhs_ct_khuyet" class="bhs-inline-inp" style="flex:1" value="" />
+            </div>
+            <div class="bhs-line-row">
+              <span>Mục lục văn bản, tài liệu có:</span>
+              <input type="text" id="bhs_ct_ml_trang" class="bhs-inline-inp" style="flex:1;text-align:center" value="" />
+              <span>trang</span>
+            </div>
+            <div class="bhs-line-row" style="align-items:flex-start">
+              <span style="padding-top:4px">Đặc điểm và tình trạng vật lý của tài liệu:</span>
+              <textarea rows="2" id="bhs_ct_tinh_trang" class="bhs-dotted-area" style="flex:1;line-height:2">Bình thường</textarea>
+            </div>
+          </div>
+
+          <div class="bhs-ctkt-sign">
+            <div class="bhs-sign-date">
+              <input type="text" id="bhs_ct_diadanh" class="bhs-inline-inp" style="width:130px;text-align:center" value="Đồng Nai" />, ngày
+              <input type="text" id="bhs_ct_ngay" class="bhs-inline-inp" style="width:42px;text-align:center" value="" /> tháng
+              <input type="text" id="bhs_ct_thang" class="bhs-inline-inp" style="width:42px;text-align:center" value="7" /> năm
+              <input type="text" id="bhs_ct_nam" class="bhs-inline-inp" style="width:62px;text-align:center" value="2026" />
+            </div>
+            <div class="bhs-sign-role">Người lập hồ sơ</div>
+            <div class="bhs-sign-space"></div>
+            <input type="text" id="bhs_ct_nguoilap" class="bhs-inline-inp bhs-sign-name" value="Nguyễn Trường Sanh" placeholder="Họ và tên người lập..." />
+          </div>
+        </div>
+      </section>
+
+      <!-- MẶT 4: TRANG TRỐNG -->
+      <section class="bhs-page bhs-blank">
+        <div class="bhs-blank-note no-print">Mặt 4 / 4 · Trang trống (tự động in trắng khi xuất Word / In)</div>
+      </section>
     </div>
   </main>
 

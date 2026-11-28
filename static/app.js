@@ -1153,7 +1153,7 @@ document.addEventListener('input', (e) => {
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
-    if (c) c.textContent = `${i + 1}.`;
+    if (c) c.textContent = `${i + 1}`;
   });
   checkDuplicates('mlvb');
 }
@@ -1536,6 +1536,37 @@ function collectPayload(mold = currentMold) {
     });
     return { filename: 'DAN_NHAN_HOP', labels };
   }
+  if (mold === 'biahoso') {
+    const g = (id) => document.getElementById(id)?.value || '';
+    const hs = g('bhs_ho_so_so');
+    return {
+      filename: 'BIA_HO_SO_' + (hs || '01'),
+      phong_ten: g('bhs_phong_ten'),
+      nhiem_ky: g('bhs_nhiem_ky'),
+      tieu_de: g('bhs_tieu_de'),
+      phong_so: g('bhs_phong_so'),
+      muc_luc_so: g('bhs_muc_luc_so'),
+      ho_so_so: hs,
+      so_tai_lieu: g('bhs_so_tai_lieu'),
+      so_trang: g('bhs_so_trang'),
+      bat_dau: g('bhs_bat_dau'),
+      ket_thuc: g('bhs_ket_thuc'),
+      thoi_han: g('bhs_thoi_han'),
+      ct_so_trang: g('bhs_ct_so_trang'),
+      ct_bang_chu: g('bhs_ct_bang_chu'),
+      ct_tu: g('bhs_ct_tu'),
+      ct_den: g('bhs_ct_den'),
+      ct_trung: g('bhs_ct_trung'),
+      ct_khuyet: g('bhs_ct_khuyet'),
+      ct_ml_trang: g('bhs_ct_ml_trang'),
+      ct_tinh_trang: g('bhs_ct_tinh_trang'),
+      ct_diadanh: g('bhs_ct_diadanh'),
+      ct_ngay: g('bhs_ct_ngay'),
+      ct_thang: g('bhs_ct_thang'),
+      ct_nam: g('bhs_ct_nam'),
+      ct_nguoilap: g('bhs_ct_nguoilap'),
+    };
+  }
   return {};
 }
 
@@ -1659,6 +1690,37 @@ function applyPayload(mold, data) {
       { l4: 'Hộp số: 01' }, { l4: 'Hộp số: 02' }, { l4: 'Hộp số: 03' }, { l4: 'Hộp số: 04' },
     ];
     labels.forEach(l => addNhanHopLabel(l));
+  } else if (mold === 'biahoso') {
+    const map = {
+      bhs_phong_ten: data.phong_ten ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY KHỐI DOANH NGHIỆP TỈNH ĐỒNG NAI',
+      bhs_nhiem_ky: data.nhiem_ky ?? 'Nhiệm kỳ 2015 - 2020',
+      bhs_tieu_de: data.tieu_de ?? 'Quyết định của Đảng ủy khối Doanh nghiệp tỉnh Đồng Nai về công tác nhân sự cụ thể từ tháng 4/2018 đến tháng 12/2018',
+      bhs_phong_so: data.phong_so ?? '24',
+      bhs_muc_luc_so: data.muc_luc_so ?? '04',
+      bhs_ho_so_so: data.ho_so_so ?? '62',
+      bhs_so_tai_lieu: data.so_tai_lieu ?? '',
+      bhs_so_trang: data.so_trang ?? '',
+      bhs_bat_dau: data.bat_dau ?? '11/4/2018',
+      bhs_ket_thuc: data.ket_thuc ?? '19/12/2018',
+      bhs_thoi_han: data.thoi_han ?? '70 năm',
+      bhs_ct_so_trang: data.ct_so_trang ?? '',
+      bhs_ct_bang_chu: data.ct_bang_chu ?? '',
+      bhs_ct_tu: data.ct_tu ?? '',
+      bhs_ct_den: data.ct_den ?? '',
+      bhs_ct_trung: data.ct_trung ?? '',
+      bhs_ct_khuyet: data.ct_khuyet ?? '',
+      bhs_ct_ml_trang: data.ct_ml_trang ?? '',
+      bhs_ct_tinh_trang: data.ct_tinh_trang ?? 'Bình thường',
+      bhs_ct_diadanh: data.ct_diadanh ?? 'Đồng Nai',
+      bhs_ct_ngay: data.ct_ngay ?? '',
+      bhs_ct_thang: data.ct_thang ?? '7',
+      bhs_ct_nam: data.ct_nam ?? '2026',
+      bhs_ct_nguoilap: data.ct_nguoilap ?? 'Nguyễn Trường Sanh',
+    };
+    Object.entries(map).forEach(([id, val]) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    });
   }
 }
 
@@ -2491,6 +2553,7 @@ const DEFAULT_ORIENTATIONS = {
   hop: 'portrait',
   bangke: 'landscape',
   bia: 'portrait',
+  biahoso: 'portrait',
   dangay: 'portrait',
   nhanhop: 'portrait',
 };
@@ -3117,6 +3180,7 @@ const MOLD_LABELS = {
   hop: 'Hộp số',
   bangke: 'Bảng kê ĐVBQ',
   bia: 'Bìa Mục lục',
+  biahoso: 'Bìa Hồ Sơ (4 mặt)',
   dangay: 'Dán gáy',
   nhanhop: 'Nhãn hộp',
 };
@@ -4357,12 +4421,16 @@ async function initGoogleSheets() {
 (function init() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('chinhly_v3') || '{}'); } catch (_) {}
-  ['mlvb', 'hop', 'bangke', 'bia', 'dangay', 'nhanhop'].forEach(m => {
+  ['mlvb', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
     applyPayload(m, saved[m] || {});
+  });
+  // Bind live auto-save for Bìa Hồ Sơ inputs
+  document.querySelectorAll('#sheet-biahoso input, #sheet-biahoso textarea').forEach(el => {
+    el.addEventListener('input', () => saveLocal());
   });
   switchMold(saved._active || 'mlvb');
   // Seed initial undo baseline for all molds
-  ['mlvb', 'hop', 'bangke', 'bia', 'dangay', 'nhanhop'].forEach(m => {
+  ['mlvb', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
     getMoldHistory(m).lastSnap = JSON.stringify(collectPayload(m));
   });
   initGoogleSheets();

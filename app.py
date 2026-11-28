@@ -341,6 +341,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/render/hop': (exp.render_hop, 'HOP_SO'),
             '/api/render/bangke': (exp.render_bangke, 'BANG_KE_DVBQ'),
             '/api/render/bia': (exp.render_bia, 'BIA_MUC_LUC'),
+            '/api/render/biahoso': (exp.render_biahoso, 'BIA_HO_SO_4_MAT'),
             '/api/render/dangay': (exp.render_dangay, 'DAN_GAY_HO_SO'),
             '/api/render/nhanhop': (exp.render_nhanhop, 'DAN_NHAN_HOP'),
         }
