@@ -20,8 +20,8 @@ var DUP_FG_COLOR = '#991b1b';
 
 var MOLD_SCHEMAS = {
   mlvb: {
-    headers: ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Ghi chú', 'Số bản', 'Tổng số trang', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'ghi_chu', 'so_ban', '_tong_trang', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
   },
   hop: {
     headers: ['STT', 'Nội dung hồ sơ', 'Hồ sơ (ĐVBQ)', '_row_id', '_updated_by', '_updated_at'],
@@ -132,14 +132,14 @@ function mapHeaderToKey(headerText, mold) {
   if (h === 'row id' || h === '_row_id' || h === 'row_id') return '_row_id';
   if (h === 'updated by' || h === '_updated_by') return '_updated_by';
   if (h === 'updated at' || h === '_updated_at') return '_updated_at';
-  if (h === 'stt' || h === 'so tt' || h === 'tt') return '_stt';
+  if (h === 'stt' || h === 'so tt' || h === 'tt' || h.indexOf('thu tu') >= 0) return '_stt';
 
   if (mold === 'mlvb') {
     if (h.indexOf('ky hieu') >= 0 || h.indexOf('so hieu') >= 0 || h === 'so') return 'so_ky_hieu';
     if (h.indexOf('ngay') >= 0 || h.indexOf('thang') >= 0) return 'ngay_thang';
     if (h.indexOf('trich yeu') >= 0 || h.indexOf('noi dung') >= 0) return 'trich_yeu';
     if (h.indexOf('tac gia') >= 0 || h.indexOf('co quan') >= 0) return 'tac_gia';
-    if (h.indexOf('tong so trang') >= 0 || h.indexOf('tong trang') >= 0) return '_tong_trang';
+    if (h.indexOf('tong so trang') >= 0 || h.indexOf('tong trang') >= 0) return 'tong_trang';
     if (h.indexOf('so trang') >= 0 || h === 'trang') return 'so_trang';
     if (h.indexOf('ban chinh') >= 0 || h.indexOf('ban sao') >= 0 || h === 'bc bs') return 'ban_chinh_sao';
     if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
@@ -379,6 +379,29 @@ function readSheetData(sh) {
   var lastCol = Math.min(sh.getMaxColumns(), Math.max(sh.getLastColumn(), 1));
   var rows = [];
 
+  // Build exact visible column order from the actual Google Sheet header row!
+  var sheetColumns = [];
+  if (lastRow >= headerRow && lastCol > 0) {
+    var hdrDisplays = sh.getRange(headerRow, 1, 1, lastCol).getDisplayValues()[0];
+    var colEntries = [];
+    for (var ck in colMap) {
+      if (ck === '_row_id' || ck === '_updated_by' || ck === '_updated_at' || ck === '_row_type') continue;
+      colEntries.push({ key: ck, idx: colMap[ck] });
+    }
+    colEntries.sort(function(a, b) { return a.idx - b.idx; });
+    for (var ce = 0; ce < colEntries.length; ce++) {
+      var entry = colEntries[ce];
+      var lbl = (entry.idx < hdrDisplays.length) ? String(hdrDisplays[entry.idx] || '').trim() : entry.key;
+      var kOut = (entry.key === '_stt') ? 'stt' : entry.key;
+      sheetColumns.push({
+        key: kOut,
+        label: (kOut === 'stt' && (!lbl || normVN(lbl).indexOf('thu tu') >= 0)) ? 'Số\nTT' : (lbl || kOut),
+        align: (kOut === 'trich_yeu' || kOut === 'noi_dung' || kOut === 'ten_dvbq') ? 'left' : 'center',
+        is_stt: kOut === 'stt'
+      });
+    }
+  }
+
   if (lastRow > headerRow && lastCol > 0) {
     var values = sh.getRange(headerRow + 1, 1, lastRow - headerRow, lastCol).getDisplayValues();
     for (var r = 0; r < values.length; r++) {
@@ -386,7 +409,7 @@ function readSheetData(sh) {
       var obj = { _sheet_row: headerRow + 1 + r };
       var hasContent = false;
       for (var key in colMap) {
-        if (key === '_stt' || key === '_tong_trang') continue;
+        if (key === '_stt') continue;
         var colIdx = colMap[key];
         var val = (colIdx < arr.length) ? String(arr[colIdx] || '').trim() : '';
         if (key === '_row_type') {
@@ -439,6 +462,7 @@ function readSheetData(sh) {
     version: meta.version || 0,
     last_sync: meta.last_sync || '',
     has_so_ban: colMap.so_ban !== undefined,
+    sheet_columns: sheetColumns,
     payload: payload
   };
 }
@@ -697,10 +721,11 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
         } else if (key === 'so_trang' || key === 'so_ban') {
           var rawNum = String(r[key] !== undefined && r[key] !== null ? r[key] : '').trim();
           rowArr[cIdx] = /^\d+$/.test(rawNum) ? Number(rawNum) : rawNum;
-        } else if (key === '_tong_trang') {
+        } else if (key === 'tong_trang') {
           var st = parseLeadingInt(r.so_trang);
           var sb = parseLeadingInt(r.so_ban);
-          rowArr[cIdx] = (st > 0 && sb > 0) ? (st * sb) : '';
+          var manualTot = parseLeadingInt(r.tong_trang);
+          rowArr[cIdx] = (st > 0 && sb > 0) ? (st * sb) : (manualTot > 0 ? manualTot : '');
         } else {
           rowArr[cIdx] = (r[key] !== undefined && r[key] !== null) ? String(r[key]) : '';
         }

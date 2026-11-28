@@ -424,6 +424,7 @@ function autoFitColumnWidths(mold = currentMold, silent = false) {
     ban_chinh_sao: 8.6 * scale,
     ghi_chu: 6.8 * scale,
     so_ban: 6.5 * scale,
+    tong_trang: 7.2 * scale,
     noi_dung: 45.0,
     so_dvbq: 9.5 * scale,
     ten_dvbq: 32.0,
@@ -1175,13 +1176,27 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       ta.addEventListener('input', () => { checkDuplicateDocNumbers(); });
       ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); checkDuplicateDocNumbers(); saveLocal(); });
     }
-    if (ta.dataset.k === 'so_trang') {
-      ta.addEventListener('blur', () => {
-        const v = ta.value.trim();
-        if (/^\d$/.test(v) && v !== '0') ta.value = '0' + v;
-        autoResize(ta);
-        saveLocal();
-      });
+    if (ta.dataset.k === 'so_trang' || ta.dataset.k === 'so_ban') {
+      const recalcTongTrang = () => {
+        const totEl = tr.querySelector('[data-k="tong_trang"]');
+        if (!totEl) return;
+        const st = parseInt(String(tr.querySelector('[data-k="so_trang"]')?.value || '').replace(/\D/g, ''), 10) || 0;
+        const sb = parseInt(String(tr.querySelector('[data-k="so_ban"]')?.value || '').replace(/\D/g, ''), 10) || 0;
+        if (st > 0 && sb > 0) {
+          totEl.value = String(st * sb);
+          autoResize(totEl);
+        }
+      };
+      ta.addEventListener('input', recalcTongTrang);
+      if (ta.dataset.k === 'so_trang') {
+        ta.addEventListener('blur', () => {
+          const v = ta.value.trim();
+          if (/^\d$/.test(v) && v !== '0') ta.value = '0' + v;
+          recalcTongTrang();
+          autoResize(ta);
+          saveLocal();
+        });
+      }
     }
     if (ta.dataset.k === 'ban_chinh_sao') {
       const normBcBs = (el, onBlur = false) => {
@@ -4014,19 +4029,33 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
     gsState.deletedIds.clear();
     gsState.crossConflicts = data.cross_conflicts || [];
     gsSaveConfig();
-    if (data.mold === 'mlvb' && (data.has_so_ban || (data.payload?.rows || []).some(r => r.so_ban))) {
-      const cols = (data.payload.columns && data.payload.columns.length)
-        ? data.payload.columns
-        : JSON.parse(JSON.stringify(tableColumns.mlvb));
-      if (!cols.some(c => c.key === 'so_ban')) {
-        const idx = cols.findIndex(c => c.key === 'ghi_chu');
-        const sb = { key: 'so_ban', label: 'Số\nbản', width_pct: 6.5, align: 'center' };
-        if (idx >= 0) cols.splice(idx + 1, 0, sb);
-        else cols.push(sb);
+    if (data.mold === 'mlvb') {
+      if (Array.isArray(data.sheet_columns) && data.sheet_columns.length >= 4) {
+        // Mirror the EXACT column order & headers from the Google Sheet (e.g. Số bản -> Tổng số trang -> Ghi chú)!
+        data.payload.columns = data.sheet_columns.map(sc => ({
+          key: sc.key,
+          label: sc.label,
+          width_pct: 10,
+          align: sc.align || 'center',
+          is_stt: Boolean(sc.is_stt),
+        }));
+      } else if (data.has_so_ban || (data.payload?.rows || []).some(r => r.so_ban)) {
+        const cols = (data.payload.columns && data.payload.columns.length)
+          ? data.payload.columns
+          : JSON.parse(JSON.stringify(tableColumns.mlvb));
+        if (!cols.some(c => c.key === 'so_ban')) {
+          const idx = cols.findIndex(c => c.key === 'ghi_chu');
+          const sb = { key: 'so_ban', label: 'Số\nbản', width_pct: 6.5, align: 'center' };
+          if (idx >= 0) cols.splice(idx + 1, 0, sb);
+          else cols.push(sb);
+        }
+        data.payload.columns = cols;
       }
-      data.payload.columns = cols;
     }
     gsApplyRemotePayload(data.mold, data.payload, false);
+    if (data.mold === 'mlvb' && Array.isArray(data.sheet_columns) && data.sheet_columns.length >= 4) {
+      autoFitColumnWidths('mlvb', true);
+    }
     gsSnapshotBase(data.mold || currentMold, collectPayload(data.mold || currentMold));
     checkDuplicates(data.mold || currentMold);
     const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
