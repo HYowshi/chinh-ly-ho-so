@@ -1539,11 +1539,13 @@ function collectPayload(mold = currentMold) {
   if (mold === 'biahoso') {
     const g = (id) => document.getElementById(id)?.value || '';
     const hs = g('bhs_ho_so_so');
+    const tdLines = [g('bhs_td1'), g('bhs_td2'), g('bhs_td3'), g('bhs_td4'), g('bhs_td5')];
     return {
-      filename: 'BIA_HO_SO_' + (hs || '01'),
+      filename: 'BIA_HO_SO' + (hs ? '_' + hs : ''),
       phong_ten: g('bhs_phong_ten'),
       nhiem_ky: g('bhs_nhiem_ky'),
-      tieu_de: g('bhs_tieu_de'),
+      td1: tdLines[0], td2: tdLines[1], td3: tdLines[2], td4: tdLines[3], td5: tdLines[4],
+      tieu_de: tdLines.filter(Boolean).join('\n'),
       phong_so: g('bhs_phong_so'),
       muc_luc_so: g('bhs_muc_luc_so'),
       ho_so_so: hs,
@@ -1560,6 +1562,8 @@ function collectPayload(mold = currentMold) {
       ct_khuyet: g('bhs_ct_khuyet'),
       ct_ml_trang: g('bhs_ct_ml_trang'),
       ct_tinh_trang: g('bhs_ct_tinh_trang'),
+      ct_tinh_trang2: g('bhs_ct_tinh_trang2'),
+      ct_tinh_trang3: g('bhs_ct_tinh_trang3'),
       ct_diadanh: g('bhs_ct_diadanh'),
       ct_ngay: g('bhs_ct_ngay'),
       ct_thang: g('bhs_ct_thang'),
@@ -1692,17 +1696,21 @@ function applyPayload(mold, data) {
     labels.forEach(l => addNhanHopLabel(l));
   } else if (mold === 'biahoso') {
     const map = {
-      bhs_phong_ten: data.phong_ten ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY KHỐI DOANH NGHIỆP TỈNH ĐỒNG NAI',
-      bhs_nhiem_ky: data.nhiem_ky ?? 'Nhiệm kỳ 2015 - 2020',
-      bhs_tieu_de: data.tieu_de ?? 'Quyết định của Đảng ủy khối Doanh nghiệp tỉnh Đồng Nai về công tác nhân sự cụ thể từ tháng 4/2018 đến tháng 12/2018',
-      bhs_phong_so: data.phong_so ?? '24',
-      bhs_muc_luc_so: data.muc_luc_so ?? '04',
-      bhs_ho_so_so: data.ho_so_so ?? '62',
+      bhs_phong_ten: data.phong_ten ?? '',
+      bhs_nhiem_ky: data.nhiem_ky ?? '',
+      bhs_td1: data.td1 ?? '',
+      bhs_td2: data.td2 ?? '',
+      bhs_td3: data.td3 ?? '',
+      bhs_td4: data.td4 ?? '',
+      bhs_td5: data.td5 ?? '',
+      bhs_phong_so: data.phong_so ?? '',
+      bhs_muc_luc_so: data.muc_luc_so ?? '',
+      bhs_ho_so_so: data.ho_so_so ?? '',
       bhs_so_tai_lieu: data.so_tai_lieu ?? '',
       bhs_so_trang: data.so_trang ?? '',
-      bhs_bat_dau: data.bat_dau ?? '11/4/2018',
-      bhs_ket_thuc: data.ket_thuc ?? '19/12/2018',
-      bhs_thoi_han: data.thoi_han ?? '70 năm',
+      bhs_bat_dau: data.bat_dau ?? '',
+      bhs_ket_thuc: data.ket_thuc ?? '',
+      bhs_thoi_han: data.thoi_han ?? '',
       bhs_ct_so_trang: data.ct_so_trang ?? '',
       bhs_ct_bang_chu: data.ct_bang_chu ?? '',
       bhs_ct_tu: data.ct_tu ?? '',
@@ -1710,12 +1718,14 @@ function applyPayload(mold, data) {
       bhs_ct_trung: data.ct_trung ?? '',
       bhs_ct_khuyet: data.ct_khuyet ?? '',
       bhs_ct_ml_trang: data.ct_ml_trang ?? '',
-      bhs_ct_tinh_trang: data.ct_tinh_trang ?? 'Bình thường',
-      bhs_ct_diadanh: data.ct_diadanh ?? 'Đồng Nai',
+      bhs_ct_tinh_trang: data.ct_tinh_trang ?? '',
+      bhs_ct_tinh_trang2: data.ct_tinh_trang2 ?? '',
+      bhs_ct_tinh_trang3: data.ct_tinh_trang3 ?? '',
+      bhs_ct_diadanh: data.ct_diadanh ?? '',
       bhs_ct_ngay: data.ct_ngay ?? '',
-      bhs_ct_thang: data.ct_thang ?? '7',
-      bhs_ct_nam: data.ct_nam ?? '2026',
-      bhs_ct_nguoilap: data.ct_nguoilap ?? 'Nguyễn Trường Sanh',
+      bhs_ct_thang: data.ct_thang ?? '',
+      bhs_ct_nam: data.ct_nam ?? '',
+      bhs_ct_nguoilap: data.ct_nguoilap ?? '',
     };
     Object.entries(map).forEach(([id, val]) => {
       const el = document.getElementById(id);

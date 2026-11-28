@@ -1130,10 +1130,12 @@ def render_biahoso(data):
     tcW.set(f'{W}type', 'dxa')
 
     tc.append(_bhs_make_p('ĐẢNG CỘNG SẢN VIỆT NAM', size_pt=16, bold=True, align='center', space_before=120, space_after=360))
-    tc.append(_bhs_make_p(data.get('phong_ten') or ('.' * 72), size_pt=13.5, bold=False, align='center', space_before=80, space_after=180))
-    tc.append(_bhs_make_p(data.get('nhiem_ky') or ('.' * 72), size_pt=13.5, bold=False, align='center', space_before=60, space_after=480))
-    tc.append(_bhs_make_p('HỒ SƠ', size_pt=42, bold=True, align='center', space_before=400, space_after=480))
-    tc.append(_bhs_make_p(data.get('tieu_de') or ('.' * 72), size_pt=14, bold=False, align='center', space_before=120, space_after=1400, line_rule=360))
+    tc.append(_bhs_make_p(data.get('phong_ten') or ('.' * 74), size_pt=13, bold=False, align='center', space_before=80, space_after=220))
+    tc.append(_bhs_make_p(data.get('nhiem_ky') or ('.' * 74), size_pt=13, bold=False, align='center', space_before=60, space_after=480))
+    tc.append(_bhs_make_p('HỒ SƠ', size_pt=42, bold=True, align='center', space_before=360, space_after=480))
+    for td_key in ('td1', 'td2', 'td3', 'td4', 'td5'):
+        tc.append(_bhs_make_p(data.get(td_key) or ('.' * 74), size_pt=13, bold=False, align='center', space_before=60, space_after=220))
+    tc.append(_bhs_make_p('', size_pt=10, space_after=500))
 
     # Nested 2-column metadata table at bottom of Cover
     meta_tbl = ET.SubElement(tc, f'{W}tbl')
@@ -1179,19 +1181,23 @@ def render_biahoso(data):
     trung = str(data.get('ct_trung') or '').strip() or '................................................................'
     khuyet = str(data.get('ct_khuyet') or '').strip() or '................................................................'
     ml_tr = str(data.get('ct_ml_trang') or '').strip() or '................................................'
-    tinh_trang = str(data.get('ct_tinh_trang') or '').strip() or 'Bình thường'
+    tinh_trang = str(data.get('ct_tinh_trang') or '').strip() or '................................................'
+    tinh_trang2 = str(data.get('ct_tinh_trang2') or '').strip() or ('.' * 82)
+    tinh_trang3 = str(data.get('ct_tinh_trang3') or '').strip() or ('.' * 82)
 
-    append_el(_bhs_make_p(f'Trong hồ sơ (đvbq) này có: {so_tr} (bằng chữ: {b_chu})', size_pt=13.5, space_after=220, line_rule=300))
-    append_el(_bhs_make_p(f'trang tài liệu, được đánh số từ: {tu} đến: {den}', size_pt=13.5, space_after=220, line_rule=300))
-    append_el(_bhs_make_p(f'Các trang trùng số: {trung}', size_pt=13.5, space_after=220, line_rule=300))
-    append_el(_bhs_make_p(f'Các trang khuyết số: {khuyet}', size_pt=13.5, space_after=220, line_rule=300))
-    append_el(_bhs_make_p(f'Mục lục văn bản, tài liệu có: {ml_tr} trang', size_pt=13.5, space_after=220, line_rule=300))
-    append_el(_bhs_make_p(f'Đặc điểm và tình trạng vật lý của tài liệu: {tinh_trang}', size_pt=13.5, space_after=600, line_rule=320))
+    append_el(_bhs_make_p(f'Trong hồ sơ (đvbq) này có: {so_tr} (bằng chữ: {b_chu})', size_pt=13, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'trang tài liệu, được đánh số từ: {tu} đến: {den}', size_pt=13, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Các trang trùng số: {trung}', size_pt=13, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Các trang khuyết số: {khuyet}', size_pt=13, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Mục lục văn bản, tài liệu có: {ml_tr} trang', size_pt=13, space_after=220, line_rule=300))
+    append_el(_bhs_make_p(f'Đặc điểm và tình trạng vật lý của tài liệu: {tinh_trang}', size_pt=13, space_after=200, line_rule=300))
+    append_el(_bhs_make_p(tinh_trang2, size_pt=13, space_after=200))
+    append_el(_bhs_make_p(tinh_trang3, size_pt=13, space_after=520))
 
-    dd = str(data.get('ct_diadanh') or 'Đồng Nai').strip()
+    dd = str(data.get('ct_diadanh') or '....................').strip() or '....................'
     ng = str(data.get('ct_ngay') or '......').strip() or '......'
     th = str(data.get('ct_thang') or '......').strip() or '......'
-    nm = str(data.get('ct_nam') or '2026').strip() or '2026'
+    nm = str(data.get('ct_nam') or '..........').strip() or '..........'
     nl = str(data.get('ct_nguoilap') or '').strip()
 
     # Right-aligned signature block using borderless 2-col table
