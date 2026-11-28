@@ -774,32 +774,34 @@
         </button>
       </div>
 
-      <div class="gs-grid-2" style="margin-top:12px">
-        <div class="print-field" style="grid-column:1 / -1">
+      <div class="gs-connect-card">
+        <div class="print-field">
           <label>Link Apps Script Web App (URL kết nối Google Sheets)</label>
-          <div style="display:flex;gap:8px">
-            <input type="text" id="inpGsUrl" class="modal-input" style="flex:1;padding:8px 10px" placeholder="https://script.google.com/macros/s/.../exec" />
-            <button type="button" class="btn btn-primary" id="btnGsConnect">Kết nối</button>
+          <div class="gs-input-row">
+            <input type="text" id="inpGsUrl" class="modal-input gs-url-inp" placeholder="https://script.google.com/macros/s/.../exec" />
+            <button type="button" class="btn btn-primary gs-connect-btn" id="btnGsConnect">Kết nối</button>
           </div>
           <div id="gsSavedLinksWrap" class="gs-saved-wrap hidden">
             <span class="gs-saved-lbl">Link đã nhớ:</span>
             <div id="gsSavedLinksList" class="gs-saved-list"></div>
           </div>
         </div>
+
         <div class="print-field">
-          <label>Tên người nhập (để ghi dấu ai sửa dòng nào)</label>
+          <label>Tên người nhập (hiển thị lịch sử sửa cho nhóm)</label>
           <input type="text" id="inpGsUser" class="modal-input" style="width:100%;padding:8px 10px" placeholder="VD: Tâm, Lan, Hùng..." />
         </div>
-        <div class="print-field">
-          <label>Trạng thái kết nối</label>
-          <div id="gsConnStatus" class="gs-status-box">Chưa kết nối Google Sheets</div>
+
+        <div id="gsConnStatus" class="gs-status-box">
+          <span class="gs-st-ic">⚪</span>
+          <span class="gs-st-text">Chưa kết nối Google Sheets — dán link Apps Script ở trên rồi bấm Kết nối</span>
         </div>
       </div>
 
       <div id="gsWorkspacePanel" class="gs-panel hidden">
         <div class="gs-panel-head">
-          <div>
-            <b id="gsSpreadName">Google Sheets</b>
+          <div class="gs-spread-meta">
+            <b id="gsSpreadName" class="gs-spread-name">Google Sheets</b>
             <a id="gsSpreadLink" href="#" target="_blank" rel="noopener" class="gs-ext-link">Mở file Sheet ↗</a>
           </div>
           <button type="button" class="btn btn-outline btn-xs" id="btnGsCopyInvite" title="Copy link có gắn sẵn kết nối để gửi đồng nghiệp vào nhập chung">
@@ -807,16 +809,18 @@
           </button>
         </div>
 
+        <div class="gs-section-lbl">1. Chọn Tab dữ liệu đang làm việc</div>
         <div class="gs-tab-row">
-          <select id="selGsSheet" class="modal-input" style="flex:1;padding:7px 10px"></select>
+          <select id="selGsSheet" class="modal-input gs-select"></select>
           <button type="button" class="btn btn-outline btn-xs" id="btnGsRefreshTabs" title="Làm mới danh sách Tab">↻</button>
           <button type="button" class="btn btn-primary btn-xs" id="btnGsLoadTab">Tải từ Sheet</button>
           <button type="button" class="btn btn-save btn-xs" id="btnGsSyncNow">Đồng bộ ngay</button>
         </div>
 
+        <div class="gs-section-lbl">2. Hoặc tạo Tab mới từ khuôn hiện tại</div>
         <div class="gs-newtab-row">
-          <input type="text" id="inpGsNewTab" class="modal-input" style="flex:1;padding:7px 10px" placeholder="Tên Tab hồ sơ mới (vd: MLVB_Hop01_HS01)..." />
-          <button type="button" class="btn btn-outline btn-xs" id="btnGsCreateTab">+ Tạo Tab từ khuôn hiện tại</button>
+          <input type="text" id="inpGsNewTab" class="modal-input gs-newtab-inp" placeholder="Tên Tab hồ sơ mới (vd: MLVB_Hop01_HS01)..." />
+          <button type="button" class="btn btn-outline btn-xs" id="btnGsCreateTab">+ Tạo Tab mới</button>
         </div>
 
         <div class="gs-sync-bar">
@@ -824,9 +828,9 @@
             <input type="checkbox" id="chkGsAutoSync" />
             <span><b>Tự động đồng bộ 2 chiều</b> (gộp dòng + quét trùng liên Tab mỗi 6s)</span>
           </label>
-          <div style="display:flex;gap:6px">
+          <div class="gs-sync-actions">
             <button type="button" class="btn btn-outline btn-xs" id="btnGsScanCrossDup" title="Quét & tô đỏ hàng trùng giữa tất cả các Tab trên Google Sheets">🔍 Quét trùng tất cả Tab</button>
-            <button type="button" class="btn btn-ghost btn-xs" id="btnGsDisconnect" style="color:#dc2626">Ngắt kết nối</button>
+            <button type="button" class="btn btn-ghost btn-xs gs-disconnect-btn" id="btnGsDisconnect">Ngắt kết nối</button>
           </div>
         </div>
         <div id="gsSyncDetail" class="gs-sync-detail"></div>

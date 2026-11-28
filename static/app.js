@@ -3858,8 +3858,12 @@ function gsUpdateTopbarUI() {
 function gsSetStatus(msg, cls = '') {
   const box = document.getElementById('gsConnStatus');
   if (!box) return;
-  box.textContent = msg;
+  const icon = cls === 'ok' ? '🟢' : (cls === 'err' ? '⚠️' : '⚪');
   box.className = 'gs-status-box' + (cls ? ' ' + cls : '');
+  box.innerHTML = `<span class="gs-st-ic">${icon}</span><span class="gs-st-text">${esc(msg)}</span>` +
+    (cls === 'err' ? '<button type="button" class="gs-retry-btn" id="btnGsRetry">Thử lại</button>' : '');
+  const retryBtn = document.getElementById('btnGsRetry');
+  if (retryBtn) retryBtn.onclick = () => gsConnect(false);
 }
 
 function gsSetDetail(msg) {
