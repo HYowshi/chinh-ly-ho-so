@@ -81,44 +81,41 @@
 
   <!-- TIER 2: UNIFIED COMPACT RIBBON (ROW ACTIONS | TEXT FORMAT | AUTO OPTIONS) -->
   <div class="unified-bar" id="subbar">
-    <!-- Group 1: Row & Sheet Actions -->
+    <!-- Group 1: Row & Sheet Actions (Compact Segmented Controls) -->
     <div class="ub-group">
-      <button class="tbtn tbtn-primary" id="btnAddRow" title="Thêm dòng tiêu đề hoặc dòng bảng ngay dưới trỏ chuột">
-        <svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        Thêm dòng
-      </button>
-      <button class="tbtn tbtn-danger" id="btnDelRow" title="Xóa dòng tại vị trí trỏ chuột">
-        <svg class="ic-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        Xóa dòng
-      </button>
-      <button class="tbtn" id="btnMoveRowUp" title="Di chuyển nguyên hàng đang chọn lên trên (Alt+Shift+↑)">
-        <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
-        Hàng
-      </button>
-      <button class="tbtn" id="btnMoveRowDown" title="Di chuyển nguyên hàng đang chọn xuống dưới (Alt+Shift+↓)">
-        Hàng
-        <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
-      <button class="tbtn" id="btnAddCol" title="Thêm cột mới ngay bên phải cột đang đặt trỏ chuột">
-        <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="15" y1="12" x2="19" y2="12"/><line x1="17" y1="10" x2="17" y2="14"/></svg>
-        + Cột
-      </button>
-      <button class="tbtn tbtn-danger" id="btnDelCol" title="Xóa cột đang đặt trỏ chuột">
-        <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="15" y1="12" x2="19" y2="12"/></svg>
-        − Cột
-      </button>
-      <button class="tbtn" id="btnMoveColLeft" title="Di chuyển nguyên cột đang chọn sang trái (Alt+Shift+←)">
-        <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
-        Cột
-      </button>
-      <button class="tbtn" id="btnMoveColRight" title="Di chuyển nguyên cột đang chọn sang phải (Alt+Shift+→)">
-        Cột
-        <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-      </button>
-      <button class="tbtn" id="btnAutoFitCols" title="Tự động căn chỉnh độ rộng các cột gọn đẹp chuẩn khổ giấy A4 để in">
-        <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 12h16"/><polyline points="8 8 4 12 8 16"/><polyline points="16 8 20 12 16 16"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-        Tự căn cột
-      </button>
+      <div class="seg-ctrl" id="rowCtrlGroup" aria-label="Thao tác hàng">
+        <span class="seg-lbl">Hàng</span>
+        <button class="seg-btn seg-add" id="btnAddRow" title="Thêm dòng ngay dưới trỏ chuột">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="seg-btn seg-del" id="btnDelRow" title="Xóa dòng tại vị trí trỏ chuột">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="seg-btn" id="btnMoveRowUp" title="Đẩy hàng đang chọn lên trên (Alt+Shift+↑)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
+        </button>
+        <button class="seg-btn" id="btnMoveRowDown" title="Đẩy hàng đang chọn xuống dưới (Alt+Shift+↓)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+      </div>
+      <div class="seg-ctrl" id="colCtrlGroup" aria-label="Thao tác cột">
+        <span class="seg-lbl">Cột</span>
+        <button class="seg-btn seg-add" id="btnAddCol" title="Thêm cột mới ngay bên phải cột đang chọn">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="seg-btn seg-del" id="btnDelCol" title="Xóa cột đang đặt trỏ chuột">
+          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="seg-btn" id="btnMoveColLeft" title="Đẩy cột đang chọn sang trái (Alt+Shift+←)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button class="seg-btn" id="btnMoveColRight" title="Đẩy cột đang chọn sang phải (Alt+Shift+→)">
+          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <button class="seg-btn" id="btnAutoFitCols" title="Tự động căn độ rộng các cột gọn đẹp chuẩn khổ giấy A4">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 12h16"/><polyline points="8 8 4 12 8 16"/><polyline points="16 8 20 12 16 16"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+        </button>
+      </div>
       <button class="tbtn" id="btnUndo" title="Hoàn tác (Ctrl+Z)">
         <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
       </button>

@@ -327,6 +327,8 @@ function switchMold(mold) {
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
   document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay') ? 'inline-flex' : 'none';
+  const colGrp = document.getElementById('colCtrlGroup');
+  if (colGrp) colGrp.style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnAddCol').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnDelCol').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnMoveColLeft').style.display = isTableMold ? 'inline-flex' : 'none';
