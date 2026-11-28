@@ -322,6 +322,8 @@ function switchMold(mold) {
   document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay') ? 'inline-flex' : 'none';
   document.getElementById('btnAddCol').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnDelCol').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('btnMoveColLeft').style.display = isTableMold ? 'inline-flex' : 'none';
+  document.getElementById('btnMoveColRight').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('headerRibbon').style.display = 'inline-flex';
   const fmtSep = document.getElementById('fmtSep');
   if (fmtSep) fmtSep.style.display = 'block';
@@ -377,6 +379,55 @@ function rebalanceColumnWidths(cols) {
   });
 }
 
+let _dragColState = null;
+
+function moveColumn(mold, fromIdx, toIdx) {
+  const cols = tableColumns[mold];
+  if (!cols || fromIdx < 0 || toIdx < 0 || fromIdx >= cols.length || toIdx >= cols.length || fromIdx === toIdx) return;
+
+  // Remember cursor position so focus stays on the moved column
+  let focusRowIdx = -1;
+  let focusWasHeader = false;
+  const movedKey = cols[fromIdx].key;
+  if (activeCursorEl) {
+    if (activeCursorEl.classList.contains('th-area')) {
+      focusWasHeader = true;
+    } else {
+      const tr = activeCursorEl.closest('tbody tr');
+      if (tr && tr.parentElement) {
+        focusRowIdx = [...tr.parentElement.children].indexOf(tr);
+      }
+    }
+  }
+
+  recordSnapshot(true);
+  const saved = collectPayload(mold);
+  const [moved] = saved.columns.splice(fromIdx, 1);
+  saved.columns.splice(toIdx, 0, moved);
+  applyPayload(mold, saved);
+  saveLocal(true);
+  recordSnapshot(true);
+
+  // Restore focus to the moved column
+  const sheet = document.getElementById(`sheet-${mold}`);
+  if (sheet) {
+    let targetEl = null;
+    if (focusWasHeader) {
+      targetEl = sheet.querySelector(`thead th[data-col-idx="${toIdx}"] .th-area`);
+    } else if (focusRowIdx >= 0) {
+      const tbody = sheet.querySelector('tbody');
+      const tr = tbody?.children[focusRowIdx];
+      targetEl = tr?.querySelector(`[data-k="${CSS.escape(movedKey)}"]`);
+    }
+    if (targetEl) {
+      targetEl.focus();
+      activeCursorEl = targetEl;
+    }
+  }
+  const colLabel = (moved.label || 'Cột').replace(/\n/g, ' ');
+  toast(`Đã di chuyển cột "${colLabel}" sang vị trí #${toIdx + 1}`);
+}
+
 function renderTableHead(mold) {
   const headId = mold === 'mlvb' ? 'mlvbHead' : (mold === 'hop' ? 'hopHead' : 'bkHead');
   const thead = document.getElementById(headId);
@@ -385,6 +436,7 @@ function renderTableHead(mold) {
   rebalanceColumnWidths(cols);
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
     <th style="width:${c.width_pct}%" data-col-idx="${idx}" data-col-key="${esc(c.key)}">
+      <div class="col-drag-handle no-print" draggable="true" data-col-idx="${idx}" title="Kéo thả để di chuyển nguyên cột này">⋮⋮</div>
       <textarea rows="1" class="th-area" data-col-idx="${idx}">${esc(c.label)}</textarea>
     </th>`).join('')}<th class="col-act no-print" style="width:26px"></th></tr>`;
 
@@ -395,6 +447,53 @@ function renderTableHead(mold) {
       if (tableColumns[mold][idx]) tableColumns[mold][idx].label = ta.value;
       autoResize(ta);
       saveLocal();
+    });
+  });
+
+  // Drag & Drop column reorder handlers
+  thead.querySelectorAll('.col-drag-handle').forEach(handle => {
+    handle.addEventListener('dragstart', (e) => {
+      const fromIdx = Number(handle.dataset.colIdx);
+      _dragColState = { mold, fromIdx };
+      const th = handle.closest('th');
+      if (th) th.classList.add('th-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', String(fromIdx)); } catch (_) {}
+    });
+    handle.addEventListener('dragend', () => {
+      thead.querySelectorAll('th').forEach(t => t.classList.remove('th-dragging', 'th-drop-left', 'th-drop-right'));
+      _dragColState = null;
+    });
+  });
+
+  thead.querySelectorAll('th[data-col-idx]').forEach(th => {
+    th.addEventListener('dragover', (e) => {
+      if (!_dragColState || _dragColState.mold !== mold) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const targetIdx = Number(th.dataset.colIdx);
+      thead.querySelectorAll('th').forEach(t => t.classList.remove('th-drop-left', 'th-drop-right'));
+      if (targetIdx === _dragColState.fromIdx) return;
+      const rect = th.getBoundingClientRect();
+      const isRight = (e.clientX - rect.left) > (rect.width / 2);
+      th.classList.add(isRight ? 'th-drop-right' : 'th-drop-left');
+    });
+    th.addEventListener('dragleave', () => {
+      th.classList.remove('th-drop-left', 'th-drop-right');
+    });
+    th.addEventListener('drop', (e) => {
+      if (!_dragColState || _dragColState.mold !== mold) return;
+      e.preventDefault();
+      const fromIdx = _dragColState.fromIdx;
+      const targetIdx = Number(th.dataset.colIdx);
+      const rect = th.getBoundingClientRect();
+      const isRight = (e.clientX - rect.left) > (rect.width / 2);
+      thead.querySelectorAll('th').forEach(t => t.classList.remove('th-dragging', 'th-drop-left', 'th-drop-right'));
+      _dragColState = null;
+      if (fromIdx === targetIdx) return;
+      let toIdx = isRight ? targetIdx + 1 : targetIdx;
+      if (fromIdx < toIdx) toIdx--;
+      moveColumn(mold, fromIdx, toIdx);
     });
   });
 }
@@ -415,10 +514,40 @@ function getCursorColumnIndex(mold) {
   return -1;
 }
 
-// Keep cursor alive when clicking + Cột / − Cột
-['btnAddCol', 'btnDelCol'].forEach(id => {
+// Keep cursor alive when clicking + Cột / − Cột / Di chuyển cột
+['btnAddCol', 'btnDelCol', 'btnMoveColLeft', 'btnMoveColRight'].forEach(id => {
   const b = document.getElementById(id);
   if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
+});
+
+document.getElementById('btnMoveColLeft').onclick = () => {
+  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  const colIdx = getCursorColumnIndex(currentMold);
+  if (colIdx < 0) return toast('Hãy bấm vào 1 ô hoặc tiêu đề cột muốn di chuyển!');
+  if (colIdx === 0) return toast('Cột này đã ở ngoài cùng bên trái!');
+  moveColumn(currentMold, colIdx, colIdx - 1);
+};
+
+document.getElementById('btnMoveColRight').onclick = () => {
+  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  const colIdx = getCursorColumnIndex(currentMold);
+  if (colIdx < 0) return toast('Hãy bấm vào 1 ô hoặc tiêu đề cột muốn di chuyển!');
+  if (colIdx >= tableColumns[currentMold].length - 1) return toast('Cột này đã ở ngoài cùng bên phải!');
+  moveColumn(currentMold, colIdx, colIdx + 1);
+};
+
+// Keyboard shortcut: Alt + Shift + Left / Right to move entire column
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+    const colIdx = getCursorColumnIndex(currentMold);
+    if (colIdx < 0) return;
+    e.preventDefault();
+    const nextIdx = e.key === 'ArrowLeft' ? colIdx - 1 : colIdx + 1;
+    if (nextIdx >= 0 && nextIdx < tableColumns[currentMold].length) {
+      moveColumn(currentMold, colIdx, nextIdx);
+    }
+  }
 });
 
 document.getElementById('btnAddCol').onclick = () => {
