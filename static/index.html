@@ -670,7 +670,14 @@
 
   <!-- MODAL: GOOGLE SHEETS 2-WAY MULTI-USER SYNC -->
   <div id="modalGSheets" class="modal hidden">
-    <div class="modal-box" style="max-width:680px">
+    <div class="modal-box" style="max-width:680px;position:relative;overflow:hidden">
+      <div id="gsLoadingOverlay" class="gs-loading-overlay hidden">
+        <div class="gs-loading-card">
+          <div class="spinner"></div>
+          <div id="gsLoadingTitle" class="gs-loading-title">Đang xử lý...</div>
+          <div id="gsLoadingSub" class="gs-loading-sub">Vui lòng đợi trong giây lát</div>
+        </div>
+      </div>
       <div class="modal-head-row">
         <h3 class="modal-title" style="margin:0">
           <span class="modal-icon-circle green">

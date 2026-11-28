@@ -3698,6 +3698,20 @@ function gsSetDetail(msg) {
   if (el) el.textContent = msg || '';
 }
 
+function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao tiếp với Google Sheets...') {
+  const ov = document.getElementById('gsLoadingOverlay');
+  if (!ov) return;
+  if (show) {
+    const t = document.getElementById('gsLoadingTitle');
+    const s = document.getElementById('gsLoadingSub');
+    if (t) t.textContent = title;
+    if (s) s.textContent = sub;
+    ov.classList.remove('hidden');
+  } else {
+    ov.classList.add('hidden');
+  }
+}
+
 async function gsCallApi(body) {
   if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
   // Route through our own backend proxy (/api/gsheets_proxy) to eliminate all browser CORS issues
@@ -3739,6 +3753,7 @@ async function gsConnect(silent = false) {
   if (urlInp) urlInp.value = url;
   if (userInp) userInp.value = user;
   gsSetStatus('Đang kết nối Google Sheets...', '');
+  if (!silent) gsShowLoading(true, 'Đang kết nối Google Sheets...', 'Đang lấy danh sách các Tab từ file...');
   try {
     const data = await gsCallApi({ action: 'list_sheets' });
     gsState.connected = true;
@@ -3764,6 +3779,8 @@ async function gsConnect(silent = false) {
     gsUpdateTopbarUI();
     if (!silent) toast('Kết nối thất bại: ' + err.message);
     return false;
+  } finally {
+    if (!silent) gsShowLoading(false);
   }
 }
 
@@ -3813,6 +3830,7 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
   if (!target) return toast('Hãy chọn 1 Tab trên Google Sheets!');
   gsState.syncing = true;
   gsUpdateTopbarUI();
+  if (!silent) gsShowLoading(true, `Đang tải từ Tab "${target}"...`, 'Đang đọc dữ liệu & kiểm tra trùng liên Tab...');
   try {
     const data = await gsCallApi({ action: 'load_sheet', sheet_name: target });
     gsState.activeSheet = data.sheet_name;
@@ -3848,6 +3866,7 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
   } finally {
     gsState.syncing = false;
     gsUpdateTopbarUI();
+    if (!silent) gsShowLoading(false);
   }
 }
 
@@ -3863,6 +3882,7 @@ async function gsSyncNow(fullReplace = false, silent = false) {
   if (gsState.syncing) return;
   gsState.syncing = true;
   gsUpdateTopbarUI();
+  if (!silent) gsShowLoading(true, `Đang đồng bộ Tab "${gsState.activeSheet}"...`, 'Đang gộp dòng 2 chiều & kiểm tra trùng...');
   try {
     const payload = collectPayload(currentMold);
     const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
@@ -3908,6 +3928,7 @@ async function gsSyncNow(fullReplace = false, silent = false) {
   } finally {
     gsState.syncing = false;
     gsUpdateTopbarUI();
+    if (!silent) gsShowLoading(false);
   }
 }
 
@@ -4011,6 +4032,7 @@ document.getElementById('btnGsSyncNow').onclick = () => {
 document.getElementById('btnGsCreateTab').onclick = async () => {
   const name = document.getElementById('inpGsNewTab').value.trim();
   if (!name) return toast('Nhập tên Tab mới trước (vd: MLVB_Hop01_HS01)!');
+  gsShowLoading(true, `Đang tạo Tab "${name}"...`, 'Đang khởi tạo bảng và đồng bộ dữ liệu lên Google Sheets...');
   try {
     const payload = collectPayload(currentMold);
     const data = await gsCallApi({
@@ -4032,6 +4054,8 @@ document.getElementById('btnGsCreateTab').onclick = async () => {
     toast(`Đã tạo Tab "${name}" và đồng bộ dữ liệu lên Google Sheets!`);
   } catch (err) {
     toast('Lỗi tạo Tab: ' + err.message);
+  } finally {
+    gsShowLoading(false);
   }
 };
 document.getElementById('btnGsCopyInvite').onclick = async () => {
@@ -4049,7 +4073,7 @@ document.getElementById('btnGsCopyInvite').onclick = async () => {
 };
 document.getElementById('btnGsScanCrossDup').onclick = async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
-  toast('Đang quét trùng giữa tất cả các Tab trên Google Sheets...');
+  gsShowLoading(true, 'Đang quét trùng tất cả các Tab...', 'Đang so sánh Mã & Tiêu đề >90% và tô đỏ trên Google Sheets...');
   try {
     const res = await gsCallApi({
       action: 'scan_duplicates',
@@ -4061,6 +4085,8 @@ document.getElementById('btnGsScanCrossDup').onclick = async () => {
     toast(`Đã quét ${res.total_sheets_scanned} Tab · Phát hiện ${res.conflict_count} lượt trùng (đã tô đỏ trên cả Web & Google Sheets)!`);
   } catch (err) {
     toast('Lỗi quét trùng: ' + err.message);
+  } finally {
+    gsShowLoading(false);
   }
 };
 
