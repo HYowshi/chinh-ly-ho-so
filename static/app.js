@@ -791,7 +791,7 @@ function getCursorColumnIndex(mold) {
 });
 
 document.getElementById('btnMoveColLeft').onclick = () => {
-  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
   const colIdx = getCursorColumnIndex(currentMold);
   if (colIdx < 0) return toast('Hãy bấm vào 1 ô hoặc tiêu đề cột muốn di chuyển!');
   if (colIdx === 0) return toast('Cột này đã ở ngoài cùng bên trái!');
@@ -799,7 +799,7 @@ document.getElementById('btnMoveColLeft').onclick = () => {
 };
 
 document.getElementById('btnMoveColRight').onclick = () => {
-  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
   const colIdx = getCursorColumnIndex(currentMold);
   if (colIdx < 0) return toast('Hãy bấm vào 1 ô hoặc tiêu đề cột muốn di chuyển!');
   if (colIdx >= tableColumns[currentMold].length - 1) return toast('Cột này đã ở ngoài cùng bên phải!');
@@ -809,7 +809,7 @@ document.getElementById('btnMoveColRight').onclick = () => {
 // Keyboard shortcut: Alt + Shift + Left / Right to move entire column
 document.addEventListener('keydown', (e) => {
   if (e.altKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+    if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
     const colIdx = getCursorColumnIndex(currentMold);
     if (colIdx < 0) return;
     e.preventDefault();
@@ -821,7 +821,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.getElementById('btnAddCol').onclick = () => {
-  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
   const colIdx = getCursorColumnIndex(currentMold);
   if (colIdx < 0) return toast('Hãy đặt trỏ chuột vào 1 cột trong bảng trước khi thêm cột!');
 
@@ -837,14 +837,15 @@ document.getElementById('btnAddCol').onclick = () => {
   saveLocal();
   recordSnapshot(true);
   // Focus new column header so user can name it immediately!
-  const headId = currentMold === 'mlvb' ? 'mlvbHead' : (currentMold === 'hop' ? 'hopHead' : 'bkHead');
+  const headMap = { mlvb: 'mlvbHead', mlhs: 'mlhsHead', hop: 'hopHead', bangke: 'bkHead' };
+  const headId = headMap[currentMold] || 'bkHead';
   const newTh = document.querySelector(`#${headId} .th-area[data-col-idx="${insertAt}"]`);
   if (newTh) { newTh.focus(); newTh.select(); }
   toast('Đã thêm cột mới — gõ tên cột rồi tiếp tục nhập!');
 };
 
 document.getElementById('btnDelCol').onclick = () => {
-  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
   const colIdx = getCursorColumnIndex(currentMold);
   if (colIdx < 0) return toast('Hãy đặt trỏ chuột vào cột muốn xóa!');
   const cols = tableColumns[currentMold];
@@ -879,7 +880,7 @@ let dupShowOnlyByMold = { mlvb: false, mlhs: false, hop: false, bangke: false };
 try {
   const savedDup = JSON.parse(localStorage.getItem(DUP_STORE_KEY) || '{}');
   if (savedDup && typeof savedDup === 'object') {
-    ['mlvb', 'hop', 'bangke'].forEach(m => {
+    ['mlvb', 'mlhs', 'hop', 'bangke'].forEach(m => {
       if (Array.isArray(savedDup[m])) dupSelectedCols[m] = savedDup[m];
     });
     if (typeof savedDup._smart === 'boolean') dupSmartMode = savedDup._smart;
@@ -1996,7 +1997,7 @@ function finalizeRowMove(tbody, movedTr, focusEl = null) {
 }
 
 function shiftActiveRow(delta) {
-  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
   const sheet = document.getElementById(`sheet-${currentMold}`);
   const tr = activeCursorEl && sheet?.contains(activeCursorEl) ? activeCursorEl.closest('tbody tr') : null;
   if (!tr) return toast('Hãy bấm vào 1 ô trong hàng muốn di chuyển!');
@@ -2018,7 +2019,7 @@ document.getElementById('btnMoveRowDown').onclick = () => shiftActiveRow(1);
 
 document.addEventListener('keydown', (e) => {
   if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-    if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) return;
+    if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) return;
     const sheet = document.getElementById(`sheet-${currentMold}`);
     if (!activeCursorEl || !sheet?.contains(activeCursorEl) || !activeCursorEl.closest('tbody tr')) return;
     e.preventDefault();
@@ -3736,8 +3737,8 @@ function applyImportedXlsx(result, mode = 'replace') {
 }
 
 document.getElementById('btnImportExcel').onclick = () => {
-  if (!['mlvb', 'hop', 'bangke'].includes(currentMold)) {
-    return toast('Nhập Excel hỗ trợ cho Mục lục VB, Hộp số và Bảng kê ĐVBQ!');
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
+    return toast('Nhập Excel hỗ trợ cho Mục lục VB, Mục lục HS, Hộp số và Bảng kê ĐVBQ!');
   }
   document.getElementById('inpImportExcelFile').click();
 };
@@ -3792,6 +3793,9 @@ document.getElementById('btnConfirmImportXlsx').onclick = () => {
 
 // ---- Export Excel (.xlsx) ----
 document.getElementById('btnExportExcel').onclick = async () => {
+  if (currentMold === 'biahoso') {
+    return toast('Bìa Hồ Sơ 4 mặt chỉ hỗ trợ Xuất Word (.docx) và In PDF!');
+  }
   const payload = collectPayload(currentMold);
   try {
     const res = await fetch(`/api/render_xlsx/${currentMold}`, {

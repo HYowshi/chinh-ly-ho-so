@@ -23,6 +23,10 @@ var MOLD_SCHEMAS = {
     headers: ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
     keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
   },
+  mlhs: {
+    headers: ['Hộp', 'Số hồ sơ', 'Nhiệm kỳ và tiêu đề hồ sơ', 'Thời gian bắt đầu và kết thúc', 'Số trang', 'Số tài liệu', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+  },
   hop: {
     headers: ['STT', 'Nội dung hồ sơ', 'Hồ sơ (ĐVBQ)', '_row_id', '_updated_by', '_updated_at'],
     keys: ['_stt', 'noi_dung', 'so_dvbq', '_row_id', '_updated_by', '_updated_at']

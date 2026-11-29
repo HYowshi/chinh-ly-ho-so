@@ -196,6 +196,22 @@ def _map_header_to_key(header_text, mold):
         if 'so ban' in h or h == 'ban':
             return 'so_ban'
 
+    elif mold == 'mlhs':
+        if h in ('hop', 'so hop', 'hop so'):
+            return 'hop'
+        if 'so ho so' in h or 'ho so' == h or 'ma ho so' in h:
+            return 'so_hoso'
+        if 'tieu de' in h or 'nhiem ky' in h or 'noi dung' in h or 'ten ho so' in h:
+            return 'tieu_de'
+        if 'thoi gian' in h or 'bat dau' in h or 'ket thuc' in h or 'ngay' in h:
+            return 'thoi_gian'
+        if 'so trang' in h or 'so to' in h or h == 'trang':
+            return 'so_trang'
+        if 'so tai lieu' in h or 'tai lieu' in h or 'so vb' in h:
+            return 'so_tailieu'
+        if 'ghi chu' in h:
+            return 'ghi_chu'
+
     elif mold == 'hop':
         if 'noi dung' in h or 'tieu de' in h or 'ten ho so' in h:
             return 'noi_dung'
@@ -236,7 +252,7 @@ def _normalize_cell_for_key(key, val):
             return 'BS'
         if v.lower() in ('bc', 'bs'):
             return v.upper()
-    if key == 'so_trang' and v.isdigit() and 1 <= int(v) <= 9:
+    if key in ('so_trang', 'so_ban', 'tong_trang') and v.isdigit() and 1 <= int(v) <= 9:
         return f'0{int(v)}'
     if key == 'ngay_thang':
         # Handle raw Excel date serial if formatting wasn't set
@@ -248,7 +264,7 @@ def _normalize_cell_for_key(key, val):
 
 
 def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
-    if mold not in ('mlvb', 'hop', 'bangke'):
+    if mold not in ('mlvb', 'mlhs', 'hop', 'bangke'):
         mold = 'mlvb'
 
     with zipfile.ZipFile(io.BytesIO(xlsx_bytes), 'r') as zf:
