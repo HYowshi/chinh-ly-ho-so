@@ -85,30 +85,126 @@ def safe_filename(name):
     return s[:90] or 'document'
 
 
+def _classify_printer_port(port, name='', driver=''):
+    p = (port or '').upper()
+    n = (name or '').lower()
+    d = (driver or '').lower()
+    if any(k in n for k in ('onenote', 'xps', 'fax', 'print to pdf', 'adobe pdf', 'foxit', 'cutepdf')) or 'nul:' in p.lower() or 'portprompt' in p:
+        return 'virtual', 3
+    if any(k in p for k in ('USB', 'LPT', 'DOT4', 'COM')):
+        return 'usb', 0
+    if p.startswith('\\\\') or any(k in p for k in ('IP_', 'WSD', 'TCP', 'HTTP', 'LAN', 'CNBJNP', 'EP')) or '.' in p:
+        return 'network', 1
+    return 'local', 2
+
+
 def list_windows_printers():
-    """Return list of all installed Windows printers (USB, LPT, LAN, Wi-Fi), driver/port details, and default printer."""
-    ps = (
-        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; '
-        '$plist = @(Get-CimInstance Win32_Printer | Sort-Object -Property @{Expression={$_.Default}; Descending=$true}, @{Expression={$_.PortName -match "USB|LPT"}; Descending=$true}, Name); '
-        '$def = ($plist | Where-Object {$_.Default} | Select-Object -First 1 -ExpandProperty Name); '
-        '$all = @($plist | Select-Object -ExpandProperty Name); '
-        '$details = @($plist | ForEach-Object { @{ name=$_.Name; port=$_.PortName; driver=$_.DriverName; is_default=[bool]$_.Default; offline=[bool]$_.WorkOffline } }); '
-        '@{ default = $def; printers = $all; details = $details } | ConvertTo-Json -Compress -Depth 3'
-    )
-    try:
-        r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, encoding='utf-8', timeout=10)
-        if r.returncode == 0 and r.stdout.strip():
-            obj = json.loads(r.stdout.strip())
-            printers = obj.get('printers') or []
-            if isinstance(printers, str):
-                printers = [printers]
-            details = obj.get('details') or []
-            if isinstance(details, dict):
-                details = [details]
-            return {'default': obj.get('default') or '', 'printers': printers, 'details': details}
-    except Exception:
-        pass
-    return {'default': '', 'printers': [], 'details': []}
+    """Return list of all installed Windows printers (USB, LPT, LAN, Shared, Wi-Fi) instantly via native winspool.drv."""
+    details = []
+    default_name = ''
+    if os.name == 'nt':
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            winspool = ctypes.WinDLL('winspool.drv', use_last_error=True)
+
+            size = wintypes.DWORD(0)
+            winspool.GetDefaultPrinterW(None, ctypes.byref(size))
+            if size.value:
+                buf = ctypes.create_unicode_buffer(size.value)
+                if winspool.GetDefaultPrinterW(buf, ctypes.byref(size)):
+                    default_name = buf.value
+
+            class PRINTER_INFO_2W(ctypes.Structure):
+                _fields_ = [
+                    ('pServerName', wintypes.LPWSTR),
+                    ('pPrinterName', wintypes.LPWSTR),
+                    ('pShareName', wintypes.LPWSTR),
+                    ('pPortName', wintypes.LPWSTR),
+                    ('pDriverName', wintypes.LPWSTR),
+                    ('pComment', wintypes.LPWSTR),
+                    ('pLocation', wintypes.LPWSTR),
+                    ('pDevMode', ctypes.c_void_p),
+                    ('pSepFile', wintypes.LPWSTR),
+                    ('pPrintProcessor', wintypes.LPWSTR),
+                    ('pDatatype', wintypes.LPWSTR),
+                    ('pParameters', wintypes.LPWSTR),
+                    ('pSecurityDescriptor', ctypes.c_void_p),
+                    ('Attributes', wintypes.DWORD),
+                    ('Priority', wintypes.DWORD),
+                    ('DefaultPriority', wintypes.DWORD),
+                    ('StartTime', wintypes.DWORD),
+                    ('UntilTime', wintypes.DWORD),
+                    ('Status', wintypes.DWORD),
+                    ('cJobs', wintypes.DWORD),
+                    ('AveragePPM', wintypes.DWORD),
+                ]
+
+            flags = 2 | 4  # PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS
+            needed = wintypes.DWORD(0)
+            returned = wintypes.DWORD(0)
+            winspool.EnumPrintersW(flags, None, 2, None, 0, ctypes.byref(needed), ctypes.byref(returned))
+            if needed.value:
+                raw = ctypes.create_string_buffer(needed.value)
+                if winspool.EnumPrintersW(flags, None, 2, raw, needed.value, ctypes.byref(needed), ctypes.byref(returned)):
+                    arr = ctypes.cast(raw, ctypes.POINTER(PRINTER_INFO_2W))
+                    seen = set()
+                    for i in range(returned.value):
+                        p = arr[i]
+                        pname = (p.pPrinterName or '').strip()
+                        if not pname or pname in seen:
+                            continue
+                        seen.add(pname)
+                        port = (p.pPortName or '').strip()
+                        driver = (p.pDriverName or '').strip()
+                        kind, rank = _classify_printer_port(port, pname, driver)
+                        is_def = (pname == default_name)
+                        details.append({
+                            'name': pname,
+                            'port': port,
+                            'driver': driver,
+                            'kind': kind,
+                            '_rank': rank,
+                            'is_default': is_def,
+                            'offline': bool(p.Attributes & 0x00000400),
+                        })
+        except Exception:
+            details = []
+
+    if not details:
+        # Fallback to PowerShell WMI if winspool.drv failed
+        ps = (
+            '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; '
+            '$plist = @(Get-CimInstance Win32_Printer); '
+            '$def = ($plist | Where-Object {$_.Default} | Select-Object -First 1 -ExpandProperty Name); '
+            '$details = @($plist | ForEach-Object { @{ name=$_.Name; port=$_.PortName; driver=$_.DriverName; is_default=[bool]$_.Default; offline=[bool]$_.WorkOffline } }); '
+            '@{ default = $def; details = $details } | ConvertTo-Json -Compress -Depth 3'
+        )
+        try:
+            r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, encoding='utf-8', timeout=10)
+            if r.returncode == 0 and r.stdout.strip():
+                obj = json.loads(r.stdout.strip())
+                default_name = obj.get('default') or ''
+                raw_d = obj.get('details') or []
+                if isinstance(raw_d, dict):
+                    raw_d = [raw_d]
+                for d in raw_d:
+                    kind, rank = _classify_printer_port(d.get('port', ''), d.get('name', ''), d.get('driver', ''))
+                    d['kind'] = kind
+                    d['_rank'] = rank
+                    details.append(d)
+        except Exception:
+            pass
+
+    # Sort: physical printers (USB -> LAN -> local) first, default printer prioritized within physical/overall
+    details.sort(key=lambda d: (0 if d.get('_rank', 2) < 3 else 1, 0 if d.get('is_default') else 1, d.get('_rank', 2), d.get('name', '').lower()))
+    for d in details:
+        d.pop('_rank', None)
+    printers = [d['name'] for d in details]
+    if not default_name and printers:
+        default_name = printers[0]
+    return {'default': default_name, 'printers': printers, 'details': details, 'bridge': 'python'}
 
 
 def word_print_docx(docx_path, mode='single_page', step='all', printer='', copies=1, reverse_even=False, pdf_out=None, page_num=1):
@@ -254,7 +350,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_static(path[len('/static/'):])
 
         if path == '/api/env':
-            return self._send_json({'cloud': False})
+            return self._send_json({'cloud': False, 'bridge': 'python'})
+
+        if path == '/api/ping':
+            return self._send_json({'ok': True, 'bridge': 'python'})
 
         if path == '/api/settings':
             cfg = load_config()

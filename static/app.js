@@ -2733,8 +2733,9 @@ document.getElementById('btnNextPage').onclick = () => {
 document.getElementById('inpPageNum').oninput = updateSinglePageLabel;
 
 // Local Windows Printer Driver Bridge (allows live web app on Vercel to talk directly to local PC printer drivers)
-const LOCAL_PRINT_BRIDGE_URL = 'http://127.0.0.1:8765';
+const LOCAL_BRIDGE_CANDIDATES = ['http://127.0.0.1:8765', 'http://localhost:8765'];
 let localPrintBase = '';
+let localBridgeType = 'python'; // 'python' | 'ps_standalone'
 
 function hasDirectPrinterDriver() {
   return !isCloudMode || Boolean(localPrintBase);
@@ -2743,28 +2744,42 @@ function hasDirectPrinterDriver() {
 async function probeLocalPrintBridge() {
   if (!isCloudMode) {
     localPrintBase = '';
+    localBridgeType = 'python';
     const r = await fetch('/api/printers');
     return r.json();
   }
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 1600);
-  try {
-    const r = await fetch(`${LOCAL_PRINT_BRIDGE_URL}/api/printers`, {
-      method: 'GET',
-      mode: 'cors',
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    if (r.ok) {
-      const data = await r.json();
-      localPrintBase = LOCAL_PRINT_BRIDGE_URL;
-      return data;
+  for (const base of LOCAL_BRIDGE_CANDIDATES) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const r = await fetch(`${base}/api/printers`, {
+        method: 'GET',
+        mode: 'cors',
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (r.ok) {
+        const data = await r.json();
+        localPrintBase = base;
+        localBridgeType = data.bridge || 'python';
+        return data;
+      }
+    } catch (_) {
+      clearTimeout(timer);
     }
-  } catch (_) {
-    clearTimeout(timer);
   }
   localPrintBase = '';
   return null;
+}
+
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
 }
 
 async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
@@ -2777,6 +2792,31 @@ async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   payload.printer = document.getElementById('selPrinter').value || '';
   payload.copies = parseInt(document.getElementById('inpCopies').value || '1', 10) || 1;
   payload.reverse_even = document.getElementById('chkReverseEven').checked;
+
+  // Standalone 1-file PowerShell bridge: render exact .docx on Vercel, then send bytes to local Windows printer driver
+  if (isCloudMode && localPrintBase && localBridgeType === 'ps_standalone') {
+    const docRes = await fetch(`/api/render/${currentMold}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!docRes.ok) return { ok: false, error: 'Không tạo được file Word để in!' };
+    const b64 = arrayBufferToBase64(await docRes.arrayBuffer());
+    const prRes = await fetch(`${localPrintBase}/api/print_docx_raw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        docx_base64: b64,
+        print_mode: mode,
+        print_step: step,
+        page_num: pageNum,
+        printer: payload.printer,
+        copies: payload.copies,
+        reverse_even: payload.reverse_even,
+      }),
+    });
+    return prRes.json();
+  }
 
   const base = isCloudMode ? localPrintBase : '';
   const res = await fetch(`${base}/api/print/${currentMold}`, {
@@ -2847,7 +2887,19 @@ async function loadPrintPreviewAndInfo() {
   try {
     const prRes = await probeLocalPrintBridge();
     if (!prRes) {
-      infoBar.innerHTML = `🖨️ <b>Chế độ in qua hộp thoại Windows:</b> Bấm nút <b>IN NGAY</b> bên dưới để chọn máy in USB/LAN đã cài trên máy.<br><span style="font-size:11.5px;color:#475569">💡 Muốn web <b>kết nối thẳng vào Driver máy in Windows</b> (in 1 chạm không qua hộp thoại, tự đếm trang Word, in 2 mặt lẻ/chẵn): chạy file <code>KET_NOI_MAY_IN.bat</code> trên máy tính rồi bấm <b>Tải lại</b>.</span>`;
+      infoBar.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div>🖨️ <b>Chế độ in qua hộp thoại Windows:</b> Bấm <b>IN NGAY</b> bên dưới để chọn máy in USB/LAN đã cài trên máy tính.</div>
+          <div style="font-size:11.5px;color:#475569;line-height:1.45">
+            💡 Muốn web <b>tự nhận diện &amp; in thẳng qua Driver máy in Windows</b> (không cần hộp thoại, in 2 mặt lẻ/chẵn): chạy file cầu nối trên máy rồi bấm <b>Dò lại máy in</b>.
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px">
+            <a href="/static/KET_NOI_MAY_IN_ONLINE.bat" download="KET_NOI_MAY_IN_ONLINE.bat" class="btn btn-xs btn-primary" style="text-decoration:none">⬇ Tải cầu nối máy in (.bat)</a>
+            <button type="button" class="btn btn-xs btn-outline" id="btnRetryDetectPrinter">🔄 Dò lại máy in</button>
+          </div>
+        </div>`;
+      const retryPr = document.getElementById('btnRetryDetectPrinter');
+      if (retryPr) retryPr.onclick = loadPrintPreviewAndInfo;
       statusLbl.textContent = 'Bản xem trước trực tiếp A4 (Web Online · Máy in USB / Mạng)';
       document.getElementById('selPrinter').innerHTML = '<option value="">Chọn máy in trong hộp thoại Windows khi bấm In</option>';
       document.getElementById('lblBtnOnePage').textContent = 'IN NGAY (CHỌN MÁY IN WINDOWS)';
@@ -2857,12 +2909,14 @@ async function loadPrintPreviewAndInfo() {
     const sel = document.getElementById('selPrinter');
     const details = Array.isArray(prRes.details) && prRes.details.length ? prRes.details : null;
     const printers = prRes.printers || [];
+    const kindLabels = { usb: 'USB', network: 'Mạng LAN', local: 'Cục bộ', virtual: 'Ảo' };
     if (details) {
       sel.innerHTML = details.map(d => {
-        const portTag = d.port ? ` [${d.port}]` : '';
+        const kLbl = d.kind && kindLabels[d.kind] ? kindLabels[d.kind] : (d.port || '');
+        const tag = kLbl ? ` [${kLbl}]` : '';
         const defTag = d.is_default || d.name === prRes.default ? ' ★ Mặc định' : '';
         const offTag = d.offline ? ' (Offline)' : '';
-        return `<option value="${esc(d.name)}" ${d.is_default || d.name === prRes.default ? 'selected' : ''}>${esc(d.name)}${esc(portTag)}${defTag}${offTag}</option>`;
+        return `<option value="${esc(d.name)}" ${d.is_default || d.name === prRes.default ? 'selected' : ''}>${esc(d.name)}${esc(tag)}${defTag}${offTag}</option>`;
       }).join('');
     } else if (printers.length) {
       sel.innerHTML = printers.map(p => `<option value="${esc(p)}" ${p === prRes.default ? 'selected' : ''}>${esc(p)}${p === prRes.default ? ' (Mặc định)' : ''}</option>`).join('');
