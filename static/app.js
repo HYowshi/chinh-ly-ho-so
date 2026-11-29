@@ -1302,15 +1302,13 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
         }
       };
       ta.addEventListener('input', recalcTongTrang);
-      if (ta.dataset.k === 'so_trang') {
-        ta.addEventListener('blur', () => {
-          const v = ta.value.trim();
-          if (/^\d$/.test(v) && v !== '0') ta.value = '0' + v;
-          recalcTongTrang();
-          autoResize(ta);
-          saveLocal();
-        });
-      }
+      ta.addEventListener('blur', () => {
+        const v = ta.value.trim();
+        if (/^\d$/.test(v) && v !== '0') ta.value = '0' + v;
+        recalcTongTrang();
+        autoResize(ta);
+        saveLocal();
+      });
     }
     if (ta.dataset.k === 'ban_chinh_sao') {
       const normBcBs = (el, onBlur = false) => {
