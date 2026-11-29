@@ -100,6 +100,8 @@ document.addEventListener('focusout', (e) => {
   }
 });
 
+const MIDDLE_VALIGN_KEYS = new Set(['so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang']);
+
 function getElStyle(el) {
   const isTitle = el.classList.contains('title-input');
   const isBia = el.classList.contains('bia-input');
@@ -108,6 +110,7 @@ function getElStyle(el) {
   if (isTitle) defaultSize = el.classList.contains('title-lg') ? 16 : 14;
   else if (isBia) defaultSize = el.classList.contains('bia-26') ? 26 : (el.classList.contains('bia-20') ? 20 : 18);
   const defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
+  const defaultValign = (el.dataset?.k && MIDDLE_VALIGN_KEYS.has(el.dataset.k)) ? 'middle' : 'top';
   const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;
   return {
     text: textVal,
@@ -116,6 +119,7 @@ function getElStyle(el) {
     underline: el.dataset.underline === '1',
     size: parseFloat(el.dataset.size || String(defaultSize)),
     align: el.dataset.align || defaultAlign,
+    valign: el.dataset.valign || defaultValign,
     color: el.dataset.color || '#000000',
   };
 }
@@ -127,6 +131,7 @@ function applyElStyle(el, st) {
   el.dataset.underline = st.underline ? '1' : '0';
   if (st.size) el.dataset.size = String(st.size);
   if (st.align) el.dataset.align = st.align;
+  if (st.valign) el.dataset.valign = st.valign;
   if (st.color) el.dataset.color = st.color;
 
   el.style.fontWeight = st.bold ? '700' : '400';
@@ -137,6 +142,10 @@ function applyElStyle(el, st) {
   if (st.align) {
     el.classList.remove('center');
     el.style.textAlign = st.align;
+  }
+  if (st.valign) {
+    const td = el.closest('td, th');
+    if (td) td.style.verticalAlign = st.valign;
   }
   if (el.tagName === 'TEXTAREA') autoResize(el);
 }
@@ -158,6 +167,9 @@ function syncRibbonFromEl(el) {
   if ([...sel.options].some(o => o.value === sz)) sel.value = sz;
   document.querySelectorAll('#headerRibbon [data-align]').forEach(b => {
     b.classList.toggle('active', b.dataset.align === st.align);
+  });
+  document.querySelectorAll('#headerRibbon [data-valign]').forEach(b => {
+    b.classList.toggle('active', b.dataset.valign === st.valign);
   });
 }
 const syncRibbonFromTitle = syncRibbonFromEl;
@@ -262,6 +274,9 @@ document.getElementById('rbSize').onchange = (e) => {
 };
 document.querySelectorAll('#headerRibbon [data-align]').forEach(btn => {
   btn.onclick = () => applyFormatChange(() => ({ align: btn.dataset.align }));
+});
+document.querySelectorAll('#headerRibbon [data-valign]').forEach(btn => {
+  btn.onclick = () => applyFormatChange(() => ({ valign: btn.dataset.valign }));
 });
 document.getElementById('rbUpper').onclick = () => {
   const targets = getFormatTargets();
@@ -1373,7 +1388,7 @@ function readRowWithStyles(tr) {
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
     obj[k] = el.value.trim();
-    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.size) {
+    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.valign || el.dataset.size) {
       const st = getElStyle(el);
       styles[k] = {
         bold: st.bold,
@@ -1381,6 +1396,7 @@ function readRowWithStyles(tr) {
         underline: st.underline,
         color: st.color,
         align: st.align,
+        valign: st.valign,
         size: st.size,
       };
     }

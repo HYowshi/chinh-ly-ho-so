@@ -490,6 +490,13 @@ body {
   padding: 4px 5px;
   vertical-align: top;
 }
+/* Default vertical middle alignment for Số trang, Bản chính/Bản sao, Số bản, Tổng số trang */
+.word-table tbody td:has([data-k="so_trang"]),
+.word-table tbody td:has([data-k="ban_chinh_sao"]),
+.word-table tbody td:has([data-k="so_ban"]),
+.word-table tbody td:has([data-k="tong_trang"]) {
+  vertical-align: middle;
+}
 .mlhs-table td {
   vertical-align: middle;
 }

@@ -468,6 +468,24 @@ def _apply_cell_style_docx(tc_elem, st):
             c_el.set(f'{W}val', col_hex)
 
 
+def _set_tc_valign(tc, valign):
+    """Set Word table cell vertical alignment: 'top' | 'center' | 'bottom'."""
+    val_map = {'top': 'top', 'middle': 'center', 'center': 'center', 'bottom': 'bottom'}
+    wval = val_map.get(str(valign or '').lower())
+    if not wval:
+        return
+    tcPr = tc.find(f'{W}tcPr')
+    if tcPr is None:
+        tcPr = ET.SubElement(tc, f'{W}tcPr')
+    for old in tcPr.findall(f'{W}vAlign'):
+        tcPr.remove(old)
+    va = ET.SubElement(tcPr, f'{W}vAlign')
+    va.set(f'{W}val', wval)
+
+
+MIDDLE_VALIGN_KEYS = {'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang'}
+
+
 def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt_numpr=True, cell_styles=None):
     """Build a table data row matching arbitrary dynamic columns without breaking layout."""
     row_el = copy.deepcopy(proto_tr)
@@ -487,6 +505,9 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
         else:
             _set_cell_text(tc, val, strip_numpr=True)
             _set_tc_align(tc, col.get('align') or ('left' if col.get('key') in ('trich_yeu', 'noi_dung', 'ten_dvbq') else 'center'))
+            default_va = 'middle' if col.get('key') in MIDDLE_VALIGN_KEYS else 'top'
+            custom_va = (cell_styles.get(col['key']) or {}).get('valign')
+            _set_tc_valign(tc, custom_va or default_va)
             if col['key'] in cell_styles:
                 _apply_cell_style_docx(tc, cell_styles[col['key']])
         row_el.append(tc)
