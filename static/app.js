@@ -2733,24 +2733,23 @@ document.addEventListener('keydown', (e) => {
 function parseDateSortKey(raw) {
   const s = String(raw || '').trim();
   if (!s) return Infinity;
-  // 1. dd/mm/yyyy or dd//mm//yyyy or dd-mm-yyyy or dd.mm.yyyy (also matches first date in a range)
+  // 1. dd/mm/yyyy (only compare Year & Month, ignore Day per archival convention)
   const mFull = s.match(/(\d{1,2})\s*[/.\-\\]+\s*(\d{1,2})\s*[/.\-\\]+\s*(\d{2,4})/);
   if (mFull) {
-    const dd = parseInt(mFull[1], 10);
     const mm = parseInt(mFull[2], 10);
     let yy = parseInt(mFull[3], 10);
     if (mFull[3].length === 2) yy += 2000;
-    return yy * 10000 + mm * 100 + dd;
+    return yy * 100 + mm;
   }
   // 2. mm/yyyy or mm//yyyy
   const mMonth = s.match(/(\d{1,2})\s*[/.\-\\]+\s*(\d{4})/);
   if (mMonth) {
-    return parseInt(mMonth[2], 10) * 10000 + parseInt(mMonth[1], 10) * 100;
+    return parseInt(mMonth[2], 10) * 100 + parseInt(mMonth[1], 10);
   }
   // 3. yyyy
   const mYear = s.match(/\b(19\d{2}|20\d{2})\b/);
   if (mYear) {
-    return parseInt(mYear[1], 10) * 10000;
+    return parseInt(mYear[1], 10) * 100;
   }
   return Infinity - 1;
 }
