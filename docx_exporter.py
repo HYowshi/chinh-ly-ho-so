@@ -613,6 +613,73 @@ def render_mlvb(data):
 
 
 # ==============================================================================
+# KHUÔN 8: MỤC LỤC HỒ SƠ (7 CỘT, HEADER NỀN XANH NHẠT #E9EFF7)
+# ==============================================================================
+DEFAULT_MLHS_COLS = [
+    {'key': 'hop', 'label': 'Hộp', 'width_pct': 7.5, 'align': 'center'},
+    {'key': 'so_hoso', 'label': 'Số\nhồ sơ', 'width_pct': 8.5, 'align': 'center'},
+    {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 41.0, 'align': 'left'},
+    {'key': 'thoi_gian', 'label': 'Thời gian\nbắt đầu và\nkết thúc', 'width_pct': 16.0, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 8.5, 'align': 'center'},
+    {'key': 'so_tailieu', 'label': 'Số\ntài liệu', 'width_pct': 8.5, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 10.0, 'align': 'center'},
+]
+
+
+def render_mlhs(data):
+    entries, root = _load_template('tpl_mlvb.docx')
+    is_land = (data.get('orientation') == 'landscape')
+    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
+    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right)
+    body = root.find(f'{W}body')
+
+    if data.get('titles'):
+        _apply_styled_titles(body, data['titles'])
+    else:
+        _apply_styled_titles(body, [
+            {'text': data.get('title1', 'MỤC LỤC HỒ SƠ'), 'bold': True, 'size': 14, 'align': 'center'},
+            {'text': data.get('title2', 'Đảng ủy Khối các cơ quan tỉnh Đồng Nai'), 'bold': True, 'size': 14, 'align': 'center'},
+            {'text': data.get('title3', 'Mã phông mẫu KCCQ | Mục lục số 02 | 70 năm'), 'bold': False, 'size': 13, 'align': 'center'},
+        ])
+
+    columns = data.get('columns') or DEFAULT_MLHS_COLS
+    page_w = 16838 if is_land else 11906
+    col_widths = _compute_twip_widths(columns, max(5000, page_w - m_left - m_right))
+
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    _rebuild_tbl_grid(tbl, col_widths)
+    _build_dynamic_header_row(trs[0], columns, col_widths)
+
+    # Apply soft light-blue shading (#E9EFF7) to every header cell to match the template
+    for tc in trs[0].findall(f'{W}tc'):
+        tcPr = tc.find(f'{W}tcPr')
+        if tcPr is None:
+            tcPr = ET.SubElement(tc, f'{W}tcPr')
+        for old_shd in tcPr.findall(f'{W}shd'):
+            tcPr.remove(old_shd)
+        shd = ET.SubElement(tcPr, f'{W}shd')
+        shd.set(f'{W}val', 'clear')
+        shd.set(f'{W}color', 'auto')
+        shd.set(f'{W}fill', 'E9EFF7')
+
+    proto_row = copy.deepcopy(trs[1])
+    for old_tr in trs[1:]:
+        tbl.remove(old_tr)
+
+    data_keys = [c['key'] for c in columns if not c.get('is_stt')]
+    stt = 0
+    for r in data.get('rows', []):
+        if not any(str(r.get(k, '')).strip() for k in data_keys):
+            continue
+        stt += 1
+        vals = [str(stt) if c.get('is_stt') else str(r.get(c['key'], '')).strip() for c in columns]
+        tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
+
+    return _save_cloned_docx(entries, root)
+
+
+# ==============================================================================
 # KHUÔN 2: MỤC LỤC HỘP SỐ (HỘP SỐ xx.docx)
 # ==============================================================================
 DEFAULT_HOP_COLS = [

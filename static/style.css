@@ -489,6 +489,18 @@ body {
   padding: 4px 5px;
   vertical-align: top;
 }
+.mlhs-table th {
+  background: #e9eff7;
+  border-color: #94a3b8;
+}
+.mlhs-table td {
+  border-color: #cbd5e1;
+  vertical-align: middle;
+}
+.mlhs-table tbody td:nth-child(3) {
+  vertical-align: top;
+}
+.tag-mlhs { background: #e0f2fe; color: #0369a1; }
 .word-table th {
   text-align: center;
   vertical-align: middle;

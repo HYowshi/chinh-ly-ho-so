@@ -396,6 +396,7 @@ class Handler(BaseHTTPRequestHandler):
         # Render exact .docx directly from current sheet data
         renderers = {
             '/api/render/mlvb': (exp.render_mlvb, 'MUC_LUC_VAN_BAN'),
+            '/api/render/mlhs': (exp.render_mlhs, 'MUC_LUC_HO_SO'),
             '/api/render/hop': (exp.render_hop, 'HOP_SO'),
             '/api/render/bangke': (exp.render_bangke, 'BANG_KE_DVBQ'),
             '/api/render/bia': (exp.render_bia, 'BIA_MUC_LUC'),
@@ -415,6 +416,7 @@ class Handler(BaseHTTPRequestHandler):
 
         xlsx_renderers = {
             '/api/render_xlsx/mlvb': (xexp.render_xlsx_mlvb, 'MUC_LUC_VAN_BAN'),
+            '/api/render_xlsx/mlhs': (xexp.render_xlsx_mlhs, 'MUC_LUC_HO_SO'),
             '/api/render_xlsx/hop': (xexp.render_xlsx_hop, 'HOP_SO'),
             '/api/render_xlsx/bangke': (xexp.render_xlsx_bangke, 'BANG_KE_DVBQ'),
             '/api/render_xlsx/bia': (xexp.render_xlsx_bia, 'BIA_MUC_LUC'),

@@ -338,7 +338,7 @@ function switchMold(mold) {
   activeCursorEl = null;
   document.querySelectorAll('.mold-tab').forEach(b => b.classList.toggle('active', b.dataset.mold === mold));
   document.querySelectorAll('.paper').forEach(p => p.classList.toggle('active', p.id === `sheet-${mold}`));
-  const isTableMold = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
+  const isTableMold = (mold === 'mlvb' || mold === 'mlhs' || mold === 'hop' || mold === 'bangke');
   document.getElementById('btnImportExcel').style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
@@ -388,6 +388,15 @@ const DEFAULT_COLUMNS = {
     { key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' },
     { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.6, align: 'center' },
   ],
+  mlhs: [
+    { key: 'hop', label: 'Hộp', width_pct: 7.5, align: 'center' },
+    { key: 'so_hoso', label: 'Số\nhồ sơ', width_pct: 8.5, align: 'center' },
+    { key: 'tieu_de', label: 'Nhiệm kỳ và tiêu đề hồ sơ', width_pct: 41.0, align: 'left' },
+    { key: 'thoi_gian', label: 'Thời gian\nbắt đầu và\nkết thúc', width_pct: 16.0, align: 'center' },
+    { key: 'so_trang', label: 'Số\ntrang', width_pct: 8.5, align: 'center' },
+    { key: 'so_tailieu', label: 'Số\ntài liệu', width_pct: 8.5, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 10.0, align: 'center' },
+  ],
   hop: [
     { key: 'stt', label: 'STT', width_pct: 12, align: 'center', is_stt: true },
     { key: 'noi_dung', label: 'NỘI DUNG', width_pct: 68, align: 'left' },
@@ -406,6 +415,7 @@ const DEFAULT_COLUMNS = {
 
 const tableColumns = {
   mlvb: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb)),
+  mlhs: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlhs)),
   hop: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.hop)),
   bangke: JSON.parse(JSON.stringify(DEFAULT_COLUMNS.bangke)),
 };
@@ -434,7 +444,7 @@ function rebalanceColumnWidths(cols) {
  * always locked to EXACTLY 100.0% so A4 printing & Word export NEVER overflow or break mid-word!
  */
 function autoFitColumnWidths(mold = currentMold, silent = false) {
-  if (!['mlvb', 'hop', 'bangke'].includes(mold)) return;
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(mold)) return;
   const cols = tableColumns[mold];
   if (!cols || !cols.length) return;
 
@@ -590,7 +600,8 @@ function moveColumn(mold, fromIdx, toIdx) {
 }
 
 function renderTableHead(mold) {
-  const headId = mold === 'mlvb' ? 'mlvbHead' : (mold === 'hop' ? 'hopHead' : 'bkHead');
+  const headMap = { mlvb: 'mlvbHead', mlhs: 'mlhsHead', hop: 'hopHead', bangke: 'bkHead' };
+  const headId = headMap[mold] || 'bkHead';
   const thead = document.getElementById(headId);
   if (!thead) return;
   const cols = tableColumns[mold];
@@ -820,11 +831,12 @@ document.getElementById('btnDelCol').onclick = () => {
 const DUP_STORE_KEY = 'chinhly_dup_cols_v1';
 let dupSelectedCols = {
   mlvb: ['so_ky_hieu'],
+  mlhs: [],
   hop: [],
   bangke: [],
 };
 let dupSmartMode = true; // Default ON for MLVB: Mã trùng + Trích yếu giống > 50% (cả liên Tab Sheets)
-let dupShowOnlyByMold = { mlvb: false, hop: false, bangke: false };
+let dupShowOnlyByMold = { mlvb: false, mlhs: false, hop: false, bangke: false };
 try {
   const savedDup = JSON.parse(localStorage.getItem(DUP_STORE_KEY) || '{}');
   if (savedDup && typeof savedDup === 'object') {
@@ -899,7 +911,8 @@ function titleSimilarity(a, b) {
 }
 
 function getTbodyForMold(mold) {
-  const id = mold === 'mlvb' ? 'mlvbBody' : (mold === 'hop' ? 'hopBody' : (mold === 'bangke' ? 'bkBody' : ''));
+  const idMap = { mlvb: 'mlvbBody', mlhs: 'mlhsBody', hop: 'hopBody', bangke: 'bkBody' };
+  const id = idMap[mold] || '';
   return id ? document.getElementById(id) : null;
 }
 
@@ -1131,11 +1144,12 @@ function updateSheetStats(mold = currentMold) {
   const wrap = document.getElementById('sheetStatsWrap');
   const pill = document.getElementById('sheetStatsPill');
   if (!wrap || !pill) return;
-  const isTable = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
+  const isTable = (mold === 'mlvb' || mold === 'mlhs' || mold === 'hop' || mold === 'bangke');
   wrap.style.display = isTable ? 'inline-flex' : 'none';
   if (!isTable) return;
 
-  const tbodyId = mold === 'mlvb' ? 'mlvbBody' : (mold === 'hop' ? 'hopBody' : 'bkBody');
+  const tbodyMap = { mlvb: 'mlvbBody', mlhs: 'mlhsBody', hop: 'hopBody', bangke: 'bkBody' };
+  const tbodyId = tbodyMap[mold] || 'bkBody';
   const tbody = document.getElementById(tbodyId);
   if (!tbody) return;
 
@@ -1169,6 +1183,8 @@ function updateSheetStats(mold = currentMold) {
       const bcbs = (tr.querySelector('[data-k="ban_chinh_sao"]')?.value || '').trim().toUpperCase();
       if (bcbs === 'BC') bcCount++;
       else if (bcbs === 'BS') bsCount++;
+    } else if (mold === 'mlhs') {
+      totalPages += parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
     } else if (mold === 'bangke') {
       totalPages += parseNum(tr.querySelector('[data-k="so_to"]')?.value);
     }
@@ -1178,14 +1194,14 @@ function updateSheetStats(mold = currentMold) {
   pill.classList.toggle('filtered', isFiltered);
   const rowText = isFiltered ? `${visibleNonEmpty} / ${totalNonEmpty}` : `${totalNonEmpty}`;
   document.getElementById('statRowCount').textContent = rowText;
-  document.getElementById('statRowUnit').textContent = mold === 'mlvb' ? 'VB' : (mold === 'hop' ? 'hồ sơ' : 'ĐVBQ');
+  document.getElementById('statRowUnit').textContent = mold === 'mlvb' ? 'VB' : (mold === 'bangke' ? 'ĐVBQ' : 'hồ sơ');
 
-  const showPages = (mold === 'mlvb' || mold === 'bangke');
+  const showPages = (mold === 'mlvb' || mold === 'mlhs' || mold === 'bangke');
   document.getElementById('statPageSep').style.display = showPages ? '' : 'none';
   document.getElementById('statPageWrap').style.display = showPages ? '' : 'none';
   if (showPages) {
     document.getElementById('statPageCount').textContent = Number.isInteger(totalPages) ? String(totalPages) : totalPages.toFixed(1);
-    document.getElementById('statPageUnit').textContent = mold === 'mlvb' ? 'trang' : 'tờ';
+    document.getElementById('statPageUnit').textContent = mold === 'bangke' ? 'tờ' : 'trang';
   }
 
   if (mold === 'mlvb') {
@@ -1382,6 +1398,39 @@ function readMlvbRow(tr) {
   return readRowWithStyles(tr);
 }
 
+// ---- KHUÔN 8: MỤC LỤC HỒ SƠ (7 CỘT) ----
+function addMlhsRow(data = {}, focus = false, targetParent = null) {
+  const tbody = document.getElementById('mlhsBody');
+  const cols = tableColumns.mlhs;
+  const tr = document.createElement('tr');
+  tr.innerHTML = cols.map(c => {
+    if (c.is_stt) return `<td class="stt-cell"></td>`;
+    const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
+    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+  }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+  (targetParent || tbody).appendChild(tr);
+  applyRowStyles(tr, data);
+  const textareas = [...tr.querySelectorAll('textarea')];
+  textareas.forEach(ta => {
+    if (!targetParent) autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+  });
+  const lastCell = textareas[textareas.length - 1];
+  if (lastCell) {
+    lastCell.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey && tr === tbody.lastElementChild) {
+        e.preventDefault();
+        recordSnapshot(true);
+        addMlhsRow({}, true);
+        saveLocal();
+        recordSnapshot(true);
+      }
+    });
+  }
+  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); checkDuplicates('mlhs'); saveLocal(); recordSnapshot(true); };
+  if (focus) textareas[0]?.focus();
+}
+
 // ---- KHUÔN 2: HOP ----
 function renumberHops() {
   document.querySelectorAll('#hopBody tr').forEach((tr, i) => {
@@ -1544,6 +1593,19 @@ function collectPayload(mold = currentMold) {
       rows,
     };
   }
+  if (mold === 'mlhs') {
+    const titles = collectTitles('sheet-mlhs');
+    const rows = [...document.querySelectorAll('#mlhsBody tr')].map(readMlvbRow);
+    return {
+      titles,
+      columns: JSON.parse(JSON.stringify(tableColumns.mlhs)),
+      title1: titles[0]?.text || '',
+      title2: titles[1]?.text || '',
+      title3: titles[2]?.text || '',
+      filename: titles[0]?.text || 'MUC_LUC_HO_SO',
+      rows,
+    };
+  }
   if (mold === 'hop') {
     const titles = collectTitles('sheet-hop');
     const rows = [...document.querySelectorAll('#hopBody tr')].map(readMlvbRow);
@@ -1682,6 +1744,28 @@ function applyPayload(mold, data) {
     });
     tbody.appendChild(frag);
     renumberMlvbs();
+    batchAutoResize(tbody);
+  } else if (mold === 'mlhs') {
+    tableColumns.mlhs = (data.columns && data.columns.length)
+      ? JSON.parse(JSON.stringify(data.columns))
+      : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlhs));
+    renderTableHead('mlhs');
+    const defT = [
+      { text: data.title1 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 14, align: 'center' },
+      { text: data.title2 ?? 'Đảng ủy Khối các cơ quan tỉnh Đồng Nai', bold: true, size: 14, align: 'center', no_upper: true },
+      { text: data.title3 ?? 'Mã phông mẫu KCCQ | Mục lục số 02 | 70 năm', bold: false, size: 13, align: 'center', no_upper: true },
+    ];
+    renderTitles('sheet-mlhs', data.titles, defT);
+    document.querySelectorAll('#sheet-mlhs .paper-titles .title-input').forEach((ta, idx) => {
+      if (idx > 0) ta.classList.add('no-upper');
+    });
+    const tbody = document.getElementById('mlhsBody');
+    tbody.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}, {}];
+    rows.forEach(r => addMlhsRow(r, false, frag));
+    tbody.appendChild(frag);
+    checkDuplicates('mlhs');
     batchAutoResize(tbody);
   } else if (mold === 'hop') {
     tableColumns.hop = (data.columns && data.columns.length)
@@ -1979,6 +2063,11 @@ document.getElementById('btnAddRow').onclick = () => {
       tr.insertAdjacentElement('afterend', newTr);
       renumberMlvbs();
       newTr.querySelector('[data-k="so_ky_hieu"]')?.focus();
+    } else if (tbody.id === 'mlhsBody') {
+      addMlhsRow({}, false);
+      const newTr = tbody.lastElementChild;
+      tr.insertAdjacentElement('afterend', newTr);
+      newTr.querySelector('[data-k="hop"]')?.focus();
     } else if (tbody.id === 'hopBody') {
       addHopRow({}, false);
       const newTr = tbody.lastElementChild;
@@ -2203,6 +2292,12 @@ function duplicateLast() {
     const last = readMlvbRow(rows[rows.length - 1]);
     addMlvbRow({ ...last }, 'trich_yeu');
     toast('Đã nhân bản dòng cuối!');
+  } else if (currentMold === 'mlhs') {
+    const rows = document.querySelectorAll('#mlhsBody tr');
+    if (!rows.length) return addMlhsRow({}, true);
+    const last = readMlvbRow(rows[rows.length - 1]);
+    addMlhsRow({ ...last }, true);
+    toast('Đã nhân bản dòng cuối!');
   } else if (currentMold === 'hop') {
     const rows = document.querySelectorAll('#hopBody tr');
     const last = rows[rows.length - 1];
@@ -2237,7 +2332,7 @@ function getCellCoords(el) {
   const td = el?.closest?.('td');
   const tr = td?.closest?.('tr');
   const tbody = tr?.parentElement;
-  if (!td || !tr || !tbody || !['mlvbBody', 'hopBody', 'bkBody'].includes(tbody.id)) return null;
+  if (!td || !tr || !tbody || !['mlvbBody', 'mlhsBody', 'hopBody', 'bkBody'].includes(tbody.id)) return null;
   const rows = [...tbody.children];
   const r = rows.indexOf(tr);
   const areas = [...tr.querySelectorAll('.cell-area')];
@@ -2379,6 +2474,7 @@ document.addEventListener('paste', (e) => {
     // Auto-add missing rows if pasted matrix exceeds current row count
     while (tbody.children.length < startR + matrix.length) {
       if (tbody.id === 'mlvbBody') addMlvbRow({});
+      else if (tbody.id === 'mlhsBody') addMlhsRow({});
       else if (tbody.id === 'hopBody') addHopRow({});
       else if (tbody.id === 'bkBody') addBkRow({});
       else break;
@@ -3347,7 +3443,7 @@ function triggerBrowserPrint(guideToast = '') {
   if (cleanClone) {
     // Only show top-left date & time stamp on table molds (Mục lục VB, Hộp số, Bảng kê);
     // skip timestamp on Bìa ML, Bìa Hồ Sơ, Dán gáy, Nhãn hộp
-    if (['mlvb', 'hop', 'bangke'].includes(currentMold)) {
+    if (['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
       const now = new Date();
       const pad = (n) => String(n).padStart(2, '0');
       const tsDiv = document.createElement('div');
@@ -3597,6 +3693,7 @@ let currentDraftName = '';
 
 const MOLD_LABELS = {
   mlvb: 'Mục lục VB',
+  mlhs: 'Mục lục HS',
   hop: 'Hộp số',
   bangke: 'Bảng kê ĐVBQ',
   bia: 'Bìa Mục lục',
@@ -4730,7 +4827,7 @@ async function initGoogleSheets() {
 (function init() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('chinhly_v3') || '{}'); } catch (_) {}
-  ['mlvb', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
+  ['mlvb', 'mlhs', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
     applyPayload(m, saved[m] || {});
   });
   // Bind live auto-save for Bìa Hồ Sơ inputs
@@ -4739,7 +4836,7 @@ async function initGoogleSheets() {
   });
   switchMold(saved._active || 'mlvb');
   // Seed initial undo baseline for all molds
-  ['mlvb', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
+  ['mlvb', 'mlhs', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
     getMoldHistory(m).lastSnap = JSON.stringify(collectPayload(m));
   });
   initGoogleSheets();

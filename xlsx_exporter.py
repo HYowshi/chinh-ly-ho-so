@@ -225,6 +225,37 @@ def render_xlsx_mlvb(data):
     return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
 
 
+def render_xlsx_mlhs(data):
+    titles = _extract_titles(data, ['title1', 'title2', 'title3'])
+    cols = data.get('columns') or [
+        {'key': 'hop', 'label': 'Hộp', 'width_pct': 7.5},
+        {'key': 'so_hoso', 'label': 'Số hồ sơ', 'width_pct': 8.5},
+        {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 41.0, 'align': 'left'},
+        {'key': 'thoi_gian', 'label': 'Thời gian bắt đầu và kết thúc', 'width_pct': 16.0},
+        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 8.5},
+        {'key': 'so_tailieu', 'label': 'Số tài liệu', 'width_pct': 8.5},
+        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 10.0},
+    ]
+    headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
+    widths = [max(9, round(float(c.get('width_pct') or 12) * 1.15)) for c in cols]
+    data_keys = [c['key'] for c in cols if not c.get('is_stt')]
+    out_rows = []
+    stt = 0
+    for r in data.get('rows', []):
+        if not any(str(r.get(k, '')).strip() for k in data_keys):
+            continue
+        stt += 1
+        row_cells = []
+        for c in cols:
+            if c.get('is_stt'):
+                row_cells.append((str(stt), 3))
+            else:
+                sid = 4 if (c.get('align') == 'left' or c['key'] == 'tieu_de') else 3
+                row_cells.append((str(r.get(c['key'], '')).strip(), sid))
+        out_rows.append({'cells': row_cells})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=(data.get('orientation') == 'landscape'))
+
+
 def render_xlsx_hop(data):
     titles = _extract_titles(data, ['title1', 'title2', 'title3', 'title4', 'title5'])
     cols = data.get('columns') or [
