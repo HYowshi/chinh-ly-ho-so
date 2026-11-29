@@ -1276,6 +1276,12 @@ document.addEventListener('input', (e) => {
 });
 
 // ---- KHUÔN 1: MLVB ----
+const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang']);
+function padTwoDigit(v) {
+  const s = String(v ?? '').trim();
+  return (/^\d$/.test(s) && s !== '0') ? ('0' + s) : s;
+}
+
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
@@ -1291,7 +1297,9 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
   tr.innerHTML = cols.map(c => {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
-    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+    const rawVal = data[c.key] || '';
+    const dispVal = TWO_DIGIT_MLVB_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
   applyRowStyles(tr, data);
@@ -1314,15 +1322,21 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
         const st = parseInt(String(tr.querySelector('[data-k="so_trang"]')?.value || '').replace(/\D/g, ''), 10) || 0;
         const sb = parseInt(String(tr.querySelector('[data-k="so_ban"]')?.value || '').replace(/\D/g, ''), 10) || 0;
         if (st > 0 && sb > 0) {
-          totEl.value = String(st * sb);
+          totEl.value = padTwoDigit(st * sb);
           autoResize(totEl);
         }
       };
       ta.addEventListener('input', recalcTongTrang);
       ta.addEventListener('blur', () => {
-        const v = ta.value.trim();
-        if (/^\d$/.test(v) && v !== '0') ta.value = '0' + v;
+        ta.value = padTwoDigit(ta.value);
         recalcTongTrang();
+        autoResize(ta);
+        saveLocal();
+      });
+    }
+    if (ta.dataset.k === 'tong_trang') {
+      ta.addEventListener('blur', () => {
+        ta.value = padTwoDigit(ta.value);
         autoResize(ta);
         saveLocal();
       });
@@ -4391,7 +4405,9 @@ function gsRowSig(r) {
   const clean = {};
   Object.keys(r || {}).sort().forEach(k => {
     if (k.startsWith('_') && k !== '_row_id') return;
-    clean[k] = r[k] ?? '';
+    const raw = String(r[k] ?? '').trim();
+    // Normalize 1-digit numeric columns ('1' == '01') so Google Sheets Number storage NEVER triggers false reload/stripping!
+    clean[k] = TWO_DIGIT_MLVB_KEYS.has(k) ? padTwoDigit(raw) : raw;
   });
   return JSON.stringify(clean);
 }
