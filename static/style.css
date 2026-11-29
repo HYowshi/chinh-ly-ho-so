@@ -159,6 +159,54 @@ body {
 .seg-btn.seg-add:hover { background: #dbeafe; color: #1e40af; }
 .seg-btn.seg-del:hover { background: #fef2f2; color: #dc2626; }
 
+/* UNIFIED DATA TOOLS STRIP (Excel | Xếp ngày | Lọc trùng | Tìm kiếm) */
+.tool-strip {
+  display: inline-flex;
+  align-items: stretch;
+  height: 29px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+}
+.tool-strip > .strip-btn,
+.tool-strip > .strip-slot {
+  border-right: 1px solid #e2e8f0;
+}
+.tool-strip > :last-child { border-right: none; }
+.strip-slot {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+}
+.strip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 9px;
+  background: transparent;
+  color: #334155;
+  border: none;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+.strip-btn:hover { background: #f1f5f9; color: #0f172a; }
+.strip-btn:active { background: #e2e8f0; }
+.tool-strip > .strip-btn:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.tool-strip > .strip-btn:last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+.strip-excel svg { color: #15803d; }
+.strip-excel:hover { background: #f0fdf4; color: #166534; }
+.strip-sort svg { color: #2563eb; }
+.strip-sort:hover { background: #eff6ff; color: #1d4ed8; }
+.strip-dup svg { color: #d97706; }
+.strip-dup:hover { background: #fffbeb; color: #b45309; }
+.strip-find svg { color: #4f46e5; }
+.strip-find:hover { background: #eef2ff; color: #3730a3; }
+
 /* WORD-STYLE NUMBERING LIBRARY POPUP */
 .num-picker-wrap { position: relative; display: inline-flex; align-items: center; }
 .num-picker-wrap #btnAddGroup { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
