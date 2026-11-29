@@ -406,7 +406,7 @@ function switchMold(mold) {
   requestAnimationFrame(() => {
     document.querySelectorAll(`#sheet-${mold} textarea`).forEach(autoResize);
   });
-  saveLocal();
+  flushSaveLocal();
 }
 
 document.querySelectorAll('.mold-tab').forEach(b => {
@@ -4572,7 +4572,11 @@ async function gsConnect(silent = false) {
   }
 }
 
-function gsApplyRemotePayload(mold, payload, preserveFocus = true) {
+function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMold = false) {
+  const targetMold = mold || currentMold;
+  // Background sync/poll must NEVER hijack the user's screen by switching molds!
+  if (targetMold !== currentMold && !allowSwitchMold) return;
+
   // Remember currently focused cell so teammate updates don't disrupt typing!
   let focusedRowId = null;
   let focusedKey = null;
@@ -4593,8 +4597,8 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true) {
 
   gsState.isApplyingRemote = true;
   try {
-    if (mold && mold !== currentMold) switchMold(mold);
-    applyPayload(mold || currentMold, payload || {});
+    if (allowSwitchMold && targetMold !== currentMold) switchMold(targetMold);
+    applyPayload(targetMold, payload || {});
     flushSaveLocal();
     if (focusedRowId && focusedKey) {
       const targetTr = document.querySelector(`#sheet-${currentMold} tr[data-row-id="${CSS.escape(focusedRowId)}"]`);
@@ -4653,7 +4657,7 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
         data.payload.columns = cols;
       }
     }
-    gsApplyRemotePayload(data.mold, data.payload, false);
+    gsApplyRemotePayload(data.mold, data.payload, false, true);
     if (data.mold === 'mlvb' && Array.isArray(data.sheet_columns) && data.sheet_columns.length >= 4) {
       autoFitColumnWidths('mlvb', true);
     }
@@ -4684,18 +4688,27 @@ async function gsSyncNow(fullReplace = false, silent = false) {
     if (!silent) toast(`Hãy bấm "Tải từ Sheet" cho Tab "${gsState.activeSheet}" trước khi đồng bộ!`);
     return;
   }
+  // CRITICAL MOLD GUARD: Never push/sync a different mold (e.g. Bìa Hồ Sơ / Mục lục HS) into an MLVB Sheet Tab!
+  if (!fullReplace && gsState.activeMold && currentMold !== gsState.activeMold) {
+    if (!silent) {
+      const mLbl = MOLD_LABELS[gsState.activeMold] || gsState.activeMold;
+      toast(`Tab "${gsState.activeSheet}" đang gắn với khuôn "${mLbl}". Hãy chuyển về "${mLbl}" trước khi đồng bộ!`);
+    }
+    return;
+  }
   if (gsState.syncing) return;
   gsState.syncing = true;
   gsUpdateTopbarUI();
   if (!silent) gsShowLoading(true, `Đang đồng bộ Tab "${gsState.activeSheet}"...`, 'Đang gộp dòng 2 chiều & kiểm tra trùng...');
   const syncStartGen = gsLocalEditGen;
+  const syncStartMold = currentMold;
   try {
-    const payload = collectPayload(currentMold);
-    const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
+    const payload = collectPayload(syncStartMold);
+    const { dirtyArr, deletedArr } = gsComputeDiff(syncStartMold, payload);
     const data = await gsCallApi({
       action: 'sync_sheet',
       sheet_name: gsState.activeSheet,
-      mold: currentMold,
+      mold: syncStartMold,
       user_name: gsState.userName || 'Thành viên',
       payload,
       dirty_ids: dirtyArr,
@@ -4707,36 +4720,34 @@ async function gsSyncNow(fullReplace = false, silent = false) {
     gsState.lastSyncText = data.last_sync || '';
     if (Array.isArray(data.cross_conflicts)) gsState.crossConflicts = data.cross_conflicts;
 
-    // CRITICAL ANTI-REVERT GUARD:
-    // If the user kept typing/editing WHILE this sync request was in flight,
-    // NEVER overwrite the DOM with the stale response and NEVER clear their new dirty edits!
+    // CRITICAL ANTI-REVERT & ANTI-HIJACK GUARD:
+    // If the user kept typing OR switched to another mold while sync was in flight,
+    // NEVER overwrite the DOM or yank them back to another mold!
     const userEditedDuringSync = (gsLocalEditGen !== syncStartGen);
-    if (userEditedDuringSync) {
-      if (data.payload) gsSnapshotBase(data.mold || currentMold, data.payload);
-      // Schedule a clean follow-up sync once the user pauses typing
-      if (gsState.autoSync) {
+    const userSwitchedMold = (currentMold !== syncStartMold);
+    if (userEditedDuringSync || userSwitchedMold) {
+      if (data.payload) gsSnapshotBase(data.mold || syncStartMold, data.payload);
+      if (userEditedDuringSync && !userSwitchedMold && gsState.autoSync) {
         clearTimeout(gsState.pushTimer);
         gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 3500);
       }
     } else {
       dirtyArr.forEach(id => gsState.dirtyIds.delete(id));
       deletedArr.forEach(id => gsState.deletedIds.delete(id));
-      // Only re-render DOM if server actually has different rows (e.g. merged teammate rows)
-      // AND the user is not actively typing right now!
       if (data.payload) {
-        const m = data.mold || currentMold;
+        const m = data.mold || syncStartMold;
         const srvRows = (m === 'dangay' || m === 'nhanhop') ? (data.payload.labels || []) : (data.payload.rows || []);
         const locRows = (m === 'dangay' || m === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
         const locNonEmpty = locRows.filter(r => r && (r.is_group ? String(r.ten_dvbq || '').trim() : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '')));
         const srvSig = JSON.stringify(srvRows.map(gsRowSig));
         const locSig = JSON.stringify(locNonEmpty.map(gsRowSig));
         if (srvSig !== locSig && (Date.now() - gsLastEditTs > 3000 || !silent)) {
-          gsApplyRemotePayload(m, data.payload, true);
+          gsApplyRemotePayload(m, data.payload, true, false);
         }
         gsSnapshotBase(m, data.payload);
       }
     }
-    scheduleDupCheck(data.mold || currentMold);
+    if (currentMold === syncStartMold) scheduleDupCheck(syncStartMold);
     const crossCnt = gsState.crossConflicts.filter(c => c.cross_sheet).length;
     const crossMsg = crossCnt ? ` · ⚠ ${crossCnt} trùng với Tab khác!` : '';
     gsSetDetail(`Đã đồng bộ Tab "${gsState.activeSheet}" · v${gsState.lastVersion} · ${gsState.lastSyncText}${crossMsg}`);
@@ -4753,10 +4764,13 @@ async function gsSyncNow(fullReplace = false, silent = false) {
 
 async function gsPollRemote() {
   if (!gsState.connected || !gsState.activeSheet || gsState.loadedSheet !== gsState.activeSheet || !gsState.autoSync || gsState.syncing || document.hidden) return;
+  // Never poll or sync while the user is working on a DIFFERENT mold!
+  if (gsState.activeMold && currentMold !== gsState.activeMold) return;
   // Never interrupt or overwrite while the user is actively typing!
   if (Date.now() - gsLastEditTs < 4000) return;
-  const payload = collectPayload(currentMold);
-  const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
+  const pollStartMold = currentMold;
+  const payload = collectPayload(pollStartMold);
+  const { dirtyArr, deletedArr } = gsComputeDiff(pollStartMold, payload);
   // If we have local unsynced changes, push-merge instead of plain pull!
   if (dirtyArr.length > 0 || deletedArr.length > 0) {
     return gsSyncNow(false, true);
@@ -4764,17 +4778,17 @@ async function gsPollRemote() {
   const pollStartGen = gsLocalEditGen;
   try {
     const data = await gsCallApi({ action: 'load_sheet', sheet_name: gsState.activeSheet });
-    // Abort applying if the user started typing while load_sheet was in flight!
-    if (gsLocalEditGen !== pollStartGen || Date.now() - gsLastEditTs < 4000) return;
+    // Abort applying if the user started typing OR switched molds while load_sheet was in flight!
+    if (gsLocalEditGen !== pollStartGen || currentMold !== pollStartMold || Date.now() - gsLastEditTs < 4000) return;
     if (Array.isArray(data.cross_conflicts)) {
       gsState.crossConflicts = data.cross_conflicts;
-      scheduleDupCheck(currentMold);
+      scheduleDupCheck(pollStartMold);
     }
     if ((data.version || 0) > gsState.lastVersion) {
       gsState.lastVersion = data.version;
       gsState.lastSyncText = data.last_sync || '';
-      gsApplyRemotePayload(data.mold || currentMold, data.payload, true);
-      gsSnapshotBase(data.mold || currentMold, data.payload);
+      gsApplyRemotePayload(data.mold || pollStartMold, data.payload, true, false);
+      gsSnapshotBase(data.mold || pollStartMold, data.payload);
       gsSetDetail(`Cập nhật mới từ nhóm · v${gsState.lastVersion} · ${gsState.lastSyncText}`);
     }
   } catch (_) {}
@@ -4790,17 +4804,19 @@ function gsOnLocalChange() {
   gsLocalEditGen++;
   gsLastEditTs = Date.now();
   if (!gsState.connected || !gsState.activeSheet || !gsState.autoSync) return;
-  // Safety guard: never auto-push to a tab that hasn't been loaded first!
+  // Safety guard: never auto-push to a tab that hasn't been loaded first OR when editing a different mold!
   if (gsState.loadedSheet !== gsState.activeSheet) return;
+  if (gsState.activeMold && currentMold !== gsState.activeMold) return;
   clearTimeout(gsState.pushTimer);
   gsState.pushTimer = setTimeout(() => gsSyncNow(false, true), 3500);
 }
 
-// Track dirty row IDs on any edit inside active sheet
+// Track dirty row IDs ONLY on the mold currently linked to Google Sheets
 document.addEventListener('input', (e) => {
   if (gsState.isApplyingRemote) return;
   gsLocalEditGen++;
   gsLastEditTs = Date.now();
+  if (gsState.activeMold && currentMold !== gsState.activeMold) return;
   const tr = e.target?.closest?.('tbody tr');
   if (tr) {
     if (!tr.dataset.rowId) tr.dataset.rowId = gsGenRowId();
