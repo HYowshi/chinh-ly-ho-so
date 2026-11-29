@@ -2762,10 +2762,17 @@ function parseDocNumKey(skh) {
 
 function parseDocCodeParts(skh) {
   const s = String(skh || '').trim();
-  if (!s) return { num: Infinity, suffix: '' };
-  const m = s.match(/^(\d+)\s*(.*)$/);
-  if (m) return { num: parseInt(m[1], 10), suffix: m[2].toLowerCase() };
-  return { num: Infinity - 1, suffix: s.toLowerCase() };
+  if (!s) return { num: Infinity, sub: '', suffix: '' };
+  // Match leading number + optional attached sub-letter (e.g. 161, 161a, 161b, 161đ, 161a-QĐ/ĐU)
+  const m = s.match(/^(\d+)([a-zA-ZÀ-ỹ]*)(.*)$/);
+  if (m) {
+    return {
+      num: parseInt(m[1], 10),
+      sub: (m[2] || '').toLowerCase(),
+      suffix: (m[3] || '').trim().toLowerCase(),
+    };
+  }
+  return { num: Infinity - 1, sub: '', suffix: s.toLowerCase() };
 }
 
 function cmpDateKey(a, b, dir = 1) {
@@ -2780,11 +2787,17 @@ function cmpDateKey(a, b, dir = 1) {
 function cmpDocParts(a, b, dir = 1) {
   const aValid = Number.isFinite(a.num) && a.num < Infinity - 1;
   const bValid = Number.isFinite(b.num) && b.num < Infinity - 1;
-  if (!aValid && !bValid) return a.suffix.localeCompare(b.suffix, 'vi') * dir;
-  if (!aValid) return 1; // Empty doc numbers ALWAYS stay at the bottom
+  if (!aValid && !bValid) return a.suffix.localeCompare(b.suffix, 'vi', { numeric: true }) * dir;
+  if (!aValid) return 1; // Empty doc/case numbers ALWAYS stay at the bottom
   if (!bValid) return -1;
   if (a.num !== b.num) return (a.num - b.num) * dir;
-  return a.suffix.localeCompare(b.suffix, 'vi') * dir;
+  // Base number (sub='') ALWAYS comes before lettered sub-numbers ('a' < 'b' < 'c' < 'd' < 'đ')
+  if (a.sub !== b.sub) {
+    if (!a.sub) return -1 * dir;
+    if (!b.sub) return 1 * dir;
+    return a.sub.localeCompare(b.sub, 'vi') * dir;
+  }
+  return a.suffix.localeCompare(b.suffix, 'vi', { numeric: true }) * dir;
 }
 
 // Next click direction per mold (1 = asc ↑, -1 = desc ↓) — action buttons, NOT sticky switches!
