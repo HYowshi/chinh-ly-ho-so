@@ -4409,9 +4409,11 @@ function gsRowSig(r) {
   const clean = {};
   Object.keys(r || {}).sort().forEach(k => {
     if (k.startsWith('_') && k !== '_row_id') return;
+    if (k === 'is_group' && !r[k]) return;
     const raw = String(r[k] ?? '').trim();
-    // Normalize 1-digit numeric columns ('1' == '01') so Google Sheets Number storage NEVER triggers false reload/stripping!
-    clean[k] = TWO_DIGIT_MLVB_KEYS.has(k) ? padTwoDigit(raw) : raw;
+    const val = TWO_DIGIT_MLVB_KEYS.has(k) ? padTwoDigit(raw) : raw;
+    if (val === '') return; // Ignore empty vs missing keys so false diffs NEVER trigger a DOM reload!
+    clean[k] = val;
   });
   return JSON.stringify(clean);
 }
@@ -4617,6 +4619,12 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMo
 
   const savedScrollX = window.scrollX;
   const savedScrollY = window.scrollY;
+  // Lock active sheet height for 1 frame so emptying tbody NEVER causes browser scroll clamping/flicker!
+  const sheetEl = document.getElementById(`sheet-${targetMold}`);
+  const prevMinH = sheetEl ? sheetEl.style.minHeight : '';
+  if (sheetEl && preserveFocus && !allowSwitchMold) {
+    sheetEl.style.minHeight = sheetEl.offsetHeight + 'px';
+  }
 
   gsState.isApplyingRemote = true;
   try {
@@ -4640,8 +4648,13 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMo
       window.scrollTo(savedScrollX, savedScrollY);
       requestAnimationFrame(() => {
         window.scrollTo(savedScrollX, savedScrollY);
-        requestAnimationFrame(() => window.scrollTo(savedScrollX, savedScrollY));
+        requestAnimationFrame(() => {
+          if (sheetEl) sheetEl.style.minHeight = prevMinH;
+          window.scrollTo(savedScrollX, savedScrollY);
+        });
       });
+    } else if (sheetEl) {
+      sheetEl.style.minHeight = prevMinH;
     }
   } finally {
     gsState.isApplyingRemote = false;
