@@ -164,13 +164,13 @@
           <span>Nhập Excel</span>
         </button>
         <input type="file" id="inpImportExcelFile" accept=".xlsx" hidden />
-        <button class="strip-btn strip-sort" id="btnSortDate" title="Sắp xếp theo Ngày tháng năm tăng dần (cũ → mới)">
+        <button class="strip-btn strip-sort" id="btnSortDate" title="Bấm để sắp xếp theo Ngày tháng năm (bấm lần 1: tăng dần ↑, bấm lần 2: giảm dần ↓)">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M11 5h10"/><path d="M11 9h7"/><path d="M11 13h4"/><path d="M3 17l3 3 3-3"/><path d="M6 18V4"/></svg>
-          <span>Xếp ngày</span>
+          <span id="lblSortDate">Xếp ngày ↑</span>
         </button>
-        <button class="strip-btn strip-sort" id="btnSortDocNum" title="Sắp xếp theo Số, ký hiệu văn bản tăng dần (nếu đã bấm Xếp ngày trước sẽ tự thích ứng theo Ngày tháng năm)">
+        <button class="strip-btn strip-sort" id="btnSortDocNum" title="Bấm để sắp xếp theo Số, ký hiệu văn bản (tăng dần ↑ / giảm dần ↓; tự thích ứng theo ngày nếu vừa bấm Xếp ngày)">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 8h4"/><path d="M5 4v16"/><path d="M11 5h10"/><path d="M11 12h7"/><path d="M11 19h4"/></svg>
-          <span id="lblSortDocNum">Xếp số KH</span>
+          <span id="lblSortDocNum">Xếp số KH ↑</span>
         </button>
         <div class="dup-picker-wrap strip-slot" id="dupPickerWrap">
           <button class="strip-btn strip-dup" id="btnDupPicker" title="Chọn cột lọc trùng & tô đỏ các hàng bị trùng">
