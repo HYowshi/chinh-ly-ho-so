@@ -2827,6 +2827,180 @@ async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   return res.json();
 }
 
+// ---- Upgraded Instant Print Preview (Page Breaks, Zoom, Margin Guides, 2-Page Spread) ----
+const pvState = {
+  zoomMode: 'fit', // 'fit' | 'custom'
+  zoom: 1,
+  spread: false,
+  showMargins: false,
+  pageCount: 1,
+};
+
+function syncPreviewControlsUI() {
+  document.getElementById('btnPvZoomFit')?.classList.toggle('active', pvState.zoomMode === 'fit');
+  document.getElementById('btnPvSingle')?.classList.toggle('active', !pvState.spread);
+  document.getElementById('btnPvSpread')?.classList.toggle('active', pvState.spread);
+  document.getElementById('btnPvMargins')?.classList.toggle('active', pvState.showMargins);
+  const lbl = document.getElementById('btnPvZoomReset');
+  if (lbl) lbl.textContent = Math.round(pvState.zoom * 100) + '%';
+  const wrap = document.getElementById('previewInstantWrap');
+  if (wrap) {
+    wrap.classList.toggle('pv-spread', pvState.spread && pvState.pageCount >= 2);
+    wrap.classList.toggle('show-margin-guides', pvState.showMargins);
+  }
+}
+
+function applyPreviewScaleOnly() {
+  const wrap = document.getElementById('previewInstantWrap');
+  const stage = document.getElementById('previewStage');
+  if (!wrap || !stage || wrap.classList.contains('hidden')) return;
+  const pages = [...wrap.querySelectorAll('.pv-page')];
+  if (!pages.length) return;
+
+  const isSpread = pvState.spread && pages.length >= 2;
+  wrap.classList.toggle('pv-spread', isSpread);
+  wrap.classList.toggle('show-margin-guides', pvState.showMargins);
+
+  const naturalW = pages[0].offsetWidth || 794;
+  const naturalH = pages[0].offsetHeight || 1123;
+  const availW = Math.max(280, stage.clientWidth - 40);
+
+  let scale = pvState.zoom;
+  if (pvState.zoomMode === 'fit') {
+    scale = isSpread
+      ? Math.min(1, (availW - 20) / (naturalW * 2))
+      : Math.min(1, availW / naturalW);
+    scale = Math.max(0.25, scale);
+    pvState.zoom = scale;
+  }
+
+  pages.forEach(pg => {
+    const shell = pg.parentElement;
+    pg.style.transform = `scale(${scale})`;
+    if (shell && shell.classList.contains('preview-scale-shell')) {
+      shell.style.width = Math.round(naturalW * scale) + 'px';
+      shell.style.height = Math.round(naturalH * scale) + 'px';
+    }
+  });
+  syncPreviewControlsUI();
+}
+
+function makeMarginOverlay(m, isBhs = false) {
+  const ov = document.createElement('div');
+  ov.className = 'pv-margin-overlay';
+  const mt = isBhs ? 0.8 : m.top;
+  const mr = isBhs ? 0.8 : m.right;
+  const mb = isBhs ? 0.8 : m.bottom;
+  const ml = isBhs ? 0.8 : m.left;
+  ov.style.setProperty('--pv-mt', mt + 'cm');
+  ov.style.setProperty('--pv-mr', mr + 'cm');
+  ov.style.setProperty('--pv-mb', mb + 'cm');
+  ov.style.setProperty('--pv-ml', ml + 'cm');
+  ov.innerHTML =
+    `<div class="pv-bind-strip"></div>` +
+    `<div class="pv-margin-box"><span class="pv-margin-lbl">Lề: T ${ml} · P ${mr} · Trên ${mt} · Dưới ${mb} cm</span></div>`;
+  return ov;
+}
+
+function buildPaginatedPreviewPages(clone, isLand, m) {
+  const wMm = isLand ? '297mm' : '210mm';
+  const hMm = isLand ? '210mm' : '297mm';
+
+  // Case 1: Bìa Hồ Sơ 4 mặt -> split into 4 crisp A4 pages
+  if (currentMold === 'biahoso') {
+    const bhsPages = [...clone.querySelectorAll('.bhs-page')];
+    const labels = ['Mặt 1 / 4 · Bìa Hồ Sơ', 'Mặt 2 / 4 · Trống', 'Mặt 3 / 4 · Chứng từ kết thúc', 'Mặt 4 / 4 · Trống'];
+    return bhsPages.map((sec, idx) => {
+      const pg = document.createElement('div');
+      pg.className = 'paper paper-portrait pv-page paper-bhs';
+      pg.style.width = '210mm';
+      pg.style.height = '297mm';
+      pg.style.padding = '0';
+      sec.style.margin = '0';
+      sec.style.boxShadow = 'none';
+      pg.appendChild(sec);
+      pg.appendChild(makeMarginOverlay(m, true));
+      return { el: pg, label: labels[idx] || `Trang ${idx + 1} / ${bhsPages.length}` };
+    });
+  }
+
+  // Case 2: Table molds (mlvb, hop, bangke) -> measure exact A4 heights & split with repeating <thead>!
+  const table = clone.querySelector('table.word-table');
+  const tbody = table?.querySelector('tbody');
+  if (table && tbody && tbody.children.length > 0) {
+    const measurer = document.createElement('div');
+    measurer.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;z-index:-1;';
+    clone.classList.toggle('paper-landscape', isLand);
+    clone.classList.toggle('paper-portrait', !isLand);
+    clone.style.width = wMm;
+    clone.style.height = 'auto';
+    clone.style.minHeight = '0';
+    clone.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+    measurer.appendChild(clone);
+    document.body.appendChild(measurer);
+
+    const pxPerMm = 96 / 25.4;
+    const pageHPx = (isLand ? 210 : 297) * pxPerMm;
+    const padTopPx = m.top * 10 * pxPerMm;
+    const padBotPx = m.bottom * 10 * pxPerMm;
+    const usableH = Math.max(200, pageHPx - padTopPx - padBotPx - 6);
+
+    const titlesEl = clone.querySelector('.paper-titles');
+    const titlesH = titlesEl ? (titlesEl.offsetHeight + 14) : 0;
+    const thead = table.querySelector('thead');
+    const theadH = thead ? thead.offsetHeight : 0;
+    const rows = [...tbody.querySelectorAll('tr')];
+    const rowHeights = rows.map(tr => tr.offsetHeight || 26);
+
+    const pageRowBuckets = [];
+    let curBucket = [];
+    let usedH = titlesH + theadH;
+    rows.forEach((tr, idx) => {
+      const rh = rowHeights[idx];
+      if (curBucket.length > 0 && usedH + rh > usableH) {
+        pageRowBuckets.push(curBucket);
+        curBucket = [tr];
+        usedH = theadH + rh;
+      } else {
+        curBucket.push(tr);
+        usedH += rh;
+      }
+    });
+    if (curBucket.length) pageRowBuckets.push(curBucket);
+    measurer.remove();
+
+    const total = Math.max(1, pageRowBuckets.length);
+    return pageRowBuckets.map((bucket, idx) => {
+      const pg = document.createElement('div');
+      pg.className = `paper ${isLand ? 'paper-landscape' : 'paper-portrait'} pv-page`;
+      pg.style.width = wMm;
+      pg.style.height = hMm;
+      pg.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+      if (idx === 0 && titlesEl) pg.appendChild(titlesEl.cloneNode(true));
+      const tblClone = document.createElement('table');
+      tblClone.className = table.className;
+      tblClone.style.cssText = table.style.cssText;
+      if (thead) tblClone.appendChild(thead.cloneNode(true));
+      const tb = document.createElement('tbody');
+      bucket.forEach(tr => tb.appendChild(tr));
+      tblClone.appendChild(tb);
+      pg.appendChild(tblClone);
+      pg.appendChild(makeMarginOverlay(m, false));
+      return { el: pg, label: `Trang ${idx + 1} / ${total}` };
+    });
+  }
+
+  // Case 3: Single-page molds (Bìa ML, Dán gáy, Nhãn hộp)
+  clone.classList.add('pv-page');
+  clone.classList.toggle('paper-landscape', isLand);
+  clone.classList.toggle('paper-portrait', !isLand);
+  clone.style.width = wMm;
+  clone.style.height = hMm;
+  clone.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+  clone.appendChild(makeMarginOverlay(m, false));
+  return [{ el: clone, label: 'Trang 1 / 1' }];
+}
+
 function showInstantSheetPreview() {
   const wrap = document.getElementById('previewInstantWrap');
   const stage = document.getElementById('previewStage');
@@ -2835,37 +3009,90 @@ function showInstantSheetPreview() {
 
   const isLand = getMoldOrientation(currentMold) === 'landscape';
   const m = getPageMarginsCm();
-  clone.classList.toggle('paper-landscape', isLand);
-  clone.classList.toggle('paper-portrait', !isLand);
-  clone.style.width = isLand ? '297mm' : '210mm';
-  clone.style.minHeight = isLand ? '210mm' : '297mm';
-  clone.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+  const pageObjs = buildPaginatedPreviewPages(clone, isLand, m);
+  pvState.pageCount = pageObjs.length;
 
-  const shell = document.createElement('div');
-  shell.className = 'preview-scale-shell';
-  shell.appendChild(clone);
+  // Update page badge & single-page stepper count
+  const badge = document.getElementById('previewPageBadge');
+  if (badge) {
+    badge.textContent = `${pageObjs.length} trang`;
+    badge.classList.remove('hidden');
+  }
+  currentTotalPages = pageObjs.length;
+  updateSinglePageLabel();
 
   wrap.innerHTML = '';
-  wrap.appendChild(shell);
+  pageObjs.forEach(({ el, label }) => {
+    const item = document.createElement('div');
+    item.className = 'pv-page-item';
+    const tag = document.createElement('div');
+    tag.className = 'pv-page-tag';
+    tag.textContent = label;
+    const shell = document.createElement('div');
+    shell.className = 'preview-scale-shell';
+    shell.appendChild(el);
+    item.appendChild(tag);
+    item.appendChild(shell);
+    wrap.appendChild(item);
+  });
   wrap.classList.remove('hidden');
 
-  // Auto-fit entire Portrait or Landscape A4 width cleanly inside preview pane!
-  requestAnimationFrame(() => {
-    const availW = Math.max(300, stage.clientWidth - 40);
-    const naturalW = clone.offsetWidth || (isLand ? 1122 : 794);
-    const naturalH = clone.offsetHeight || (isLand ? 794 : 1122);
-    const scale = Math.min(1, availW / naturalW);
-    clone.style.transform = `scale(${scale})`;
-    shell.style.width = Math.round(naturalW * scale) + 'px';
-    shell.style.height = Math.round(naturalH * scale) + 'px';
-  });
+  requestAnimationFrame(applyPreviewScaleOnly);
 }
+
+// Preview Toolbar Control Listeners (Zoom, Spread, Margin Guide, Ctrl+Wheel)
+document.getElementById('btnPvZoomIn')?.addEventListener('click', () => {
+  pvState.zoomMode = 'custom';
+  pvState.zoom = Math.min(1.8, Math.round((pvState.zoom + 0.15) * 100) / 100);
+  applyPreviewScaleOnly();
+});
+document.getElementById('btnPvZoomOut')?.addEventListener('click', () => {
+  pvState.zoomMode = 'custom';
+  pvState.zoom = Math.max(0.35, Math.round((pvState.zoom - 0.15) * 100) / 100);
+  applyPreviewScaleOnly();
+});
+document.getElementById('btnPvZoomFit')?.addEventListener('click', () => {
+  pvState.zoomMode = 'fit';
+  applyPreviewScaleOnly();
+});
+document.getElementById('btnPvZoomReset')?.addEventListener('click', () => {
+  if (pvState.zoomMode === 'custom' && Math.abs(pvState.zoom - 1) < 0.02) {
+    pvState.zoomMode = 'fit';
+  } else {
+    pvState.zoomMode = 'custom';
+    pvState.zoom = 1;
+  }
+  applyPreviewScaleOnly();
+});
+document.getElementById('btnPvSingle')?.addEventListener('click', () => {
+  pvState.spread = false;
+  applyPreviewScaleOnly();
+});
+document.getElementById('btnPvSpread')?.addEventListener('click', () => {
+  pvState.spread = true;
+  if (pvState.pageCount < 2) toast('Tài liệu hiện chỉ có 1 trang (chế độ 2 mặt sẽ tự chia đôi khi có từ 2 trang trở lên)');
+  applyPreviewScaleOnly();
+});
+document.getElementById('btnPvMargins')?.addEventListener('click', () => {
+  pvState.showMargins = !pvState.showMargins;
+  applyPreviewScaleOnly();
+});
+document.getElementById('previewStage')?.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;
+  const wrap = document.getElementById('previewInstantWrap');
+  if (!wrap || wrap.classList.contains('hidden')) return;
+  e.preventDefault();
+  pvState.zoomMode = 'custom';
+  const delta = e.deltaY < 0 ? 0.1 : -0.1;
+  pvState.zoom = Math.max(0.35, Math.min(1.8, Math.round((pvState.zoom + delta) * 100) / 100));
+  applyPreviewScaleOnly();
+}, { passive: false });
 
 window.addEventListener('resize', () => {
   const modal = document.getElementById('modalPrint');
   const wrap = document.getElementById('previewInstantWrap');
   if (modal && !modal.classList.contains('hidden') && wrap && !wrap.classList.contains('hidden')) {
-    showInstantSheetPreview();
+    applyPreviewScaleOnly();
   }
 });
 

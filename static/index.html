@@ -658,8 +658,22 @@
           <div class="preview-title">
             <svg class="ic-sm" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             <span id="previewStatusLabel">Xem trước bản in</span>
+            <span id="previewPageBadge" class="pv-page-pill hidden">1 trang</span>
           </div>
-          <div style="display:flex;gap:6px;align-items:center">
+          <div class="pv-ctrl-bar">
+            <div class="pv-seg" title="Phóng to / Thu nhỏ bản xem trước (Ctrl + Cuộn chuột)">
+              <button type="button" class="pv-btn" id="btnPvZoomOut" title="Thu nhỏ">−</button>
+              <button type="button" class="pv-btn pv-zoom-lbl" id="btnPvZoomReset" title="Bấm để chuyển giữa 100% và Vừa khung">100%</button>
+              <button type="button" class="pv-btn" id="btnPvZoomIn" title="Phóng to">+</button>
+              <button type="button" class="pv-btn active" id="btnPvZoomFit" title="Tự vừa khung">Vừa</button>
+            </div>
+            <div class="pv-seg" title="Chế độ xem 1 trang dọc hoặc 2 mặt đối xứng">
+              <button type="button" class="pv-btn active" id="btnPvSingle" title="Xem 1 trang dọc">1 trang</button>
+              <button type="button" class="pv-btn" id="btnPvSpread" title="Xem 2 mặt song song (rất tiện kiểm tra Bìa Hồ Sơ & in 2 mặt)">2 mặt</button>
+            </div>
+            <button type="button" class="pv-btn pv-standalone" id="btnPvMargins" title="Hiện / Ẩn đường kẻ lề giấy (cm) và vùng đóng gáy">
+              ⊞ Lề giấy
+            </button>
             <a id="btnDownloadPdf" class="btn btn-sm btn-outline hidden" download="xem_truoc.pdf" style="text-decoration:none">
               <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Tải PDF
