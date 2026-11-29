@@ -346,6 +346,7 @@ function switchMold(mold) {
     renderDupColMenu(mold);
     checkDuplicates(mold);
   }
+  if (typeof updateSheetStats === 'function') updateSheetStats(mold);
   document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
@@ -1078,6 +1079,7 @@ function checkDuplicates(mold = currentMold) {
     badge.textContent = String(dupRowCount);
     badge.classList.toggle('hidden', dupRowCount === 0);
   }
+  if (typeof updateSheetStats === 'function') updateSheetStats(mold);
 }
 
 function checkDuplicateDocNumbers() {
@@ -1117,6 +1119,88 @@ document.getElementById('btnClearDupCols').onclick = () => {
   checkDuplicates(currentMold);
   toast('Đã tắt lọc trùng cho bảng hiện tại');
 };
+
+// ---- Live Summary Stats Pill (Visible Rows + Total Pages/Sheets) ----
+let _statsTimer = null;
+function scheduleSheetStats(mold = currentMold) {
+  clearTimeout(_statsTimer);
+  _statsTimer = setTimeout(() => updateSheetStats(mold), 180);
+}
+
+function updateSheetStats(mold = currentMold) {
+  const wrap = document.getElementById('sheetStatsWrap');
+  const pill = document.getElementById('sheetStatsPill');
+  if (!wrap || !pill) return;
+  const isTable = (mold === 'mlvb' || mold === 'hop' || mold === 'bangke');
+  wrap.style.display = isTable ? 'inline-flex' : 'none';
+  if (!isTable) return;
+
+  const tbodyId = mold === 'mlvb' ? 'mlvbBody' : (mold === 'hop' ? 'hopBody' : 'bkBody');
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+
+  const parseNum = (s) => {
+    const m = String(s || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : 0;
+  };
+
+  let totalNonEmpty = 0;
+  let visibleNonEmpty = 0;
+  let totalPages = 0;
+  let bcCount = 0;
+  let bsCount = 0;
+
+  [...tbody.querySelectorAll('tr')].forEach(tr => {
+    if (tr.dataset.group === '1') return;
+    const tas = [...tr.querySelectorAll('textarea[data-k]')];
+    const hasData = tas.some(el => (el.value || '').trim() !== '');
+    if (!hasData) return;
+    totalNonEmpty++;
+    const isHidden = tr.classList.contains('row-dup-hidden') || tr.style.display === 'none';
+    if (isHidden) return;
+    visibleNonEmpty++;
+
+    if (mold === 'mlvb') {
+      const totVal = parseNum(tr.querySelector('[data-k="tong_trang"]')?.value);
+      const stVal = parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
+      const sbVal = parseNum(tr.querySelector('[data-k="so_ban"]')?.value);
+      if (totVal > 0) totalPages += totVal;
+      else if (stVal > 0) totalPages += stVal * (sbVal > 0 ? sbVal : 1);
+      const bcbs = (tr.querySelector('[data-k="ban_chinh_sao"]')?.value || '').trim().toUpperCase();
+      if (bcbs === 'BC') bcCount++;
+      else if (bcbs === 'BS') bsCount++;
+    } else if (mold === 'bangke') {
+      totalPages += parseNum(tr.querySelector('[data-k="so_to"]')?.value);
+    }
+  });
+
+  const isFiltered = visibleNonEmpty < totalNonEmpty;
+  pill.classList.toggle('filtered', isFiltered);
+  const rowText = isFiltered ? `${visibleNonEmpty} / ${totalNonEmpty}` : `${totalNonEmpty}`;
+  document.getElementById('statRowCount').textContent = rowText;
+  document.getElementById('statRowUnit').textContent = mold === 'mlvb' ? 'VB' : (mold === 'hop' ? 'hồ sơ' : 'ĐVBQ');
+
+  const showPages = (mold === 'mlvb' || mold === 'bangke');
+  document.getElementById('statPageSep').style.display = showPages ? '' : 'none';
+  document.getElementById('statPageWrap').style.display = showPages ? '' : 'none';
+  if (showPages) {
+    document.getElementById('statPageCount').textContent = Number.isInteger(totalPages) ? String(totalPages) : totalPages.toFixed(1);
+    document.getElementById('statPageUnit').textContent = mold === 'mlvb' ? 'trang' : 'tờ';
+  }
+
+  if (mold === 'mlvb') {
+    pill.title = `Đang hiện: ${rowText} văn bản · Tổng: ${totalPages} trang` +
+      ((bcCount || bsCount) ? ` · Bản chính (BC): ${bcCount} · Bản sao (BS): ${bsCount}` : '');
+  } else if (mold === 'bangke') {
+    pill.title = `Đang hiện: ${rowText} đơn vị bảo quản · Tổng: ${totalPages} tờ`;
+  } else {
+    pill.title = `Đang hiện: ${rowText} hồ sơ`;
+  }
+}
+
+document.addEventListener('input', (e) => {
+  if (e.target?.closest?.('tbody tr')) scheduleSheetStats(currentMold);
+});
 
 // Re-check duplicates live on table cell edit (debounced 450ms so typing is 100% butter-smooth!)
 let _dupCheckTimer = null;
