@@ -202,6 +202,7 @@ body {
 .strip-excel:hover { background: #f0fdf4; color: #166534; }
 .strip-sort svg { color: #2563eb; }
 .strip-sort:hover { background: #eff6ff; color: #1d4ed8; }
+.strip-btn.strip-active { background: #dbeafe; color: #1d4ed8; }
 .strip-dup svg { color: #d97706; }
 .strip-dup:hover { background: #fffbeb; color: #b45309; }
 .strip-find svg { color: #4f46e5; }

@@ -340,7 +340,14 @@ function switchMold(mold) {
   document.querySelectorAll('.paper').forEach(p => p.classList.toggle('active', p.id === `sheet-${mold}`));
   const isTableMold = (mold === 'mlvb' || mold === 'mlhs' || mold === 'hop' || mold === 'bangke');
   document.getElementById('btnImportExcel').style.display = isTableMold ? 'inline-flex' : 'none';
-  document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'bangke') ? 'inline-flex' : 'none';
+  document.getElementById('btnSortDate').style.display = (mold === 'mlvb' || mold === 'mlhs' || mold === 'bangke') ? 'inline-flex' : 'none';
+  const btnSortNum = document.getElementById('btnSortDocNum');
+  if (btnSortNum) {
+    btnSortNum.style.display = (mold === 'mlvb' || mold === 'mlhs') ? 'inline-flex' : 'none';
+    const lbl = document.getElementById('lblSortDocNum');
+    if (lbl) lbl.textContent = mold === 'mlhs' ? 'Xếp số HS' : 'Xếp số KH';
+  }
+  if (typeof syncSortButtonsUI === 'function') syncSortButtonsUI(mold);
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
   if (isTableMold && typeof renderDupColMenu === 'function') {
     renderDupColMenu(mold);
@@ -2656,12 +2663,33 @@ function parseDocNumKey(skh) {
   return m ? parseInt(m[1], 10) : Infinity;
 }
 
+function parseDocCodeParts(skh) {
+  const s = String(skh || '').trim();
+  if (!s) return { num: Infinity, suffix: '' };
+  const m = s.match(/^(\d+)\s*(.*)$/);
+  if (m) return { num: parseInt(m[1], 10), suffix: m[2].toLowerCase() };
+  return { num: Infinity - 1, suffix: s.toLowerCase() };
+}
+
+function cmpDocParts(a, b) {
+  if (a.num !== b.num) return a.num - b.num;
+  return a.suffix.localeCompare(b.suffix, 'vi');
+}
+
+const sortDateActiveByMold = { mlvb: false, mlhs: false, bangke: false };
+const sortDocActiveByMold = { mlvb: false, mlhs: false };
+
+function syncSortButtonsUI(mold = currentMold) {
+  document.getElementById('btnSortDate')?.classList.toggle('strip-active', Boolean(sortDateActiveByMold[mold]));
+  document.getElementById('btnSortDocNum')?.classList.toggle('strip-active', Boolean(sortDocActiveByMold[mold]));
+}
+
 function isRowBlank(r, keys) {
   return !keys.some(k => String(r[k] || '').trim() !== '');
 }
 
 document.getElementById('btnSortDate').onclick = () => {
-  if (currentMold !== 'mlvb' && currentMold !== 'bangke') return;
+  if (currentMold !== 'mlvb' && currentMold !== 'mlhs' && currentMold !== 'bangke') return;
   recordSnapshot(true);
   const saved = collectPayload(currentMold);
   const rows = saved.rows || [];
@@ -2672,15 +2700,36 @@ document.getElementById('btnSortDate').onclick = () => {
     const empty = [];
     rows.forEach((r, idx) => {
       if (isRowBlank(r, dataKeys)) empty.push(r);
-      else nonEmpty.push({ r, idx, dk: parseDateSortKey(r.ngay_thang), nk: parseDocNumKey(r.so_ky_hieu) });
+      else nonEmpty.push({ r, idx, dk: parseDateSortKey(r.ngay_thang), dp: parseDocCodeParts(r.so_ky_hieu) });
     });
     if (nonEmpty.length < 2) return toast('Cần ít nhất 2 dòng có dữ liệu để sắp xếp!');
-    nonEmpty.sort((a, b) => (a.dk - b.dk) || (a.nk - b.nk) || (a.idx - b.idx));
+    nonEmpty.sort((a, b) => (a.dk - b.dk) || cmpDocParts(a.dp, b.dp) || (a.idx - b.idx));
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
     applyPayload('mlvb', saved);
+    sortDateActiveByMold.mlvb = true;
+    sortDocActiveByMold.mlvb = false;
+    syncSortButtonsUI('mlvb');
     saveLocal(true);
     recordSnapshot(true);
     toast(`Đã sắp xếp ${nonEmpty.length} văn bản theo Ngày tháng từ nhỏ → lớn! (Ctrl+Z để hoàn tác)`);
+  } else if (currentMold === 'mlhs') {
+    const dataKeys = (saved.columns || []).filter(c => !c.is_stt).map(c => c.key);
+    const nonEmpty = [];
+    const empty = [];
+    rows.forEach((r, idx) => {
+      if (isRowBlank(r, dataKeys)) empty.push(r);
+      else nonEmpty.push({ r, idx, dk: parseDateSortKey(r.thoi_gian), hop: parseDocNumKey(r.hop), hs: parseDocNumKey(r.so_hoso) });
+    });
+    if (nonEmpty.length < 2) return toast('Cần ít nhất 2 hồ sơ có dữ liệu để sắp xếp!');
+    nonEmpty.sort((a, b) => (a.dk - b.dk) || (a.hop - b.hop) || (a.hs - b.hs) || (a.idx - b.idx));
+    saved.rows = [...nonEmpty.map(x => x.r), ...empty];
+    applyPayload('mlhs', saved);
+    sortDateActiveByMold.mlhs = true;
+    sortDocActiveByMold.mlhs = false;
+    syncSortButtonsUI('mlhs');
+    saveLocal(true);
+    recordSnapshot(true);
+    toast(`Đã sắp xếp ${nonEmpty.length} hồ sơ theo Thời gian từ nhỏ → lớn! (Ctrl+Z để hoàn tác)`);
   } else if (currentMold === 'bangke') {
     const dataKeys = (saved.columns || []).map(c => c.key);
     // Sort items inside each group independently while preserving group headers in place
@@ -2709,11 +2758,75 @@ document.getElementById('btnSortDate').onclick = () => {
     flushBucket();
     saved.rows = result;
     applyPayload('bangke', saved);
+    sortDateActiveByMold.bangke = true;
+    syncSortButtonsUI('bangke');
     saveLocal(true);
     recordSnapshot(true);
     toast('Đã sắp xếp các ĐVBQ theo Ngày bắt đầu từ nhỏ → lớn! (Ctrl+Z để hoàn tác)');
   }
 };
+
+document.getElementById('btnSortDocNum')?.addEventListener('click', () => {
+  if (currentMold !== 'mlvb' && currentMold !== 'mlhs') return;
+  recordSnapshot(true);
+  const saved = collectPayload(currentMold);
+  const rows = saved.rows || [];
+  const dataKeys = (saved.columns || []).filter(c => !c.is_stt).map(c => c.key);
+  const dateFirst = Boolean(sortDateActiveByMold[currentMold]);
+
+  if (currentMold === 'mlvb') {
+    const nonEmpty = [];
+    const empty = [];
+    rows.forEach((r, idx) => {
+      if (isRowBlank(r, dataKeys)) empty.push(r);
+      else nonEmpty.push({ r, idx, dk: parseDateSortKey(r.ngay_thang), dp: parseDocCodeParts(r.so_ky_hieu) });
+    });
+    if (nonEmpty.length < 2) return toast('Cần ít nhất 2 văn bản có dữ liệu để sắp xếp!');
+    if (dateFirst) {
+      // Adaptive mode: keep chronological Ngày tháng năm order, and sort Số, ký hiệu ascending within matching dates
+      nonEmpty.sort((a, b) => (a.dk - b.dk) || cmpDocParts(a.dp, b.dp) || (a.idx - b.idx));
+    } else {
+      // Direct mode: sort by Số, ký hiệu ascending (natural numeric), tie-break by Ngày tháng năm
+      nonEmpty.sort((a, b) => cmpDocParts(a.dp, b.dp) || (a.dk - b.dk) || (a.idx - b.idx));
+    }
+    saved.rows = [...nonEmpty.map(x => x.r), ...empty];
+    applyPayload('mlvb', saved);
+    sortDocActiveByMold.mlvb = true;
+    syncSortButtonsUI('mlvb');
+    saveLocal(true);
+    recordSnapshot(true);
+    toast(dateFirst
+      ? `Đã xếp ${nonEmpty.length} VB theo Ngày tháng năm → Số, ký hiệu tăng dần (thích ứng theo ngày)!`
+      : `Đã sắp xếp ${nonEmpty.length} VB tăng dần theo Số, ký hiệu văn bản!`);
+  } else if (currentMold === 'mlhs') {
+    const nonEmpty = [];
+    const empty = [];
+    rows.forEach((r, idx) => {
+      if (isRowBlank(r, dataKeys)) empty.push(r);
+      else nonEmpty.push({
+        r, idx,
+        dk: parseDateSortKey(r.thoi_gian),
+        hop: parseDocCodeParts(r.hop),
+        hs: parseDocCodeParts(r.so_hoso),
+      });
+    });
+    if (nonEmpty.length < 2) return toast('Cần ít nhất 2 hồ sơ có dữ liệu để sắp xếp!');
+    if (dateFirst) {
+      nonEmpty.sort((a, b) => (a.dk - b.dk) || cmpDocParts(a.hop, b.hop) || cmpDocParts(a.hs, b.hs) || (a.idx - b.idx));
+    } else {
+      nonEmpty.sort((a, b) => cmpDocParts(a.hop, b.hop) || cmpDocParts(a.hs, b.hs) || (a.dk - b.dk) || (a.idx - b.idx));
+    }
+    saved.rows = [...nonEmpty.map(x => x.r), ...empty];
+    applyPayload('mlhs', saved);
+    sortDocActiveByMold.mlhs = true;
+    syncSortButtonsUI('mlhs');
+    saveLocal(true);
+    recordSnapshot(true);
+    toast(dateFirst
+      ? `Đã xếp ${nonEmpty.length} hồ sơ theo Thời gian → Hộp & Số hồ sơ tăng dần!`
+      : `Đã sắp xếp ${nonEmpty.length} hồ sơ tăng dần theo Hộp & Số hồ sơ!`);
+  }
+});
 
 document.getElementById('btnClearSheet').onclick = () => {
   if (!confirm('Xóa trống dữ liệu trên tờ hiện tại để nhập mới?')) return;
