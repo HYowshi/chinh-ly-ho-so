@@ -254,6 +254,7 @@ function doPost(e) {
     if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || ''));
     if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(body.sheet_name || '', Boolean(body.paint_sheet)));
+    if (action === 'clone_all_to_master') return jsonOut(handleCloneAllToMaster(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -926,13 +927,181 @@ function handleSyncSheet(body) {
 }
 
 /**
+ * Gộp (clone) TOÀN BỘ các Tab trong file Google Sheets vào 1 Tab mới duy nhất
+ * để xem tập trung và TÔ ĐỎ toàn bộ các dòng bị trùng (có cột Nguồn ghi rõ Tab gốc).
+ */
+function handleCloneAllToMaster(body) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var targetName = String((body && body.target_name) || 'TONG_HOP_LOC_TRUNG').trim() || 'TONG_HOP_LOC_TRUNG';
+  var userName = String((body && body.user_name) || 'Web').trim();
+  var sheets = ss.getSheets();
+
+  var mergedRows = [];
+  var sourceTabsCount = 0;
+
+  for (var s = 0; s < sheets.length; s++) {
+    var sh = sheets[s];
+    var sName = sh.getName();
+    if (sName === targetName || sName.indexOf('_META') === 0 || sName.indexOf('__') === 0) continue;
+
+    var data = readSheetData(sh);
+    if (!data || !data.ok) continue;
+    var rows = (data.payload && data.payload.rows) || [];
+    var addedFromTab = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r || r.is_group) continue;
+      var skh = String(r.so_ky_hieu || r.so_dvbq || '').trim();
+      var ty = String(r.trich_yeu || r.ten_dvbq || r.noi_dung || '').trim();
+      var nt = String(r.ngay_thang || r.ngay || '').trim();
+      if (!skh && !ty && !nt) continue;
+      addedFromTab++;
+      mergedRows.push({
+        so_ky_hieu: skh,
+        ngay_thang: nt,
+        trich_yeu: ty,
+        tac_gia: String(r.tac_gia || '').trim(),
+        so_trang: String(r.so_trang || r.so_to || '').trim(),
+        ban_chinh_sao: String(r.ban_chinh_sao || '').trim(),
+        so_ban: String(r.so_ban || '').trim(),
+        tong_trang: String(r.tong_trang || '').trim(),
+        ghi_chu: String(r.ghi_chu || '').trim(),
+        nguon_tab: sName + ' (dòng ' + (i + 1) + ')'
+      });
+    }
+    if (addedFromTab > 0) sourceTabsCount++;
+  }
+
+  // Phát hiện tất cả dòng trùng trong danh sách đã gộp (Mã trùng + Trích yếu giống > DUP_SIMILARITY_THRESHOLD)
+  var byCode = {};
+  var dupIdxMap = {};
+  for (var idx = 0; idx < mergedRows.length; idx++) {
+    var code = normCode(mergedRows[idx].so_ky_hieu);
+    if (!code) continue;
+    if (!byCode[code]) byCode[code] = [];
+    byCode[code].push(idx);
+  }
+  for (var ck in byCode) {
+    var list = byCode[ck];
+    if (list.length < 2) continue;
+    for (var a = 0; a < list.length; a++) {
+      for (var b = a + 1; b < list.length; b++) {
+        var ia = list[a];
+        var ib = list[b];
+        if (titleSimilarity(mergedRows[ia].trich_yeu, mergedRows[ib].trich_yeu) > DUP_SIMILARITY_THRESHOLD) {
+          dupIdxMap[ia] = true;
+          dupIdxMap[ib] = true;
+        }
+      }
+    }
+  }
+  var dupRowCount = Object.keys(dupIdxMap).length;
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var targetSh = ss.getSheetByName(targetName);
+    if (!targetSh) {
+      targetSh = ss.insertSheet(targetName);
+    } else {
+      targetSh.clear();
+    }
+
+    var headers = ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', 'Nguồn (Tab)'];
+    var ts = nowStr();
+    targetSh.getRange(1, 1).setValue('TỔNG HỢP LỌC TRÙNG (' + sourceTabsCount + ' Tab · ' + mergedRows.length + ' dòng · ' + dupRowCount + ' dòng trùng) — ' + ts);
+    targetSh.getRange(1, 1, 1, headers.length).setFontWeight('bold').setFontSize(12);
+    targetSh.getRange(2, 1, 1, headers.length)
+      .setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e3a8a')
+      .setFontColor('#ffffff')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setWrap(true);
+    targetSh.setFrozenRows(2);
+
+    if (mergedRows.length > 0) {
+      var matrix = [];
+      var bgs = [];
+      var fgs = [];
+      for (var m = 0; m < mergedRows.length; m++) {
+        var mr = mergedRows[m];
+        var stNum = parseLeadingInt(mr.so_trang);
+        var sbNum = parseLeadingInt(mr.so_ban);
+        var ttNum = parseLeadingInt(mr.tong_trang);
+        matrix.push([
+          m + 1,
+          mr.so_ky_hieu,
+          mr.ngay_thang,
+          mr.trich_yeu,
+          mr.tac_gia,
+          stNum > 0 ? stNum : mr.so_trang,
+          mr.ban_chinh_sao,
+          sbNum > 0 ? sbNum : mr.so_ban,
+          ttNum > 0 ? ttNum : (stNum > 0 && sbNum > 0 ? stNum * sbNum : mr.tong_trang),
+          mr.ghi_chu,
+          mr.nguon_tab
+        ]);
+        var isDup = Boolean(dupIdxMap[m]);
+        var rowBg = [];
+        var rowFg = [];
+        for (var c = 0; c < headers.length; c++) {
+          rowBg.push(isDup ? DUP_BG_COLOR : '#ffffff');
+          rowFg.push(isDup ? DUP_FG_COLOR : '#000000');
+        }
+        bgs.push(rowBg);
+        fgs.push(rowFg);
+      }
+
+      var dataRng = targetSh.getRange(3, 1, matrix.length, headers.length);
+      dataRng.setValues(matrix);
+      dataRng.setBackgrounds(bgs);
+      dataRng.setFontColors(fgs);
+      dataRng.setWrap(true);
+      dataRng.setVerticalAlignment('top');
+      dataRng.setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+    }
+
+    // Lưu metadata để web app nhận diện đây là bảng MLVB chuẩn
+    setSheetMeta(targetSh, {
+      mold: 'mlvb',
+      version: 1,
+      last_sync: userName + ' · ' + ts,
+      title1: 'TỔNG HỢP TẤT CẢ CÁC TAB — LỌC TRÙNG',
+      title2: 'Gồm ' + sourceTabsCount + ' Tab (' + dupRowCount + ' dòng bị trùng)'
+    });
+  } finally {
+    lock.releaseLock();
+  }
+
+  return {
+    ok: true,
+    sheet_name: targetName,
+    source_tabs_count: sourceTabsCount,
+    total_rows: mergedRows.length,
+    duplicate_count: dupRowCount,
+    sheets: handleListSheets().sheets || []
+  };
+}
+
+/**
  * Menu trực tiếp trên thanh công cụ Google Sheets để quét & tô đỏ trùng tất cả các Tab bất cứ lúc nào!
  */
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🔍 Chỉnh Lý Hồ Sơ')
     .addItem('Quét & Tô đỏ hàng trùng giữa tất cả các Tab', 'menuScanAllDuplicates')
+    .addItem('📑 Gộp tất cả Tab vào Sheet mới & Tô đỏ trùng', 'menuCloneAllToMaster')
     .addToUi();
+}
+
+function menuCloneAllToMaster() {
+  var res = handleCloneAllToMaster({ target_name: 'TONG_HOP_LOC_TRUNG', user_name: 'Google Sheets Menu' });
+  SpreadsheetApp.getUi().alert(
+    'Đã gộp xong ' + res.total_rows + ' dòng từ ' + res.source_tabs_count + ' Tab vào Sheet "' + res.sheet_name + '"!\n' +
+    'Phát hiện ' + res.duplicate_count + ' dòng bị trùng và đã TÔ ĐỎ trực tiếp trên bảng.'
+  );
 }
 
 function menuScanAllDuplicates() {

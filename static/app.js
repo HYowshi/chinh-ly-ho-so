@@ -4869,6 +4869,42 @@ document.getElementById('btnGsCopyInvite').onclick = async () => {
     prompt('Copy link mời nhóm bên dưới:', inviteUrl);
   }
 };
+document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => {
+  if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
+  const customName = (document.getElementById('inpGsNewTab')?.value || '').trim();
+  const targetName = customName || 'TONG_HOP_LOC_TRUNG';
+  gsShowLoading(true, `Đang gộp tất cả Tab vào "${targetName}"...`, 'Đang sao chép dữ liệu các Tab & tô đỏ hàng trùng...');
+  try {
+    const data = await gsCallApi({
+      action: 'clone_all_to_master',
+      target_name: targetName,
+      user_name: gsState.userName || 'Thành viên',
+    });
+    if (Array.isArray(data.sheets)) {
+      gsState.sheets = data.sheets;
+      gsRenderSheetOptions();
+    }
+    const sel = document.getElementById('selGsSheet');
+    if (sel) sel.value = data.sheet_name || targetName;
+    if (customName) document.getElementById('inpGsNewTab').value = '';
+    gsShowLoading(false);
+    // Automatically load the newly cloned master sheet into the web app so red highlights appear right away!
+    await gsLoadActiveSheet(data.sheet_name || targetName, false);
+    const dupMsg = data.duplicate_count > 0
+      ? `Phát hiện ${data.duplicate_count} dòng trùng đã TÔ ĐỎ!`
+      : 'Không phát hiện dòng trùng nào!';
+    toast(`Đã gộp ${data.total_rows} dòng từ ${data.source_tabs_count} Tab vào "${data.sheet_name}" · ${dupMsg}`);
+  } catch (err) {
+    gsShowLoading(false);
+    const msg = String(err.message || '');
+    if (msg.includes('Không hiểu action') || msg.includes('clone_all_to_master')) {
+      toast('Apps Script trên Google Sheets cần cập nhật bản mới! Bấm "Copy mã Google Apps Script" ở hướng dẫn bên dưới và Triển khai lại.');
+    } else {
+      toast('Lỗi gộp Tab: ' + msg);
+    }
+  }
+});
+
 document.getElementById('btnGsScanCrossDup').onclick = async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   gsShowLoading(true, 'Đang quét trùng tất cả các Tab...', 'Đang so sánh Mã & Tiêu đề >90% và tô đỏ trên Google Sheets...');
