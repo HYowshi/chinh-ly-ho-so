@@ -490,12 +490,7 @@ body {
   padding: 4px 5px;
   vertical-align: top;
 }
-.mlhs-table th {
-  background: #e9eff7;
-  border-color: #94a3b8;
-}
 .mlhs-table td {
-  border-color: #cbd5e1;
   vertical-align: middle;
 }
 .mlhs-table tbody td:nth-child(3) {

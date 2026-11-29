@@ -651,18 +651,6 @@ def render_mlhs(data):
     _rebuild_tbl_grid(tbl, col_widths)
     _build_dynamic_header_row(trs[0], columns, col_widths)
 
-    # Apply soft light-blue shading (#E9EFF7) to every header cell to match the template
-    for tc in trs[0].findall(f'{W}tc'):
-        tcPr = tc.find(f'{W}tcPr')
-        if tcPr is None:
-            tcPr = ET.SubElement(tc, f'{W}tcPr')
-        for old_shd in tcPr.findall(f'{W}shd'):
-            tcPr.remove(old_shd)
-        shd = ET.SubElement(tcPr, f'{W}shd')
-        shd.set(f'{W}val', 'clear')
-        shd.set(f'{W}color', 'auto')
-        shd.set(f'{W}fill', 'E9EFF7')
-
     proto_row = copy.deepcopy(trs[1])
     for old_tr in trs[1:]:
         tbl.remove(old_tr)
