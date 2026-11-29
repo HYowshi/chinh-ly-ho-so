@@ -79,6 +79,23 @@ document.addEventListener('mousedown', (e) => {
   // Clicking empty desk outside the paper clears cursor so Add/Delete won't act blindly
   if (e.target.classList?.contains('desk')) {
     activeCursorEl = null;
+    return;
+  }
+  // Clicking ANY empty space inside a table cell (top/bottom padding around a middle-aligned textarea)
+  // immediately focuses that cell's input so users never have to aim at the narrow text strip!
+  if (e.button === 0 && !e.shiftKey && !e.target.closest('textarea, input, button, .col-resizer, .col-drag-handle, .row-drag-handle')) {
+    const cell = e.target.closest('.word-table td, .word-table th');
+    if (cell) {
+      const inp = cell.querySelector('textarea, input');
+      if (inp) {
+        e.preventDefault();
+        inp.focus();
+        try {
+          const len = inp.value.length;
+          inp.setSelectionRange(len, len);
+        } catch (_) {}
+      }
+    }
   }
 });
 
