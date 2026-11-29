@@ -328,17 +328,62 @@ function openModal(id) { document.getElementById(id).classList.remove('hidden');
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
 function normalizeDate(raw) {
-  const s = String(raw || '').trim();
+  let s = String(raw || '').trim();
   if (!s) return '';
-  if (/^\d{8}$/.test(s)) return `${s.slice(0,2)}/${s.slice(2,4)}/${s.slice(4,8)}`;
-  const m = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/);
-  if (m) {
-    const dd = m[1].padStart(2, '0');
-    const mm = m[2].padStart(2, '0');
-    const yy = m[3].length === 2 ? '20' + m[3] : m[3];
+  // Strip accidental leading/trailing slashes, dots, dashes, commas
+  const trimmed = s.replace(/^[/.\-\\,\s]+|[/.\-\\,\s]+$/g, '');
+  if (!trimmed) return '';
+  // 8-digit compact date: 04032025 -> 04/03/2025
+  if (/^\d{8}$/.test(trimmed)) {
+    return `${trimmed.slice(0, 2)}/${trimmed.slice(2, 4)}/${trimmed.slice(4, 8)}`;
+  }
+  // Handle repeated/mixed separators & spaces: 23//5//2016, 23/5//2016, 23 \ 5 - 16 -> 23/05/2016
+  const mFull = trimmed.match(/^(\d{1,2})\s*[/.\-\\]+\s*(\d{1,2})\s*[/.\-\\]+\s*(\d{2,4})$/);
+  if (mFull) {
+    const dd = mFull[1].padStart(2, '0');
+    const mm = mFull[2].padStart(2, '0');
+    const yy = mFull[3].length === 2 ? '20' + mFull[3] : mFull[3];
     return `${dd}/${mm}/${yy}`;
   }
-  return s;
+  // Month/Year only: 5//2016 -> 05/2016
+  const mMy = trimmed.match(/^(\d{1,2})\s*[/.\-\\]+\s*(\d{4})$/);
+  if (mMy) {
+    return `${mMy[1].padStart(2, '0')}/${mMy[2]}`;
+  }
+  // Collapse any double slashes even in range/partial text (e.g. 04//09/2023 - 18//09/2023)
+  return trimmed.replace(/\s*\/{2,}\s*/g, '/').replace(/\s*\\+\s*/g, '/');
+}
+
+function isValidArchivalDate(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return true; // blank is OK
+  // Valid full date dd/mm/yyyy
+  const mFull = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (mFull) {
+    const d = parseInt(mFull[1], 10);
+    const m = parseInt(mFull[2], 10);
+    const y = parseInt(mFull[3], 10);
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  }
+  // Valid mm/yyyy or yyyy (common in archival records when exact day is unknown)
+  const mMy = s.match(/^(\d{2})\/(\d{4})$/);
+  if (mMy) {
+    const m = parseInt(mMy[1], 10);
+    const y = parseInt(mMy[2], 10);
+    return y >= 1900 && y <= 2100 && m >= 1 && m <= 12;
+  }
+  if (/^(19\d{2}|20\d{2})$/.test(s)) return true;
+  return false;
+}
+
+function validateDateCell(el) {
+  if (!el) return;
+  const ok = isValidArchivalDate(el.value);
+  el.classList.toggle('cell-date-err', !ok);
+  if (!ok) el.title = 'Ngày tháng chưa đúng định dạng (chuẩn: dd/mm/yyyy, vd: 23/05/2016)';
+  else if (el.title && el.title.startsWith('Ngày tháng')) el.removeAttribute('title');
 }
 
 function normalizeDocNumber(skh) {
@@ -1311,7 +1356,13 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     if (!targetParent) autoResize(ta);
     ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
     if (ta.dataset.k === 'ngay_thang') {
-      ta.addEventListener('blur', () => { ta.value = normalizeDate(ta.value); autoResize(ta); saveLocal(); });
+      validateDateCell(ta);
+      ta.addEventListener('blur', () => {
+        ta.value = normalizeDate(ta.value);
+        validateDateCell(ta);
+        autoResize(ta);
+        saveLocal();
+      });
     }
     if (ta.dataset.k === 'so_ky_hieu') {
       ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); scheduleDupCheck('mlvb'); saveLocal(); });
@@ -2682,8 +2733,8 @@ document.addEventListener('keydown', (e) => {
 function parseDateSortKey(raw) {
   const s = String(raw || '').trim();
   if (!s) return Infinity;
-  // 1. dd/mm/yyyy or dd-mm-yyyy or dd.mm.yyyy (also matches first date in a range like "04/03/2025 - 20/12/2025")
-  const mFull = s.match(/(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{2,4})/);
+  // 1. dd/mm/yyyy or dd//mm//yyyy or dd-mm-yyyy or dd.mm.yyyy (also matches first date in a range)
+  const mFull = s.match(/(\d{1,2})\s*[/.\-\\]+\s*(\d{1,2})\s*[/.\-\\]+\s*(\d{2,4})/);
   if (mFull) {
     const dd = parseInt(mFull[1], 10);
     const mm = parseInt(mFull[2], 10);
@@ -2691,8 +2742,8 @@ function parseDateSortKey(raw) {
     if (mFull[3].length === 2) yy += 2000;
     return yy * 10000 + mm * 100 + dd;
   }
-  // 2. mm/yyyy
-  const mMonth = s.match(/(\d{1,2})\s*[/.\-]\s*(\d{4})/);
+  // 2. mm/yyyy or mm//yyyy
+  const mMonth = s.match(/(\d{1,2})\s*[/.\-\\]+\s*(\d{4})/);
   if (mMonth) {
     return parseInt(mMonth[2], 10) * 10000 + parseInt(mMonth[1], 10) * 100;
   }
@@ -3557,8 +3608,8 @@ function buildCleanPrintClone(mold = currentMold) {
   clone.removeAttribute('id');
   clone.classList.add('active');
   clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del, .no-print').forEach(x => x.remove());
-  clone.querySelectorAll('.row-dup, .row-dup-hidden, .cell-dup-key').forEach(x => {
-    x.classList.remove('row-dup', 'row-dup-hidden', 'cell-dup-key');
+  clone.querySelectorAll('.row-dup, .row-dup-hidden, .cell-dup-key, .cell-date-err').forEach(x => {
+    x.classList.remove('row-dup', 'row-dup-hidden', 'cell-dup-key', 'cell-date-err');
   });
 
   // Remove completely blank trailing rows in table molds so printed pages stay neat

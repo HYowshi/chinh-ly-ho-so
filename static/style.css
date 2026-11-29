@@ -534,6 +534,11 @@ body {
 }
 .th-area:hover { background: #f8fafc; }
 .th-area:focus { outline: none; background: #eff6ff; }
+.cell-date-err {
+  background: #fef3c7 !important;
+  box-shadow: inset 0 -2px 0 #dc2626 !important;
+  color: #b91c1c !important;
+}
 .word-table .col-num-row th {
   font-size: 11.5pt;
   padding: 2px 4px;
