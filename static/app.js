@@ -4615,6 +4615,9 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMo
     }
   }
 
+  const savedScrollX = window.scrollX;
+  const savedScrollY = window.scrollY;
+
   gsState.isApplyingRemote = true;
   try {
     if (allowSwitchMold && targetMold !== currentMold) switchMold(targetMold);
@@ -4628,9 +4631,17 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMo
           targetInp.value = focusedVal;
           if (targetInp.tagName === 'TEXTAREA') autoResize(targetInp);
         }
-        targetInp.focus();
+        try { targetInp.focus({ preventScroll: true }); } catch (_) { targetInp.focus(); }
         try { targetInp.setSelectionRange(selStart, selEnd); } catch (_) {}
       }
+    }
+    // Preserve exact viewport scroll position when background sync/poll updates the table
+    if (preserveFocus && !allowSwitchMold) {
+      window.scrollTo(savedScrollX, savedScrollY);
+      requestAnimationFrame(() => {
+        window.scrollTo(savedScrollX, savedScrollY);
+        requestAnimationFrame(() => window.scrollTo(savedScrollX, savedScrollY));
+      });
     }
   } finally {
     gsState.isApplyingRemote = false;
@@ -4807,8 +4818,14 @@ async function gsPollRemote() {
     if ((data.version || 0) > gsState.lastVersion) {
       gsState.lastVersion = data.version;
       gsState.lastSyncText = data.last_sync || '';
-      gsApplyRemotePayload(data.mold || pollStartMold, data.payload, true, false);
-      gsSnapshotBase(data.mold || pollStartMold, data.payload);
+      const m = data.mold || pollStartMold;
+      const srvRows = (m === 'dangay' || m === 'nhanhop') ? (data.payload?.labels || []) : (data.payload?.rows || []);
+      const locRows = (m === 'dangay' || m === 'nhanhop') ? (payload.labels || []) : (payload.rows || []);
+      const locNonEmpty = locRows.filter(r => r && (r.is_group ? String(r.ten_dvbq || '').trim() : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '')));
+      if (JSON.stringify(srvRows.map(gsRowSig)) !== JSON.stringify(locNonEmpty.map(gsRowSig))) {
+        gsApplyRemotePayload(m, data.payload, true, false);
+      }
+      gsSnapshotBase(m, data.payload);
       gsSetDetail(`Cập nhật mới từ nhóm · v${gsState.lastVersion} · ${gsState.lastSyncText}`);
     }
   } catch (_) {}
