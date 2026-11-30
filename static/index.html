@@ -758,8 +758,9 @@
       </div>
       <div class="save-meta-row" id="saveMetaRow"></div>
       <div class="print-field" style="margin-top:12px">
-        <label>Tên bản lưu</label>
+        <label>Tên bản lưu (không được trùng tên đã có)</label>
         <input type="text" id="inpSaveName" class="modal-input" style="width:100%;padding:9px 11px" placeholder="Nhập tên dễ nhớ (vd: Kế hoạch 2025 - Hộp 01)..." />
+        <div id="saveNameWarn" class="hidden" style="margin-top:6px;padding:7px 10px;border-radius:7px;font-size:12px;line-height:1.4;background:#fef2f2;border:1px solid #fca5a5;color:#991b1b"></div>
       </div>
       <div class="modal-actions" style="margin-top:16px">
         <button type="button" class="btn btn-outline" onclick="closeModal('modalSave')">Hủy</button>

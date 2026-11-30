@@ -412,6 +412,9 @@ function esc(s) {
 // ---- Tab Switching ----
 function switchMold(mold) {
   currentMold = mold;
+  const dm = (typeof draftByMold !== 'undefined' && draftByMold[mold]) ? draftByMold[mold] : null;
+  currentDraftId = dm ? dm.id : null;
+  currentDraftName = dm ? dm.name : '';
   activeCursorEl = null;
   document.querySelectorAll('.mold-tab').forEach(b => b.classList.toggle('active', b.dataset.mold === mold));
   document.querySelectorAll('.paper').forEach(p => p.classList.toggle('active', p.id === `sheet-${mold}`));
@@ -3046,7 +3049,7 @@ document.getElementById('btnSortDocNum')?.addEventListener('click', () => {
 
 document.getElementById('btnClearSheet').onclick = () => {
   if (!confirm('Xóa trống dữ liệu trên tờ hiện tại để nhập mới?')) return;
-  currentDraftId = null;
+  setActiveMoldDraft(currentMold, null, '');
   // Detach active loadedSheet so clearing local sheet NEVER syncs a mass-delete to Google Sheets!
   if (typeof gsState !== 'undefined') {
     gsState.loadedSheet = '';
@@ -4018,10 +4021,33 @@ document.getElementById('btnExportWord').onclick = async () => {
   }
 };
 
-// ---- Save / Open Drafts (Modern Manager + Ctrl+S) ----
+// ---- Save / Open Drafts (Modern Manager + Ctrl+S + Strict No-Duplicate Name) ----
 let cachedDrafts = [];
 let draftFilterMold = 'all';
 let currentDraftName = '';
+const draftByMold = {}; // mold -> { id, name } so switching tabs NEVER overwrites another mold's draft!
+
+function setActiveMoldDraft(mold, id, name) {
+  if (id) draftByMold[mold] = { id, name: name || '' };
+  else delete draftByMold[mold];
+  if (mold === currentMold) {
+    currentDraftId = id || null;
+    currentDraftName = name || '';
+  }
+}
+
+function normDraftName(s) {
+  return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function findDraftByName(name, excludeId = null) {
+  const target = normDraftName(name);
+  if (!target) return null;
+  return cachedDrafts.find(d =>
+    normDraftName(d.name) === target &&
+    (excludeId === null || String(d.id) !== String(excludeId))
+  ) || null;
+}
 
 const MOLD_LABELS = {
   mlvb: 'Mục lục VB',
@@ -4050,7 +4076,13 @@ function getLocalDrafts() {
   try { return JSON.parse(localStorage.getItem('chinhly_cloud_drafts') || '[]'); } catch (_) { return []; }
 }
 function setLocalDrafts(arr) {
-  try { localStorage.setItem('chinhly_cloud_drafts', JSON.stringify(arr)); } catch (_) {}
+  try {
+    localStorage.setItem('chinhly_cloud_drafts', JSON.stringify(arr));
+    return true;
+  } catch (err) {
+    toast('Bộ nhớ trình duyệt đã đầy! Hãy xóa bớt bản lưu cũ trước khi lưu mới.');
+    return false;
+  }
 }
 
 async function refreshDraftCount() {
@@ -4069,7 +4101,66 @@ async function refreshDraftCount() {
   } catch (_) {}
 }
 
-function openSaveDialog() {
+function updateSaveDialogState() {
+  const name = (document.getElementById('inpSaveName')?.value || '').trim();
+  const warnEl = document.getElementById('saveNameWarn');
+  const btnSaveNew = document.getElementById('btnSaveAsNew');
+  const btnConfirm = document.getElementById('btnConfirmSave');
+  const lblConfirm = document.getElementById('lblConfirmSave');
+  if (!warnEl || !btnSaveNew || !btnConfirm || !lblConfirm) return;
+
+  const exactDup = findDraftByName(name, null);
+  const otherDup = findDraftByName(name, currentDraftId);
+
+  warnEl.classList.add('hidden');
+  warnEl.textContent = '';
+  btnConfirm.disabled = false;
+  btnSaveNew.disabled = false;
+
+  if (currentDraftId) {
+    btnSaveNew.classList.remove('hidden');
+    if (otherDup) {
+      // Typed name collides with a DIFFERENT saved draft!
+      const dupMoldLbl = MOLD_LABELS[otherDup.mold] || otherDup.mold;
+      if (otherDup.mold === currentMold) {
+        warnEl.innerHTML = `⚠️ Tên <b>"${esc(otherDup.name)}"</b> đã tồn tại (${esc(dupMoldLbl)}). Đổi tên khác để <b>Lưu mới</b>, hoặc bấm <b>Lưu đè lên "${esc(otherDup.name)}"</b>.`;
+        lblConfirm.textContent = 'Lưu đè bản trùng tên';
+        btnSaveNew.disabled = true;
+      } else {
+        warnEl.innerHTML = `⛔ Tên <b>"${esc(otherDup.name)}"</b> đã dùng cho khuôn <b>${esc(dupMoldLbl)}</b>! Vui lòng đặt tên khác để tránh ghi đè nhầm khuôn.`;
+        lblConfirm.textContent = 'Đổi tên khác';
+        btnConfirm.disabled = true;
+        btnSaveNew.disabled = true;
+      }
+      warnEl.classList.remove('hidden');
+    } else if (exactDup && String(exactDup.id) === String(currentDraftId)) {
+      lblConfirm.textContent = 'Lưu đè bản cũ';
+      btnSaveNew.disabled = true; // Must change name before clicking "Lưu bản mới"
+    } else {
+      lblConfirm.textContent = 'Lưu đè & đổi tên';
+      btnSaveNew.disabled = false;
+    }
+  } else {
+    btnSaveNew.classList.add('hidden');
+    if (exactDup) {
+      const dupMoldLbl = MOLD_LABELS[exactDup.mold] || exactDup.mold;
+      if (exactDup.mold === currentMold) {
+        warnEl.innerHTML = `⚠️ Bản lưu tên <b>"${esc(exactDup.name)}"</b> đã tồn tại. Đổi tên khác để <b>Lưu mới</b>, hoặc bấm <b>Lưu đè bản cũ</b> để cập nhật.`;
+        lblConfirm.textContent = 'Lưu đè bản cũ';
+      } else {
+        warnEl.innerHTML = `⛔ Tên <b>"${esc(exactDup.name)}"</b> đã dùng cho khuôn <b>${esc(dupMoldLbl)}</b>! Vui lòng đặt tên khác.`;
+        lblConfirm.textContent = 'Đổi tên khác';
+        btnConfirm.disabled = true;
+      }
+      warnEl.classList.remove('hidden');
+    } else {
+      lblConfirm.textContent = 'Lưu mới';
+    }
+  }
+}
+
+async function openSaveDialog() {
+  await refreshDraftCount();
   const payload = collectPayload(currentMold);
   const suggested = currentDraftName || payload.filename || MOLD_LABELS[currentMold] || currentMold;
   const inp = document.getElementById('inpSaveName');
@@ -4079,10 +4170,9 @@ function openSaveDialog() {
   const extra = rowCnt ? ` · ${rowCnt} dòng` : '';
   document.getElementById('saveMetaRow').innerHTML = `
     <span class="mold-tag tag-${currentMold}">${MOLD_LABELS[currentMold] || currentMold}</span>
-    <span>${currentDraftId ? 'Đang cập nhật bản đã lưu' : 'Tạo bản lưu mới trên máy'}${extra}</span>
+    <span>${currentDraftId ? 'Đang mở bản: ' + esc(currentDraftName) : 'Tạo bản lưu mới'}${extra}</span>
   `;
-  document.getElementById('btnSaveAsNew').classList.toggle('hidden', !currentDraftId);
-  document.getElementById('lblConfirmSave').textContent = currentDraftId ? 'Lưu đè bản cũ' : 'Lưu lại';
+  updateSaveDialogState();
   openModal('modalSave');
   inp.focus();
   inp.select();
@@ -4091,47 +4181,74 @@ function openSaveDialog() {
 async function executeSave(asNew = false) {
   const name = document.getElementById('inpSaveName').value.trim();
   if (!name) return toast('Vui lòng nhập tên bản lưu!');
+  await refreshDraftCount();
+
+  let targetId = asNew ? null : currentDraftId;
+  if (asNew) {
+    // STRICT NO-DUPLICATE GUARD for Lưu mới
+    const dup = findDraftByName(name, null);
+    if (dup) {
+      updateSaveDialogState();
+      document.getElementById('inpSaveName').focus();
+      return toast(`Tên "${name}" đã tồn tại! Hãy đặt tên khác để Lưu mới.`);
+    }
+  } else {
+    const exactDup = findDraftByName(name, null);
+    if (exactDup) {
+      if (exactDup.mold !== currentMold) {
+        updateSaveDialogState();
+        return toast(`Tên "${name}" đã thuộc khuôn "${MOLD_LABELS[exactDup.mold] || exactDup.mold}"! Hãy đặt tên khác.`);
+      }
+      // Overwrite the matched same-mold draft cleanly (never create a duplicate!)
+      targetId = exactDup.id;
+    }
+  }
+
   const payload = collectPayload(currentMold);
+  const isOverwrite = Boolean(targetId);
+
   if (isCloudMode) {
     const list = getLocalDrafts();
     const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    if (!asNew && currentDraftId) {
-      const idx = list.findIndex(x => x.id === currentDraftId);
-      if (idx >= 0) {
-        list[idx] = { ...list[idx], mold: currentMold, name, payload, updated_at: now };
-      } else {
-        const nid = Date.now();
-        list.unshift({ id: nid, mold: currentMold, name, payload, updated_at: now });
-        currentDraftId = nid;
-      }
+    let savedId = targetId;
+    if (targetId) {
+      const idx = list.findIndex(x => String(x.id) === String(targetId));
+      const updated = { ...(idx >= 0 ? list[idx] : {}), id: targetId, mold: currentMold, name, payload, updated_at: now };
+      if (idx >= 0) list.splice(idx, 1);
+      list.unshift(updated); // Move updated draft to top
     } else {
-      const nid = Date.now();
-      list.unshift({ id: nid, mold: currentMold, name, payload, updated_at: now });
-      currentDraftId = nid;
+      savedId = Date.now();
+      list.unshift({ id: savedId, mold: currentMold, name, payload, updated_at: now });
     }
-    setLocalDrafts(list);
-    currentDraftName = name;
+    if (!setLocalDrafts(list)) return;
+    setActiveMoldDraft(currentMold, savedId, name);
     closeModal('modalSave');
     await refreshDraftCount();
-    toast(asNew ? `Đã lưu bản mới: ${name}` : `Đã lưu: ${name}`);
+    toast(isOverwrite ? `Đã lưu đè bản: ${name}` : `Đã lưu bản mới: ${name}`);
     return;
   }
-  const res = await fetch('/api/drafts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: asNew ? null : currentDraftId, mold: currentMold, name, payload }),
-  });
-  const d = await res.json();
-  currentDraftId = d.id;
-  currentDraftName = name;
-  closeModal('modalSave');
-  await refreshDraftCount();
-  toast(asNew ? `Đã lưu bản mới: ${name}` : `Đã lưu: ${name}`);
+
+  try {
+    const res = await fetch('/api/drafts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: targetId, mold: currentMold, name, payload }),
+    });
+    const d = await res.json();
+    if (!res.ok) return toast(d.error || 'Lỗi lưu bản nháp!');
+    setActiveMoldDraft(currentMold, d.id, name);
+    closeModal('modalSave');
+    await refreshDraftCount();
+    toast(isOverwrite ? `Đã lưu đè bản: ${name}` : `Đã lưu bản mới: ${name}`);
+  } catch (err) {
+    toast('Lỗi lưu bản nháp: ' + err.message);
+  }
 }
 
 document.getElementById('btnSaveDraft').onclick = openSaveDialog;
 document.getElementById('btnConfirmSave').onclick = () => executeSave(false);
 document.getElementById('btnSaveAsNew').onclick = () => executeSave(true);
+document.getElementById('inpSaveName').oninput = updateSaveDialogState;
 document.getElementById('inpSaveName').onkeydown = (e) => {
   if (e.key === 'Enter') { e.preventDefault(); executeSave(false); }
 };
@@ -4203,6 +4320,13 @@ function renderDraftList() {
           renderDraftList();
           return;
         }
+        // Prevent renaming to an already-existing draft name!
+        const dup = findDraftByName(newName, b.dataset.id);
+        if (dup) {
+          toast(`Tên "${newName}" đã tồn tại! Vui lòng chọn tên khác.`);
+          renderDraftList();
+          return;
+        }
         try {
           if (isCloudMode) {
             const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -4216,8 +4340,12 @@ function renderDraftList() {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ name: newName }),
             });
-            if (!res.ok) throw new Error('Không đổi tên được');
+            const rj = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(rj.error || 'Không đổi tên được');
           }
+          Object.keys(draftByMold).forEach(m => {
+            if (String(draftByMold[m]?.id) === String(b.dataset.id)) draftByMold[m].name = newName;
+          });
           if (String(b.dataset.id) === String(currentDraftId)) {
             currentDraftName = newName;
           }
@@ -4248,8 +4376,7 @@ function renderDraftList() {
         const r = await fetch(`/api/drafts/${b.dataset.id}`);
         d = await r.json();
       }
-      currentDraftId = d.id;
-      currentDraftName = d.name;
+      setActiveMoldDraft(d.mold, d.id, d.name);
       switchMold(d.mold);
       applyPayload(d.mold, d.payload);
       closeModal('modalDrafts');

@@ -525,17 +525,25 @@ class Handler(BaseHTTPRequestHandler):
 
         m_ren = re.match(r'^/api/drafts/(\d+)/rename$', path)
         if m_ren:
+            did = int(m_ren.group(1))
             new_name = str(data.get('name') or '').strip()
             if not new_name:
                 return self._send_json({'ok': False, 'error': 'Tên không được để trống'}, 400)
             conn = get_db()
+            dup = conn.execute(
+                'SELECT id FROM drafts WHERE lower(trim(name))=lower(trim(?)) AND id!=?',
+                (new_name, did),
+            ).fetchone()
+            if dup:
+                conn.close()
+                return self._send_json({'ok': False, 'error': f'Tên "{new_name}" đã tồn tại!'}, 409)
             conn.execute(
                 'UPDATE drafts SET name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
-                (new_name, int(m_ren.group(1))),
+                (new_name, did),
             )
             conn.commit()
             conn.close()
-            return self._send_json({'ok': True, 'id': int(m_ren.group(1)), 'name': new_name})
+            return self._send_json({'ok': True, 'id': did, 'name': new_name})
 
         if path == '/api/drafts':
             conn = get_db()
@@ -544,6 +552,13 @@ class Handler(BaseHTTPRequestHandler):
             name = (data.get('name') or 'Chưa đặt tên').strip()
             payload = json.dumps(data.get('payload', {}), ensure_ascii=False)
             if draft_id:
+                dup = conn.execute(
+                    'SELECT id FROM drafts WHERE lower(trim(name))=lower(trim(?)) AND id!=?',
+                    (name, int(draft_id)),
+                ).fetchone()
+                if dup:
+                    conn.close()
+                    return self._send_json({'ok': False, 'error': f'Tên "{name}" đã tồn tại!'}, 409)
                 conn.execute(
                     'UPDATE drafts SET mold=?, name=?, payload=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
                     (mold, name, payload, int(draft_id)),
@@ -551,6 +566,13 @@ class Handler(BaseHTTPRequestHandler):
                 conn.commit()
                 conn.close()
                 return self._send_json({'id': int(draft_id)})
+            dup = conn.execute(
+                'SELECT id FROM drafts WHERE lower(trim(name))=lower(trim(?))',
+                (name,),
+            ).fetchone()
+            if dup:
+                conn.close()
+                return self._send_json({'ok': False, 'error': f'Tên "{name}" đã tồn tại! Hãy đổi tên khác hoặc chọn Lưu đè.'}, 409)
             cur = conn.execute(
                 'INSERT INTO drafts (mold, name, payload) VALUES (?,?,?)',
                 (mold, name, payload),
