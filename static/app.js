@@ -5273,9 +5273,11 @@ async function initGoogleSheets() {
   }
   if (gsState.url) {
     const ok = await gsConnect(true);
-    if (ok && gsState.activeSheet) {
+    // ONLY auto-load from Google Sheets when opening a fresh invite link (?gs_url=...).
+    // On normal F5 / reload, NEVER overwrite what the user currently has open!
+    if (ok && qUrl && gsState.activeSheet) {
       await gsLoadActiveSheet(gsState.activeSheet, true);
-      if (qUrl) toast(`Đã tự động kết nối Google Sheets · Tab "${gsState.activeSheet}"!`);
+      toast(`Đã tự động kết nối Google Sheets · Tab "${gsState.activeSheet}"!`);
     }
   }
   gsUpdateTopbarUI();
