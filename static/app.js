@@ -1371,10 +1371,15 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       const recalcTongTrang = () => {
         const totEl = tr.querySelector('[data-k="tong_trang"]');
         if (!totEl) return;
-        const st = parseInt(String(tr.querySelector('[data-k="so_trang"]')?.value || '').replace(/\D/g, ''), 10) || 0;
-        const sb = parseInt(String(tr.querySelector('[data-k="so_ban"]')?.value || '').replace(/\D/g, ''), 10) || 0;
+        const stRaw = String(tr.querySelector('[data-k="so_trang"]')?.value || '').trim();
+        const sbRaw = String(tr.querySelector('[data-k="so_ban"]')?.value || '').trim();
+        const st = parseInt(stRaw.replace(/\D/g, ''), 10) || 0;
+        const sb = parseInt(sbRaw.replace(/\D/g, ''), 10) || 0;
         if (st > 0 && sb > 0) {
           totEl.value = padTwoDigit(st * sb);
+          autoResize(totEl);
+        } else if (!stRaw || !sbRaw) {
+          totEl.value = '';
           autoResize(totEl);
         }
       };

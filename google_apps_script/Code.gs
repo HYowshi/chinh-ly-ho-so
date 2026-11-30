@@ -955,9 +955,9 @@ function handleCloneAllToMaster(body) {
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       if (!r || r.is_group) continue;
-      var skh = String(r.so_ky_hieu || r.so_dvbq || '').trim();
-      var ty = String(r.trich_yeu || r.ten_dvbq || r.noi_dung || '').trim();
-      var nt = String(r.ngay_thang || r.ngay || '').trim();
+      var skh = String(r.so_ky_hieu || r.so_hoso || r.so_dvbq || '').trim();
+      var ty = String(r.trich_yeu || r.tieu_de || r.ten_dvbq || r.noi_dung || '').trim();
+      var nt = String(r.ngay_thang || r.thoi_gian || r.ngay || '').trim();
       if (!skh && !ty && !nt) continue;
       addedFromTab++;
       mergedRows.push({

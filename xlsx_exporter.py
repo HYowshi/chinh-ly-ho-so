@@ -4,8 +4,15 @@ Zero external dependencies — outputs real OOXML .xlsx with Times New Roman,
 merged title headers, full thin borders, wrap text, column widths, and A4 print setup.
 """
 import io
+import re
 import zipfile
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape as _raw_escape
+
+_XML_ILLEGAL_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
+
+
+def escape(s):
+    return _raw_escape(_XML_ILLEGAL_RE.sub('', str(s or '')))
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">

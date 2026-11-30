@@ -5,6 +5,7 @@ Times New Roman typography, automatic Word STT numbering (1., 2., 3.), and cente
 """
 import copy
 import io
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -192,6 +193,13 @@ def _get_first_rpr(p_elem):
     return None
 
 
+_XML_ILLEGAL_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
+
+
+def _clean_xml_text(text):
+    return _XML_ILLEGAL_RE.sub('', str(text))
+
+
 def _set_para_text(p_elem, text, strip_numpr=False):
     rpr = _get_first_rpr(p_elem)
     ppr = p_elem.find(f'{W}pPr')
@@ -205,10 +213,11 @@ def _set_para_text(p_elem, text, strip_numpr=False):
             p_elem.remove(child)
 
     if text is not None and str(text) != '':
+        clean = _clean_xml_text(text)
         run = ET.SubElement(p_elem, f'{W}r')
         if rpr is not None:
             run.append(rpr)
-        lines = str(text).split('\n')
+        lines = clean.split('\n')
         for idx, line in enumerate(lines):
             if idx > 0:
                 ET.SubElement(run, f'{W}br')
