@@ -435,6 +435,8 @@ function switchMold(mold) {
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
   document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay') ? 'inline-flex' : 'none';
+  const dupIncWrap = document.getElementById('dupAutoIncWrap');
+  if (dupIncWrap) dupIncWrap.style.display = (mold === 'mlvb' || mold === 'mlhs') ? 'inline-flex' : 'none';
   const colGrp = document.getElementById('colCtrlGroup');
   if (colGrp) colGrp.style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnAddCol').style.display = isTableMold ? 'inline-flex' : 'none';
@@ -2394,19 +2396,47 @@ document.getElementById('btnAddGroup').onclick = () => {
   recordSnapshot(true);
 };
 
+function incrementCodeNumber(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/^(\d+)(.*)$/);
+  if (!m) return s;
+  const origLen = m[1].length;
+  const nextNum = String(parseInt(m[1], 10) + 1);
+  const padded = (m[1].startsWith('0') && origLen > 1) ? nextNum.padStart(origLen, '0') : nextNum;
+  return padded + m[2];
+}
+
+// Remember "+1 số khi nhân bản" preference
+const chkDupIncEl = document.getElementById('chkDupInc');
+if (chkDupIncEl) {
+  try { chkDupIncEl.checked = localStorage.getItem('chinhly_dup_inc') === '1'; } catch (_) {}
+  chkDupIncEl.onchange = () => {
+    try { localStorage.setItem('chinhly_dup_inc', chkDupIncEl.checked ? '1' : '0'); } catch (_) {}
+  };
+}
+
 function duplicateLast() {
+  const shouldInc = Boolean(document.getElementById('chkDupInc')?.checked);
   if (currentMold === 'mlvb') {
     const rows = document.querySelectorAll('#mlvbBody tr');
     if (!rows.length) return addMlvbRow({}, 'so_ky_hieu');
     const last = readMlvbRow(rows[rows.length - 1]);
-    addMlvbRow({ ...last }, 'trich_yeu');
-    toast('Đã nhân bản dòng cuối!');
+    const nextRow = { ...last };
+    if (shouldInc && nextRow.so_ky_hieu) {
+      nextRow.so_ky_hieu = incrementCodeNumber(nextRow.so_ky_hieu);
+    }
+    addMlvbRow(nextRow, 'trich_yeu');
+    toast(shouldInc && nextRow.so_ky_hieu ? `Đã nhân bản dòng (${nextRow.so_ky_hieu})!` : 'Đã nhân bản dòng cuối!');
   } else if (currentMold === 'mlhs') {
     const rows = document.querySelectorAll('#mlhsBody tr');
     if (!rows.length) return addMlhsRow({}, true);
     const last = readMlvbRow(rows[rows.length - 1]);
-    addMlhsRow({ ...last }, true);
-    toast('Đã nhân bản dòng cuối!');
+    const nextRow = { ...last };
+    if (shouldInc && nextRow.so_hoso) {
+      nextRow.so_hoso = incrementCodeNumber(nextRow.so_hoso);
+    }
+    addMlhsRow(nextRow, true);
+    toast(shouldInc && nextRow.so_hoso ? `Đã nhân bản hồ sơ (${nextRow.so_hoso})!` : 'Đã nhân bản dòng cuối!');
   } else if (currentMold === 'hop') {
     const rows = document.querySelectorAll('#hopBody tr');
     const last = rows[rows.length - 1];
