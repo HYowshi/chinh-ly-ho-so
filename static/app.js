@@ -2531,14 +2531,58 @@ document.addEventListener('mouseup', () => {
   }
 });
 
-// Copy multi-cell selection as TSV (compatible with Excel & Word)
+// Copy: multi-cell selection as TSV, OR entire focused table cell when caret is blinking (no text highlighted)
 document.addEventListener('copy', (e) => {
-  if (!isMultiSelected()) return;
-  e.preventDefault();
-  const grid = getSelectedCells();
-  const tsv = grid.map(row => row.map(cell => cell.area.value.replace(/\t/g, ' ')).join('\t')).join('\n');
-  e.clipboardData.setData('text/plain', tsv);
-  toast(`Đã copy ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
+  if (isMultiSelected()) {
+    e.preventDefault();
+    const grid = getSelectedCells();
+    const tsv = grid.map(row => row.map(cell => cell.area.value.replace(/\t/g, ' ')).join('\t')).join('\n');
+    e.clipboardData.setData('text/plain', tsv);
+    toast(`Đã copy ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
+    return;
+  }
+  const el = document.activeElement;
+  if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.closest('.word-table td, .word-table th')) {
+    const hasTextSel = (typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd);
+    if (!hasTextSel) {
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', el.value || '');
+      toast('Đã sao chép ô!');
+    }
+  }
+});
+
+// Cut: multi-cell selection as TSV + clear, OR entire focused table cell when caret is blinking (no text highlighted)
+document.addEventListener('cut', (e) => {
+  if (isMultiSelected()) {
+    e.preventDefault();
+    recordSnapshot(true);
+    const grid = getSelectedCells();
+    const tsv = grid.map(row => row.map(cell => cell.area.value.replace(/\t/g, ' ')).join('\t')).join('\n');
+    e.clipboardData.setData('text/plain', tsv);
+    grid.forEach(row => row.forEach(cell => {
+      cell.area.value = '';
+      cell.area.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
+    saveLocal();
+    recordSnapshot(true);
+    toast(`Đã cắt ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
+    return;
+  }
+  const el = document.activeElement;
+  if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.closest('.word-table td, .word-table th')) {
+    const hasTextSel = (typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd);
+    if (!hasTextSel) {
+      e.preventDefault();
+      recordSnapshot(true);
+      e.clipboardData.setData('text/plain', el.value || '');
+      el.value = '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      saveLocal();
+      recordSnapshot(true);
+      toast('Đã cắt ô!');
+    }
+  }
 });
 
 // Paste into multi-cell selection (fill all selected cells if 1 value, or paste matrix!)
