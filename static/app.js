@@ -4662,17 +4662,59 @@ function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao ti�
   }
 }
 
-async function gsCallApi(body) {
-  if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
-  // Route through our own backend proxy (/api/gsheets_proxy) to eliminate all browser CORS issues
-  const res = await fetch('/api/gsheets_proxy', {
+async function gsCallDirectBrowser(body) {
+  // Google Apps Script Web Apps (Anyone) support direct browser POST with text/plain (zero CORS preflight & no 25s serverless timeout!)
+  const res = await fetch(gsState.url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: gsState.url, body }),
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: JSON.stringify(body),
+    redirect: 'follow',
   });
-  const json = await res.json();
+  const text = await res.text();
+  let json;
+  try { json = JSON.parse(text); } catch (_) {
+    throw new Error('Apps Script trả về trang HTML thay vì JSON. Hãy kiểm tra quyền truy cập đã chọn "Bất kỳ ai (Anyone)" chưa!');
+  }
   if (!json.ok) throw new Error(json.error || 'Lỗi từ Google Sheets');
   return json;
+}
+
+async function gsCallApi(body) {
+  if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
+  const isHeavy = body && (body.action === 'clone_all_to_master' || body.action === 'scan_duplicates');
+
+  // For heavy multi-tab operations, try direct browser fetch first so long-running Apps Script never hits serverless timeout
+  if (isHeavy) {
+    try {
+      return await gsCallDirectBrowser(body);
+    } catch (_) {
+      // Fall back to backend proxy if browser blocked redirect/CORS
+    }
+  }
+
+  // Standard path: backend proxy (/api/gsheets_proxy, 55s timeout), with automatic direct-browser fallback on timeout!
+  try {
+    const res = await fetch('/api/gsheets_proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: gsState.url, body }),
+    });
+    const json = await res.json();
+    if (!json.ok) {
+      const errMsg = String(json.error || '');
+      if (errMsg.toLowerCase().includes('timed out') || errMsg.toLowerCase().includes('timeout')) {
+        return await gsCallDirectBrowser(body);
+      }
+      throw new Error(errMsg || 'Lỗi từ Google Sheets');
+    }
+    return json;
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (msg.toLowerCase().includes('timed out') || msg.toLowerCase().includes('timeout') || msg.includes('504')) {
+      return await gsCallDirectBrowser(body);
+    }
+    throw err;
+  }
 }
 
 function gsRenderSheetOptions() {

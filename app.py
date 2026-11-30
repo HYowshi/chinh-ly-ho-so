@@ -496,7 +496,7 @@ class Handler(BaseHTTPRequestHandler):
                     headers={'Content-Type': 'text/plain; charset=utf-8'},
                     method='POST',
                 )
-                with urllib.request.urlopen(req, timeout=25) as resp:
+                with urllib.request.urlopen(req, timeout=55) as resp:
                     raw = resp.read().decode('utf-8', errors='replace')
                 try:
                     parsed = json.loads(raw)

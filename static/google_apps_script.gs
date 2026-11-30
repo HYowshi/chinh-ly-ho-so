@@ -642,11 +642,8 @@ function handleLoadSheet(sheetName) {
   var sh = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
   if (!sh) return { ok: false, error: 'Không tìm thấy Tab "' + sheetName + '"' };
   var data = readSheetData(sh);
-  if (data.mold === 'mlvb') {
-    var scan = handleScanAllDuplicates(sh.getName(), false);
-    data.cross_conflicts = scan.conflicts || [];
-    data.total_sheets_scanned = scan.total_sheets_scanned || 1;
-  }
+  // Skip expensive full-spreadsheet cross-tab scan on regular load so loading finishes in 1-2s instead of timing out!
+  // Users can run "Quét trùng tất cả Tab" or "Gộp tất cả Tab lọc trùng" whenever needed.
   return data;
 }
 
@@ -922,11 +919,6 @@ function handleSyncSheet(body) {
     lock.releaseLock();
   }
 
-  if (resultObj && resultObj.ok && mold === 'mlvb') {
-    var scan = handleScanAllDuplicates(resultObj.sheet_name, false);
-    resultObj.cross_conflicts = scan.conflicts || [];
-    resultObj.total_sheets_scanned = scan.total_sheets_scanned || 1;
-  }
   return resultObj;
 }
 
