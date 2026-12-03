@@ -267,17 +267,24 @@ function doPost(e) {
 
 function handleListSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  // 1 single RPC call to fetch metadata for ALL 200+ tabs at once (replaces 600+ slow per-tab RPC calls!)
+  var allProps = {};
+  try { allProps = getSheetMetaStore().getProperties() || {}; } catch (_) {}
+
   var sheets = ss.getSheets().map(function(sh) {
-    var meta = loadSheetMeta(sh);
+    var name = sh.getName();
+    var rawMeta = allProps['META_ID_' + sh.getSheetId()] || allProps['META_' + name];
+    var meta = {};
+    if (rawMeta) {
+      try { meta = JSON.parse(rawMeta); } catch (_) {}
+    }
     var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
-    var det = detectHeaderRow(sh, mold);
-    var rowCount = Math.max(0, sh.getLastRow() - det.headerRow);
     return {
-      name: sh.getName(),
+      name: name,
       mold: mold,
       version: meta.version || 0,
       last_sync: meta.last_sync || '',
-      row_count: rowCount
+      row_count: (meta.row_count !== undefined) ? meta.row_count : -1
     };
   });
   return {

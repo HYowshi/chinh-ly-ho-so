@@ -1459,10 +1459,16 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
 function batchAutoResize(container) {
   if (!container) return;
   requestAnimationFrame(() => {
-    const tas = [...container.querySelectorAll('textarea')];
-    tas.forEach(ta => { ta.style.height = 'auto'; });
-    const heights = tas.map(ta => Math.max(24, ta.scrollHeight));
-    tas.forEach((ta, i) => { ta.style.height = heights[i] + 'px'; });
+    // Fast-path for 200+ row tables: skip short single-line cells (e.g. '01', 'BC', '07', '23/05/2016')
+    // to eliminate ~80% of forced layout reads on big sheets!
+    const allTas = [...container.querySelectorAll('textarea')];
+    const tallTas = allTas.filter(ta => {
+      const v = ta.value || '';
+      return v.length > 22 || v.indexOf('\n') >= 0;
+    });
+    tallTas.forEach(ta => { ta.style.height = 'auto'; });
+    const heights = tallTas.map(ta => Math.max(24, ta.scrollHeight));
+    tallTas.forEach((ta, i) => { ta.style.height = heights[i] + 'px'; });
   });
 }
 
@@ -4877,16 +4883,34 @@ async function gsCallApi(body) {
 function gsRenderSheetOptions() {
   const sel = document.getElementById('selGsSheet');
   if (!sel) return;
-  sel.innerHTML = gsState.sheets.map(s => {
+  const q = (document.getElementById('inpGsTabSearch')?.value || '').trim().toLowerCase();
+  const allSheets = gsState.sheets || [];
+  const filtered = q
+    ? allSheets.filter(s => (s.name || '').toLowerCase().includes(q))
+    : allSheets;
+  const cntEl = document.getElementById('gsTabFilterCount');
+  if (cntEl) {
+    cntEl.textContent = q
+      ? `Hiện ${filtered.length} / ${allSheets.length} Tab`
+      : `${allSheets.length} Tab`;
+  }
+  if (!filtered.length) {
+    sel.innerHTML = `<option value="">Không tìm thấy Tab khớp "${esc(q)}"</option>`;
+    return;
+  }
+  sel.innerHTML = filtered.map(s => {
     const mName = MOLD_LABELS[s.mold] || s.mold;
+    const rowTxt = (typeof s.row_count === 'number' && s.row_count >= 0) ? ` · ${s.row_count} dòng` : '';
     const selected = s.name === gsState.activeSheet ? 'selected' : '';
-    return `<option value="${esc(s.name)}" ${selected}>${esc(s.name)} (${esc(mName)} · ${s.row_count} dòng)</option>`;
+    return `<option value="${esc(s.name)}" ${selected}>${esc(s.name)} (${esc(mName)}${rowTxt})</option>`;
   }).join('');
   // Do NOT auto-arm autoSync on an unloaded tab — user must click "Tải từ Sheet" first!
-  if (!gsState.activeSheet && gsState.sheets.length) {
-    sel.value = gsState.sheets[0].name;
+  if (!gsState.activeSheet && filtered.length) {
+    sel.value = filtered[0].name;
   }
 }
+
+document.getElementById('inpGsTabSearch')?.addEventListener('input', gsRenderSheetOptions);
 
 async function gsConnect(silent = false) {
   const urlInp = document.getElementById('inpGsUrl');
