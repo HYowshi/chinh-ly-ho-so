@@ -394,15 +394,16 @@ function normalizeDocNumber(skh) {
   return num + m[2];
 }
 
+const SUPPORTS_FIELD_SIZING = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+
 function autoResize(el) {
   if (!el) return;
-  const curH = el.clientHeight;
-  if (el.scrollHeight > curH) {
-    el.style.height = Math.max(24, el.scrollHeight) + 'px';
-  } else if (curH > 26) {
-    el.style.height = 'auto';
-    el.style.height = Math.max(24, el.scrollHeight) + 'px';
+  if (SUPPORTS_FIELD_SIZING) {
+    if (el.style.height) el.style.height = '';
+    return;
   }
+  el.style.height = 'auto';
+  el.style.height = Math.max(24, el.scrollHeight + 2) + 'px';
 }
 
 function esc(s) {
@@ -1458,15 +1459,18 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
 
 function batchAutoResize(container) {
   if (!container) return;
+  if (SUPPORTS_FIELD_SIZING) {
+    container.querySelectorAll('textarea').forEach(ta => {
+      if (ta.style.height) ta.style.height = '';
+    });
+    return;
+  }
   requestAnimationFrame(() => {
     const tas = [...container.querySelectorAll('textarea')];
-    // Pass 1 (write): clear previous inline height where set
-    tas.forEach(ta => { if (ta.style.height) ta.style.height = 'auto'; });
-    // Pass 2 (single batched read): measure EVERY non-empty cell so narrow columns NEVER clip wrapped text!
-    const heights = tas.map(ta => (ta.value ? Math.max(24, ta.scrollHeight) : 24));
-    // Pass 3 (write): apply exact wrapped height
+    tas.forEach(ta => { ta.style.height = 'auto'; });
+    const heights = tas.map(ta => (ta.value ? Math.max(24, ta.scrollHeight + 2) : 24));
     tas.forEach((ta, i) => {
-      if (heights[i] > 24 || ta.style.height) ta.style.height = heights[i] + 'px';
+      ta.style.height = heights[i] + 'px';
     });
   });
 }

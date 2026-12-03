@@ -483,9 +483,13 @@ body {
   resize: none;
   overflow: hidden;
   display: block;
+  field-sizing: content;
+  min-height: 26px;
+  height: auto;
   white-space: pre-wrap;
   word-wrap: break-word;
   overflow-wrap: anywhere;
+  box-sizing: border-box;
 }
 .title-lg { font-size: 16pt; }
 .title-input:hover { border-color: #cbd5e1; background: #f8fafc; }
@@ -547,9 +551,13 @@ body {
   resize: none;
   overflow: hidden;
   display: block;
+  field-sizing: content;
+  min-height: 22px;
+  height: auto;
   white-space: pre-wrap;
   word-wrap: break-word;
   overflow-wrap: anywhere;
+  box-sizing: border-box;
 }
 .th-area:hover { background: #f8fafc; }
 .th-area:focus { outline: none; background: #eff6ff; }
@@ -587,6 +595,9 @@ body {
   resize: none;
   overflow: hidden;
   display: block;
+  field-sizing: content;
+  min-height: 24px;
+  height: auto;
   white-space: pre-wrap;
   word-wrap: break-word;
   overflow-wrap: anywhere;
@@ -647,8 +658,12 @@ body.is-selecting-cells {
   resize: none;
   overflow: hidden;
   display: block;
+  field-sizing: content;
+  min-height: 28px;
+  height: auto;
   white-space: pre-wrap;
   word-wrap: break-word;
+  box-sizing: border-box;
 }
 .bia-input:hover { border-color: #93c5fd; }
 .bia-input:focus { outline: none; border-color: #2563eb; background: #eff6ff; }
