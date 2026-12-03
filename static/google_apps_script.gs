@@ -792,6 +792,7 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   meta.mold = mold;
   meta.version = newVersion;
   meta.last_sync = stamp;
+  meta.row_count = matrix.length;
   saveSheetMeta(sh, meta);
   return { version: newVersion, last_sync: stamp };
 }
@@ -1007,6 +1008,15 @@ function handleCloneAllToMaster(body) {
     if (!targetSh) {
       targetSh = ss.insertSheet(targetName);
     } else {
+      // KHÓA AN TOÀN TUYỆT ĐỐI: KHÔNG BAO GIỜ xóa/ghi đè Tab dữ liệu thật!
+      var existingMeta = loadSheetMeta(targetSh);
+      var isSafeMaster = Boolean(existingMeta && existingMeta.is_clone_master) || targetName === 'TONG_HOP_LOC_TRUNG';
+      if (!isSafeMaster && targetSh.getLastRow() > 0) {
+        return {
+          ok: false,
+          error: '⛔ Đã chặn để bảo vệ dữ liệu: Tab "' + targetName + '" đang chứa dữ liệu gốc! Hãy đặt tên Tab mới khác (vd: TONG_HOP_LOC_TRUNG).'
+        };
+      }
       targetSh.clear();
     }
 
@@ -1066,9 +1076,11 @@ function handleCloneAllToMaster(body) {
       dataRng.setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
     }
 
-    // Lưu metadata để web app nhận diện đây là bảng MLVB chuẩn
-    setSheetMeta(targetSh, {
+    // Lưu metadata để web app nhận diện đây là bảng MLVB tổng hợp an toàn
+    saveSheetMeta(targetSh, {
       mold: 'mlvb',
+      is_clone_master: true,
+      row_count: mergedRows.length,
       version: 1,
       last_sync: userName + ' · ' + ts,
       title1: 'TỔNG HỢP TẤT CẢ CÁC TAB — LỌC TRÙNG',
