@@ -5063,6 +5063,7 @@ document.getElementById('gsTabList')?.addEventListener('click', (e) => {
   item.classList.add('active');
   item.setAttribute('aria-selected', 'true');
   gsUpdateSelectedPill(name);
+  gsCloseRenameBar();
 });
 document.getElementById('gsTabList')?.addEventListener('dblclick', (e) => {
   const item = e.target.closest('.gs-tab-item');
@@ -5194,6 +5195,102 @@ document.addEventListener('click', (e) => {
   const pop = document.getElementById('gsColorPopover');
   if (!pop || pop.classList.contains('hidden')) return;
   if (!e.target.closest('.gs-color-wrap')) gsCloseColorPopover();
+});
+
+let _gsRenamingOldName = '';
+
+function gsCloseRenameBar() {
+  _gsRenamingOldName = '';
+  document.getElementById('gsRenameBar')?.classList.add('hidden');
+}
+
+function gsOpenRenameBar() {
+  const bar = document.getElementById('gsRenameBar');
+  const inp = document.getElementById('inpGsRenameTab');
+  if (!bar || !inp) return;
+  const curName = document.getElementById('selGsSheet')?.value || '';
+  if (!curName) return toast('Hãy chọn 1 Tab trước!');
+  gsCloseColorPopover();
+  if (!bar.classList.contains('hidden') && _gsRenamingOldName === curName) {
+    gsCloseRenameBar();
+    return;
+  }
+  _gsRenamingOldName = curName;
+  inp.value = curName;
+  bar.classList.remove('hidden');
+  inp.focus();
+  inp.select();
+}
+
+async function gsConfirmRenameTab() {
+  const inp = document.getElementById('inpGsRenameTab');
+  const oldName = _gsRenamingOldName || document.getElementById('selGsSheet')?.value || '';
+  const newName = (inp?.value || '').trim();
+  if (!oldName) return toast('Chưa chọn Tab cần đổi tên!');
+  if (!newName) return toast('Tên Tab mới không được để trống!');
+  if (newName.length > 100) return toast('Tên Tab tối đa 100 ký tự!');
+  if (newName === oldName) {
+    gsCloseRenameBar();
+    return;
+  }
+  const dup = (gsState.sheets || []).some(
+    s => s.name !== oldName && (s.name || '').toLowerCase() === newName.toLowerCase()
+  );
+  if (dup) return toast(`Tên Tab "${newName}" đã tồn tại trong file!`);
+
+  const btnSave = document.getElementById('btnGsConfirmRename');
+  if (btnSave) { btnSave.disabled = true; btnSave.textContent = 'Đang lưu...'; }
+  try {
+    const reqBody = {
+      action: 'rename_sheet',
+      old_name: oldName,
+      new_name: newName,
+    };
+    try {
+      await gsCallApi(reqBody);
+    } catch (firstErr) {
+      const m1 = String(firstErr?.message || '');
+      if (m1.includes('Unknown action') || m1.toLowerCase().includes('fetch') || m1.includes('502') || m1.includes('503')) {
+        await new Promise(r => setTimeout(r, 450));
+        await gsCallApi(reqBody);
+      } else {
+        throw firstErr;
+      }
+    }
+
+    const sheet = (gsState.sheets || []).find(s => s.name === oldName);
+    if (sheet) sheet.name = newName;
+    const sel = document.getElementById('selGsSheet');
+    if (sel && sel.value === oldName) sel.value = newName;
+    if (gsState.activeSheet === oldName) {
+      gsState.activeSheet = newName;
+      gsSaveConfig();
+      gsUpdateTopbarUI();
+    }
+    if (gsState.loadedSheet === oldName) gsState.loadedSheet = newName;
+
+    gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);
+    gsCloseRenameBar();
+    gsRenderSheetOptions();
+    toast(`Đã đổi tên Tab thành "${newName}"!`);
+  } catch (err) {
+    const msg = String(err.message || '');
+    if (msg.includes('Unknown action')) {
+      toast('Cần cập nhật Apps Script lên bản v3.6 mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để đổi tên Tab!');
+    } else {
+      toast('Không đổi được tên Tab: ' + msg);
+    }
+  } finally {
+    if (btnSave) { btnSave.disabled = false; btnSave.textContent = 'Lưu tên'; }
+  }
+}
+
+document.getElementById('btnGsRenameTab')?.addEventListener('click', gsOpenRenameBar);
+document.getElementById('btnGsConfirmRename')?.addEventListener('click', gsConfirmRenameTab);
+document.getElementById('btnGsCancelRename')?.addEventListener('click', gsCloseRenameBar);
+document.getElementById('inpGsRenameTab')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); gsConfirmRenameTab(); }
+  else if (e.key === 'Escape') { e.preventDefault(); gsCloseRenameBar(); }
 });
 
 const GS_TABS_CACHE_KEY = 'chinhly_gsheets_tabs_cache_v1';

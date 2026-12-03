@@ -1,8 +1,9 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.5 — TOOL CHỈNH LÝ HỒ SƠ (SIÊU TỐC 200+ TAB + ĐỔI MÀU TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.6 — TOOL CHỈNH LÝ HỒ SƠ (200+ TAB + MÀU & ĐỔI TÊN TAB)
  * ============================================================================
- * CẢI TIẾN BẢN v3.5 (kế thừa trọn vẹn tốc độ & an toàn v3.4 + v3.3 + v3.2):
+ * CẢI TIẾN BẢN v3.6 (kế thừa trọn vẹn tốc độ & an toàn v3.5 + v3.4 + v3.3 + v3.2):
+ * - Đổi tên Tab trực tiếp từ Web App (`rename_sheet` -> `sh.setName`) có kiểm tra trùng tên & khóa bảo vệ, giữ nguyên 100% dữ liệu/màu/metadata.
  * - Đổi màu Tab trực tiếp từ Web App (`set_tab_color` -> `sh.setTabColor`) + cập nhật Cache tức thì (< 0.5s, an toàn 100%).
  * - Đọc màu Tab Google Sheets (`tab_color` chuẩn mã HEX) kèm `CacheService` 3 phút → hiển thị & lọc màu Tab ngay trên Web App mà 200+ Tab vẫn tải siêu nhanh!
  * - Tối ưu `list_sheets` cho file 200+ Tab: CHỈ gọi 2 lệnh API (`getSheets` + `getProperties`), KHÔNG gọi `getLastRow()` / `detectHeaderRow()` từng Tab.
@@ -272,10 +273,46 @@ function doPost(e) {
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(body.sheet_name || '', Boolean(body.paint_sheet)));
     if (action === 'clone_all_to_master') return jsonOut(handleCloneAllToMaster(body));
     if (action === 'set_tab_color') return jsonOut(handleSetTabColor(body));
+    if (action === 'rename_sheet') return jsonOut(handleRenameSheet(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
   }
+}
+
+function handleRenameSheet(body) {
+  var oldName = String((body && body.old_name) || '').trim();
+  var newName = String((body && body.new_name) || '').trim();
+  if (!oldName) return { ok: false, error: 'Thiếu tên Tab cần đổi' };
+  if (!newName) return { ok: false, error: 'Tên Tab mới không được để trống' };
+  if (newName.length > 100) return { ok: false, error: 'Tên Tab mới quá dài (tối đa 100 ký tự)' };
+  if (oldName === newName) return { ok: true, old_name: oldName, new_name: newName };
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(oldName);
+  if (!sh) return { ok: false, error: 'Không tìm thấy Tab: ' + oldName };
+
+  // Prevent duplicate sheet names (case-insensitive, matching Google Sheets rules)
+  var targetLower = newName.toLowerCase();
+  var curId = sh.getSheetId();
+  var allSheets = ss.getSheets();
+  for (var i = 0; i < allSheets.length; i++) {
+    if (allSheets[i].getSheetId() !== curId && allSheets[i].getName().toLowerCase() === targetLower) {
+      return { ok: false, error: 'Tên Tab "' + newName + '" đã tồn tại trong file!' };
+    }
+  }
+
+  try {
+    sh.setName(newName);
+  } catch (err) {
+    return { ok: false, error: 'Không thể đổi tên Tab (có thể Tab đang bị khóa bảo vệ hoặc chứa ký tự không hợp lệ): ' + String(err) };
+  }
+
+  return {
+    ok: true,
+    old_name: oldName,
+    new_name: newName
+  };
 }
 
 function handleSetTabColor(body) {
