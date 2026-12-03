@@ -5071,6 +5071,118 @@ document.getElementById('gsTabList')?.addEventListener('dblclick', (e) => {
   if (name) gsLoadActiveSheet(name, false);
 });
 
+const GS_PRESET_TAB_COLORS = [
+  '#ff0000', '#ff9900', '#ffff00', '#00ff00', '#00ffff',
+  '#4a86e8', '#0000ff', '#9900ff', '#ff00ff', '#999999',
+];
+
+function gsCloseColorPopover() {
+  document.getElementById('gsColorPopover')?.classList.add('hidden');
+}
+
+async function gsApplyTabColor(sheetName, hex) {
+  if (!sheetName) return toast('Hãy chọn 1 Tab trước!');
+  const sheet = (gsState.sheets || []).find(s => s.name === sheetName);
+  const prevHex = gsNormHex(sheet?.tab_color);
+  const nextHex = gsNormHex(hex);
+  gsCloseColorPopover();
+  if (prevHex === nextHex) return;
+
+  // Optimistic instant UI update (0ms)
+  if (sheet) sheet.tab_color = nextHex;
+  gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);
+  gsRenderSheetOptions();
+
+  try {
+    await gsCallApi({
+      action: 'set_tab_color',
+      sheet_name: sheetName,
+      color: nextHex,
+    });
+    toast(nextHex ? `Đã đổi màu Tab "${sheetName}"` : `Đã bỏ màu Tab "${sheetName}"`);
+  } catch (err) {
+    // Rollback on error
+    if (sheet) sheet.tab_color = prevHex;
+    gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);
+    gsRenderSheetOptions();
+    const msg = String(err.message || '');
+    if (msg.includes('Unknown action')) {
+      toast('Cần cập nhật Apps Script lên bản v3.5 mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để đổi màu Tab!');
+    } else {
+      toast('Không đổi được màu Tab: ' + msg);
+    }
+  }
+}
+
+function gsToggleColorPopover() {
+  const pop = document.getElementById('gsColorPopover');
+  if (!pop) return;
+  if (!pop.classList.contains('hidden')) {
+    pop.classList.add('hidden');
+    return;
+  }
+  const sheetName = document.getElementById('selGsSheet')?.value || '';
+  if (!sheetName) return toast('Hãy chọn 1 Tab trước!');
+  const sheet = (gsState.sheets || []).find(s => s.name === sheetName);
+  const curHex = gsNormHex(sheet?.tab_color);
+
+  // Collect distinct existing colors used in this spreadsheet (sorted by frequency)
+  const counts = new Map();
+  (gsState.sheets || []).forEach(s => {
+    const h = gsNormHex(s.tab_color);
+    if (h) counts.set(h, (counts.get(h) || 0) + 1);
+  });
+  const usedColors = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([h]) => h);
+
+  const usedHtml = usedColors.length
+    ? `<div>
+        <div class="gs-cp-lbl">Màu nhóm đang dùng (khớp chuẩn)</div>
+        <div class="gs-cp-swatches">${usedColors.map(h =>
+          `<button type="button" class="gs-cp-swatch ${h === curHex ? 'active' : ''}" data-hex="${h}" style="background:${h}" title="${h} (${counts.get(h)} Tab)"></button>`
+        ).join('')}</div>
+      </div>`
+    : '';
+
+  const presetHtml = `<div>
+    <div class="gs-cp-lbl">Bảng màu Google Sheets</div>
+    <div class="gs-cp-swatches">${GS_PRESET_TAB_COLORS.map(h =>
+      `<button type="button" class="gs-cp-swatch ${h === curHex ? 'active' : ''}" data-hex="${h}" style="background:${h}" title="${h}"></button>`
+    ).join('')}</div>
+  </div>`;
+
+  pop.innerHTML = `
+    <div class="gs-cp-head" title="${esc(sheetName)}">🎨 Màu Tab: ${esc(sheetName)}</div>
+    ${usedHtml}
+    ${presetHtml}
+    <div class="gs-cp-footer">
+      <label class="gs-cp-custom" title="Chọn màu tự do">
+        <input type="color" id="inpGsCustomColor" value="${curHex || '#00ff00'}" />
+        <span>Màu khác</span>
+      </label>
+      <button type="button" class="gs-cp-clear-btn" data-hex="">Bỏ màu</button>
+    </div>
+  `;
+  pop.classList.remove('hidden');
+
+  pop.querySelectorAll('[data-hex]').forEach(btn => {
+    btn.onclick = () => gsApplyTabColor(sheetName, btn.dataset.hex || '');
+  });
+  const customInp = pop.querySelector('#inpGsCustomColor');
+  if (customInp) {
+    customInp.onchange = () => gsApplyTabColor(sheetName, customInp.value);
+  }
+}
+
+document.getElementById('btnGsTabColor')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  gsToggleColorPopover();
+});
+document.addEventListener('click', (e) => {
+  const pop = document.getElementById('gsColorPopover');
+  if (!pop || pop.classList.contains('hidden')) return;
+  if (!e.target.closest('.gs-color-wrap')) gsCloseColorPopover();
+});
+
 const GS_TABS_CACHE_KEY = 'chinhly_gsheets_tabs_cache_v1';
 function gsSaveTabsCache(url, name, spUrl, sheets) {
   try {

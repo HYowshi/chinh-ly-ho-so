@@ -1,8 +1,9 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.4 — TOOL CHỈNH LÝ HỒ SƠ (SIÊU TỐC 200+ TAB + MÀU TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.5 — TOOL CHỈNH LÝ HỒ SƠ (SIÊU TỐC 200+ TAB + ĐỔI MÀU TAB)
  * ============================================================================
- * CẢI TIẾN BẢN v3.4 (kế thừa trọn vẹn tốc độ & an toàn v3.3 + v3.2):
+ * CẢI TIẾN BẢN v3.5 (kế thừa trọn vẹn tốc độ & an toàn v3.4 + v3.3 + v3.2):
+ * - Đổi màu Tab trực tiếp từ Web App (`set_tab_color` -> `sh.setTabColor`) + cập nhật Cache tức thì (< 0.5s, an toàn 100%).
  * - Đọc màu Tab Google Sheets (`tab_color` chuẩn mã HEX) kèm `CacheService` 3 phút → hiển thị & lọc màu Tab ngay trên Web App mà 200+ Tab vẫn tải siêu nhanh!
  * - Tối ưu `list_sheets` cho file 200+ Tab: CHỈ gọi 2 lệnh API (`getSheets` + `getProperties`), KHÔNG gọi `getLastRow()` / `detectHeaderRow()` từng Tab.
  * - Tách quét trùng khỏi `load_sheet` & `sync_sheet` → mở/lưu Tab < 1 giây, hết lỗi "read operation timed out".
@@ -270,10 +271,51 @@ function doPost(e) {
     if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(body.sheet_name || '', Boolean(body.paint_sheet)));
     if (action === 'clone_all_to_master') return jsonOut(handleCloneAllToMaster(body));
+    if (action === 'set_tab_color') return jsonOut(handleSetTabColor(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
   }
+}
+
+function handleSetTabColor(body) {
+  var sheetName = String((body && body.sheet_name) || '').trim();
+  if (!sheetName) return { ok: false, error: 'Thiếu tên Tab' };
+  var rawColor = String((body && body.color) || '').trim().toLowerCase();
+  var hex = '';
+  if (rawColor) {
+    if (/^#[0-9a-f]{6}$/.test(rawColor)) hex = rawColor;
+    else if (/^#[0-9a-f]{3}$/.test(rawColor)) hex = '#' + rawColor[1] + rawColor[1] + rawColor[2] + rawColor[2] + rawColor[3] + rawColor[3];
+    else return { ok: false, error: 'Mã màu không hợp lệ: ' + rawColor };
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(sheetName);
+  if (!sh) return { ok: false, error: 'Không tìm thấy Tab: ' + sheetName };
+
+  sh.setTabColor(hex || null);
+
+  // Update cached color map in-place so 200+ tab list stays instant for the whole team
+  try {
+    var cache = CacheService.getDocumentCache();
+    if (cache) {
+      var sid = String(sh.getSheetId());
+      var cachedRaw = cache.get('TAB_COLORS_V1');
+      if (cachedRaw) {
+        var colorMap = JSON.parse(cachedRaw);
+        if (colorMap && typeof colorMap === 'object') {
+          colorMap[sid] = hex;
+          cache.put('TAB_COLORS_V1', JSON.stringify(colorMap), 180);
+        }
+      }
+    }
+  } catch (_) {}
+
+  return {
+    ok: true,
+    sheet_name: sheetName,
+    tab_color: hex
+  };
 }
 
 function readSheetTabColorHex(sh) {

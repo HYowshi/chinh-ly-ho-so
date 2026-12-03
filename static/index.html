@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261203c" />
+  <link rel="stylesheet" href="/static/style.css?v=20261203d" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -898,6 +898,10 @@
             <div class="gs-tab-row">
               <div id="gsSelectedTabPill" class="gs-selected-pill" title="Tab đang chọn">Chưa chọn Tab</div>
               <div class="gs-tab-btns">
+                <div class="gs-color-wrap">
+                  <button type="button" class="btn btn-outline btn-xs" id="btnGsTabColor" title="Đổi màu nhãn Tab này trên Google Sheets">🎨 Đổi màu</button>
+                  <div id="gsColorPopover" class="gs-color-popover hidden"></div>
+                </div>
                 <button type="button" class="btn btn-primary btn-xs" id="btnGsLoadTab">Tải từ Sheet</button>
                 <button type="button" class="btn btn-save btn-xs" id="btnGsSyncNow">Đồng bộ ngay</button>
               </div>
@@ -992,6 +996,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261203c"></script>
+  <script src="/static/app.js?v=20261203d"></script>
 </body>
 </html>
