@@ -1,10 +1,10 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.3 — TOOL CHỈNH LÝ HỒ SƠ (SIÊU TỐC 200+ TAB & AN TOÀN TUYỆT ĐỐI)
+ * GOOGLE APPS SCRIPT BRIDGE v3.4 — TOOL CHỈNH LÝ HỒ SƠ (SIÊU TỐC 200+ TAB + MÀU TAB)
  * ============================================================================
- * CẢI TIẾN BẢN v3.3 (gộp trọn v3.2 + tối ưu 200+ Tab + khóa chống mất Sheet):
- * - Tối ưu `list_sheets` cho file 200+ Tab: CHỈ gọi đúng 2 lệnh API (`getSheets` + 1 lần `getProperties`),
- *   KHÔNG gọi `getLastRow()` / `detectHeaderRow()` từng Tab → tải 200+ Tab chỉ mất < 1 giây!
+ * CẢI TIẾN BẢN v3.4 (kế thừa trọn vẹn tốc độ & an toàn v3.3 + v3.2):
+ * - Đọc màu Tab Google Sheets (`tab_color` chuẩn mã HEX) kèm `CacheService` 3 phút → hiển thị & lọc màu Tab ngay trên Web App mà 200+ Tab vẫn tải siêu nhanh!
+ * - Tối ưu `list_sheets` cho file 200+ Tab: CHỈ gọi 2 lệnh API (`getSheets` + `getProperties`), KHÔNG gọi `getLastRow()` / `detectHeaderRow()` từng Tab.
  * - Tách quét trùng khỏi `load_sheet` & `sync_sheet` → mở/lưu Tab < 1 giây, hết lỗi "read operation timed out".
  * - Dùng `getValues()` + cắt nhanh `lenDiff` trong quét trùng & dò header (nhanh gấp 4 lần).
  * - KHÓA AN TOÀN TUYỆT ĐỐI: `Gộp tất cả Tab` từ chối ghi đè mọi Tab dữ liệu thật (chỉ làm mới Tab `is_clone_master`),
@@ -249,7 +249,7 @@ function doGet(e) {
   try {
     var p = (e && e.parameter) ? e.parameter : {};
     var action = p.action || 'ping';
-    if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets());
+    if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets(p.refresh === '1'));
     if (action === 'load_sheet') return jsonOut(handleLoadSheet(p.sheet || '', p.with_dup === '1'));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(p.sheet || '', false));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
@@ -264,7 +264,7 @@ function doPost(e) {
     var body = JSON.parse(raw);
     var action = body.action || 'ping';
 
-    if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets());
+    if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets(Boolean(body.refresh)));
     if (action === 'create_sheet') return jsonOut(handleCreateSheet(body));
     if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || '', Boolean(body.with_dup)));
     if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
@@ -276,28 +276,72 @@ function doPost(e) {
   }
 }
 
-function handleListSheets() {
+function readSheetTabColorHex(sh) {
+  try {
+    var hex = sh.getTabColor();
+    if (hex) return String(hex).toLowerCase();
+    if (typeof sh.getTabColorObject === 'function') {
+      var colObj = sh.getTabColorObject();
+      if (colObj && colObj.getColorType && colObj.getColorType() === SpreadsheetApp.ColorType.RGB) {
+        return String(colObj.asRgbColor().asHexString() || '').toLowerCase();
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
+function handleListSheets(forceRefreshColors) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  // 1 single RPC call to fetch metadata for ALL 200+ tabs at once (replaces 600+ slow per-tab RPC calls!)
+  // 1 single RPC call to fetch metadata for ALL 200+ tabs at once
   var allProps = {};
   try { allProps = getSheetMetaStore().getProperties() || {}; } catch (_) {}
 
-  var sheets = ss.getSheets().map(function(sh) {
+  var rawSheets = ss.getSheets();
+
+  // Read tab colors with 3-minute DocumentCache so 200+ tabs stay fast for the whole team
+  var colorMap = null;
+  var cache = null;
+  try {
+    cache = CacheService.getDocumentCache();
+    if (!forceRefreshColors && cache) {
+      var cachedRaw = cache.get('TAB_COLORS_V1');
+      if (cachedRaw) colorMap = JSON.parse(cachedRaw);
+    }
+  } catch (_) {}
+
+  var needSaveColors = false;
+  if (!colorMap || typeof colorMap !== 'object') {
+    colorMap = {};
+    needSaveColors = true;
+  }
+
+  var sheets = rawSheets.map(function(sh) {
     var name = sh.getName();
-    var rawMeta = allProps['META_ID_' + sh.getSheetId()] || allProps['META_' + name];
+    var sid = String(sh.getSheetId());
+    var rawMeta = allProps['META_ID_' + sid] || allProps['META_' + name];
     var meta = {};
     if (rawMeta) {
       try { meta = JSON.parse(rawMeta); } catch (_) {}
     }
     var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
+    if (colorMap[sid] === undefined) {
+      colorMap[sid] = readSheetTabColorHex(sh);
+      needSaveColors = true;
+    }
     return {
       name: name,
       mold: mold,
       version: meta.version || 0,
       last_sync: meta.last_sync || '',
-      row_count: (meta.row_count !== undefined) ? meta.row_count : -1
+      row_count: (meta.row_count !== undefined) ? meta.row_count : -1,
+      tab_color: colorMap[sid] || ''
     };
   });
+
+  if (needSaveColors && cache) {
+    try { cache.put('TAB_COLORS_V1', JSON.stringify(colorMap), 180); } catch (_) {}
+  }
+
   return {
     ok: true,
     spreadsheet_name: ss.getName(),

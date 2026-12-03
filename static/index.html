@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261203" />
+  <link rel="stylesheet" href="/static/style.css?v=20261203b" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -872,10 +872,13 @@
           <span>1. Chọn Tab dữ liệu đang làm việc</span>
           <span id="gsTabFilterCount" style="font-weight:500;color:#64748b;font-size:11px"></span>
         </div>
-        <input type="text" id="inpGsTabSearch" class="modal-input gs-search-inp" placeholder="🔍 Gõ tên Tab để lọc nhanh (192+ Tab)..." />
+        <input type="hidden" id="selGsSheet" value="" />
+        <input type="text" id="inpGsTabSearch" class="modal-input gs-search-inp" placeholder="🔍 Gõ tên Tab để lọc nhanh (không cần gõ dấu)..." />
+        <div id="gsColorFilterBar" class="gs-color-filters hidden"></div>
+        <div id="gsTabList" class="gs-tab-list" role="listbox" aria-label="Danh sách Tab Google Sheets"></div>
         <div class="gs-tab-row">
-          <select id="selGsSheet" class="modal-input gs-select"></select>
-          <button type="button" class="btn btn-outline btn-xs" id="btnGsRefreshTabs" title="Làm mới danh sách Tab">↻</button>
+          <div id="gsSelectedTabPill" class="gs-selected-pill" title="Tab đang chọn">Chưa chọn Tab</div>
+          <button type="button" class="btn btn-outline btn-xs" id="btnGsRefreshTabs" title="Làm mới danh sách Tab & màu mới nhất">↻</button>
           <button type="button" class="btn btn-primary btn-xs" id="btnGsLoadTab">Tải từ Sheet</button>
           <button type="button" class="btn btn-save btn-xs" id="btnGsSyncNow">Đồng bộ ngay</button>
         </div>
@@ -962,6 +965,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261203"></script>
+  <script src="/static/app.js?v=20261203b"></script>
 </body>
 </html>

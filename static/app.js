@@ -4883,37 +4883,162 @@ async function gsCallApi(body) {
   }
 }
 
+function gsNormHex(c) {
+  const s = String(c || '').trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+  return '';
+}
+
+function gsNormSearch(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
+function gsUpdateSelectedPill(tabName) {
+  const pill = document.getElementById('gsSelectedTabPill');
+  if (!pill) return;
+  if (!tabName) {
+    pill.innerHTML = `<span class="gs-sel-txt" style="color:#64748b;font-weight:500">Chưa chọn Tab</span>`;
+    pill.title = 'Chưa chọn Tab';
+    return;
+  }
+  const sheet = (gsState.sheets || []).find(s => s.name === tabName);
+  const hex = gsNormHex(sheet?.tab_color);
+  const dot = hex
+    ? `<span class="gs-color-dot" style="background:${hex}"></span>`
+    : `<span class="gs-color-dot none"></span>`;
+  pill.innerHTML = `${dot}<span class="gs-sel-txt">${esc(tabName)}</span>`;
+  pill.title = tabName + (hex ? ` (Màu Tab: ${hex})` : '');
+}
+
+function gsRenderColorFilters() {
+  const bar = document.getElementById('gsColorFilterBar');
+  if (!bar) return;
+  const allSheets = gsState.sheets || [];
+  const counts = new Map();
+  let uncolored = 0;
+  allSheets.forEach(s => {
+    const hex = gsNormHex(s.tab_color);
+    if (hex) counts.set(hex, (counts.get(hex) || 0) + 1);
+    else uncolored++;
+  });
+  if (counts.size === 0) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    gsState.colorFilter = 'all';
+    return;
+  }
+  // Keep active filter valid
+  const cur = gsState.colorFilter || 'all';
+  if (cur !== 'all' && cur !== 'none' && !counts.has(cur)) gsState.colorFilter = 'all';
+  if (cur === 'none' && uncolored === 0) gsState.colorFilter = 'all';
+
+  const active = gsState.colorFilter || 'all';
+  const sortedColors = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  let html = `<button type="button" class="gs-cf-pill ${active === 'all' ? 'active' : ''}" data-cf="all">Tất cả (${allSheets.length})</button>`;
+  sortedColors.forEach(([hex, cnt]) => {
+    html += `<button type="button" class="gs-cf-pill ${active === hex ? 'active' : ''}" data-cf="${hex}" title="Lọc các Tab màu ${hex}"><span class="gs-color-dot" style="background:${hex}"></span>${cnt}</button>`;
+  });
+  if (uncolored > 0) {
+    html += `<button type="button" class="gs-cf-pill ${active === 'none' ? 'active' : ''}" data-cf="none" title="Lọc các Tab chưa tô màu"><span class="gs-color-dot none"></span>Chưa tô (${uncolored})</button>`;
+  }
+  bar.innerHTML = html;
+  bar.classList.remove('hidden');
+}
+
 function gsRenderSheetOptions() {
   const sel = document.getElementById('selGsSheet');
-  if (!sel) return;
-  const q = (document.getElementById('inpGsTabSearch')?.value || '').trim().toLowerCase();
+  const listEl = document.getElementById('gsTabList');
+  if (!sel || !listEl) return;
+  gsRenderColorFilters();
+
+  const rawQ = (document.getElementById('inpGsTabSearch')?.value || '').trim();
+  const qLower = rawQ.toLowerCase();
+  const qNorm = gsNormSearch(rawQ);
+  const colorFilter = gsState.colorFilter || 'all';
   const allSheets = gsState.sheets || [];
-  const filtered = q
-    ? allSheets.filter(s => (s.name || '').toLowerCase().includes(q))
-    : allSheets;
+
+  const filtered = allSheets.filter(s => {
+    const hex = gsNormHex(s.tab_color);
+    if (colorFilter === 'none' && hex) return false;
+    if (colorFilter !== 'all' && colorFilter !== 'none' && hex !== colorFilter) return false;
+    if (rawQ) {
+      const name = s.name || '';
+      if (!name.toLowerCase().includes(qLower) && !gsNormSearch(name).includes(qNorm)) return false;
+    }
+    return true;
+  });
+
   const cntEl = document.getElementById('gsTabFilterCount');
   if (cntEl) {
-    cntEl.textContent = q
+    cntEl.textContent = (rawQ || colorFilter !== 'all')
       ? `Hiện ${filtered.length} / ${allSheets.length} Tab`
       : `${allSheets.length} Tab`;
   }
+
   if (!filtered.length) {
-    sel.innerHTML = `<option value="">Không tìm thấy Tab khớp "${esc(q)}"</option>`;
+    sel.value = '';
+    gsUpdateSelectedPill('');
+    listEl.innerHTML = `<div class="gs-tab-empty">Không tìm thấy Tab phù hợp${rawQ ? ` cho "${esc(rawQ)}"` : ''}</div>`;
     return;
   }
-  sel.innerHTML = filtered.map(s => {
+
+  // Keep currently selected tab if still visible, else prefer activeSheet, else first match
+  const curVal = sel.value;
+  let chosen = filtered.some(s => s.name === curVal) ? curVal
+    : (filtered.some(s => s.name === gsState.activeSheet) ? gsState.activeSheet : filtered[0].name);
+  sel.value = chosen;
+  gsUpdateSelectedPill(chosen);
+
+  listEl.innerHTML = filtered.map(s => {
     const mName = MOLD_LABELS[s.mold] || s.mold;
     const rowTxt = (typeof s.row_count === 'number' && s.row_count >= 0) ? ` · ${s.row_count} dòng` : '';
-    const selected = s.name === gsState.activeSheet ? 'selected' : '';
-    return `<option value="${esc(s.name)}" ${selected}>${esc(s.name)} (${esc(mName)}${rowTxt})</option>`;
+    const hex = gsNormHex(s.tab_color);
+    const isAct = s.name === chosen;
+    const borderStyle = hex ? `border-left-color:${hex}` : '';
+    const dotHtml = hex
+      ? `<span class="gs-color-dot" style="background:${hex}" title="Màu Tab: ${hex}"></span>`
+      : `<span class="gs-color-dot none" title="Chưa tô màu"></span>`;
+    return `<div class="gs-tab-item ${isAct ? 'active' : ''}" role="option" aria-selected="${isAct ? 'true' : 'false'}" data-tab="${esc(s.name)}" style="${borderStyle}" title="${esc(s.name)} — Bấm đúp để tải ngay">
+      ${dotHtml}
+      <span class="gs-tab-name">${esc(s.name)}</span>
+      <span class="gs-tab-meta">${esc(mName)}${rowTxt}</span>
+    </div>`;
   }).join('');
-  // Do NOT auto-arm autoSync on an unloaded tab — user must click "Tải từ Sheet" first!
-  if (!gsState.activeSheet && filtered.length) {
-    sel.value = filtered[0].name;
-  }
 }
 
 document.getElementById('inpGsTabSearch')?.addEventListener('input', gsRenderSheetOptions);
+document.getElementById('gsColorFilterBar')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.gs-cf-pill');
+  if (!btn) return;
+  gsState.colorFilter = btn.dataset.cf || 'all';
+  gsRenderSheetOptions();
+});
+document.getElementById('gsTabList')?.addEventListener('click', (e) => {
+  const item = e.target.closest('.gs-tab-item');
+  if (!item) return;
+  const name = item.dataset.tab || '';
+  const sel = document.getElementById('selGsSheet');
+  if (sel) sel.value = name;
+  document.querySelectorAll('#gsTabList .gs-tab-item.active').forEach(el => {
+    el.classList.remove('active');
+    el.setAttribute('aria-selected', 'false');
+  });
+  item.classList.add('active');
+  item.setAttribute('aria-selected', 'true');
+  gsUpdateSelectedPill(name);
+});
+document.getElementById('gsTabList')?.addEventListener('dblclick', (e) => {
+  const item = e.target.closest('.gs-tab-item');
+  if (!item) return;
+  const name = item.dataset.tab || '';
+  if (name) gsLoadActiveSheet(name, false);
+});
 
 const GS_TABS_CACHE_KEY = 'chinhly_gsheets_tabs_cache_v1';
 function gsSaveTabsCache(url, name, spUrl, sheets) {
@@ -4930,7 +5055,7 @@ function gsLoadTabsCache(url) {
   } catch (_) { return null; }
 }
 
-async function gsConnect(silent = false) {
+async function gsConnect(silent = false, forceRefresh = false) {
   const urlInp = document.getElementById('inpGsUrl');
   const userInp = document.getElementById('inpGsUser');
   const url = (urlInp?.value || gsState.url || '').trim();
@@ -4959,7 +5084,7 @@ async function gsConnect(silent = false) {
   gsSetStatus(cached ? `Đang làm mới danh sách (${cached.sheets.length} Tab)...` : 'Đang kết nối Google Sheets...', '');
   if (!silent && !cached) gsShowLoading(true, 'Đang kết nối Google Sheets...', 'Đang lấy danh sách các Tab từ file...');
   try {
-    const data = await gsCallApi({ action: 'list_sheets' });
+    const data = await gsCallApi({ action: 'list_sheets', refresh: Boolean(forceRefresh) });
     gsState.connected = true;
     gsState.spreadsheetName = data.spreadsheet_name || 'Google Sheets';
     gsState.spreadsheetUrl = data.spreadsheet_url || '#';
@@ -5306,7 +5431,7 @@ document.getElementById('chkGsAutoSync').onchange = (e) => {
   gsSaveConfig();
   toast(gsState.autoSync ? 'Đã bật tự động đồng bộ 2 chiều' : 'Đã tắt tự động đồng bộ');
 };
-document.getElementById('btnGsRefreshTabs').onclick = () => gsConnect(false);
+document.getElementById('btnGsRefreshTabs').onclick = () => gsConnect(false, true);
 document.getElementById('btnGsLoadTab').onclick = () => {
   const name = document.getElementById('selGsSheet').value;
   gsLoadActiveSheet(name, false);
