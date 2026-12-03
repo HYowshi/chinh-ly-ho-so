@@ -4912,6 +4912,21 @@ function gsRenderSheetOptions() {
 
 document.getElementById('inpGsTabSearch')?.addEventListener('input', gsRenderSheetOptions);
 
+const GS_TABS_CACHE_KEY = 'chinhly_gsheets_tabs_cache_v1';
+function gsSaveTabsCache(url, name, spUrl, sheets) {
+  try {
+    const all = JSON.parse(localStorage.getItem(GS_TABS_CACHE_KEY) || '{}');
+    all[url] = { name, spUrl, sheets: (sheets || []).slice(0, 600), ts: Date.now() };
+    localStorage.setItem(GS_TABS_CACHE_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+function gsLoadTabsCache(url) {
+  try {
+    const all = JSON.parse(localStorage.getItem(GS_TABS_CACHE_KEY) || '{}');
+    return all[url] || null;
+  } catch (_) { return null; }
+}
+
 async function gsConnect(silent = false) {
   const urlInp = document.getElementById('inpGsUrl');
   const userInp = document.getElementById('inpGsUser');
@@ -4925,8 +4940,21 @@ async function gsConnect(silent = false) {
   gsState.userName = user;
   if (urlInp) urlInp.value = url;
   if (userInp) userInp.value = user;
-  gsSetStatus('Đang kết nối Google Sheets...', '');
-  if (!silent) gsShowLoading(true, 'Đang kết nối Google Sheets...', 'Đang lấy danh sách các Tab từ file...');
+
+  // Instant 0ms render from local tab cache while fresh list loads in the background!
+  const cached = gsLoadTabsCache(url);
+  if (cached && Array.isArray(cached.sheets) && cached.sheets.length) {
+    gsState.spreadsheetName = cached.name || gsState.spreadsheetName || 'Google Sheets';
+    gsState.spreadsheetUrl = cached.spUrl || gsState.spreadsheetUrl || '#';
+    gsState.sheets = cached.sheets;
+    document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
+    document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
+    document.getElementById('gsWorkspacePanel').classList.remove('hidden');
+    gsRenderSheetOptions();
+  }
+
+  gsSetStatus(cached ? `Đang làm mới danh sách (${cached.sheets.length} Tab)...` : 'Đang kết nối Google Sheets...', '');
+  if (!silent && !cached) gsShowLoading(true, 'Đang kết nối Google Sheets...', 'Đang lấy danh sách các Tab từ file...');
   try {
     const data = await gsCallApi({ action: 'list_sheets' });
     gsState.connected = true;
@@ -4934,6 +4962,7 @@ async function gsConnect(silent = false) {
     gsState.spreadsheetUrl = data.spreadsheet_url || '#';
     gsState.sheets = data.sheets || [];
     gsSaveConfig();
+    gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);
     gsRememberLink(gsState.url, gsState.spreadsheetName);
     gsSetStatus(`Đã kết nối (${gsState.sheets.length} Tab)`, 'ok');
     document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
@@ -4944,7 +4973,7 @@ async function gsConnect(silent = false) {
     gsRenderSheetOptions();
     gsUpdateTopbarUI();
     gsStartPolling();
-    if (!silent) toast(`Đã kết nối Google Sheets: ${gsState.spreadsheetName}!`);
+    if (!silent) toast(`Đã kết nối Google Sheets: ${gsState.spreadsheetName} (${gsState.sheets.length} Tab)!`);
     return true;
   } catch (err) {
     gsState.connected = false;
