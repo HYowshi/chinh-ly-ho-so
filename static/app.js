@@ -5094,11 +5094,24 @@ async function gsApplyTabColor(sheetName, hex) {
   gsRenderSheetOptions();
 
   try {
-    await gsCallApi({
+    const reqBody = {
       action: 'set_tab_color',
       sheet_name: sheetName,
       color: nextHex,
-    });
+    };
+    try {
+      await gsCallApi(reqBody);
+    } catch (firstErr) {
+      // Google Apps Script edge nodes can briefly serve the previous version right after a deploy;
+      // auto-retry once after 450ms before failing so 1 click always works smoothly.
+      const m1 = String(firstErr?.message || '');
+      if (m1.includes('Unknown action') || m1.toLowerCase().includes('fetch') || m1.includes('502') || m1.includes('503')) {
+        await new Promise(r => setTimeout(r, 450));
+        await gsCallApi(reqBody);
+      } else {
+        throw firstErr;
+      }
+    }
     toast(nextHex ? `Đã đổi màu Tab "${sheetName}"` : `Đã bỏ màu Tab "${sheetName}"`);
   } catch (err) {
     // Rollback on error
