@@ -511,6 +511,7 @@ function handleScanAllDuplicates(focusSheetName, paintSheet) {
   for (var s = 0; s < allSheets.length; s++) {
     var sh = allSheets[s];
     var sName = sh.getName();
+    if (sName === 'TONG_HOP_LOC_TRUNG' || sName.indexOf('_META') === 0 || sName.indexOf('__') === 0) continue;
     var det = detectHeaderRow(sh, 'mlvb');
     if (!det.colMap || det.colMap.so_ky_hieu === undefined) continue;
 
