@@ -1459,16 +1459,15 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
 function batchAutoResize(container) {
   if (!container) return;
   requestAnimationFrame(() => {
-    // Fast-path for 200+ row tables: skip short single-line cells (e.g. '01', 'BC', '07', '23/05/2016')
-    // to eliminate ~80% of forced layout reads on big sheets!
-    const allTas = [...container.querySelectorAll('textarea')];
-    const tallTas = allTas.filter(ta => {
-      const v = ta.value || '';
-      return v.length > 22 || v.indexOf('\n') >= 0;
+    const tas = [...container.querySelectorAll('textarea')];
+    // Pass 1 (write): clear previous inline height where set
+    tas.forEach(ta => { if (ta.style.height) ta.style.height = 'auto'; });
+    // Pass 2 (single batched read): measure EVERY non-empty cell so narrow columns NEVER clip wrapped text!
+    const heights = tas.map(ta => (ta.value ? Math.max(24, ta.scrollHeight) : 24));
+    // Pass 3 (write): apply exact wrapped height
+    tas.forEach((ta, i) => {
+      if (heights[i] > 24 || ta.style.height) ta.style.height = heights[i] + 'px';
     });
-    tallTas.forEach(ta => { ta.style.height = 'auto'; });
-    const heights = tallTas.map(ta => Math.max(24, ta.scrollHeight));
-    tallTas.forEach((ta, i) => { ta.style.height = heights[i] + 'px'; });
   });
 }
 
