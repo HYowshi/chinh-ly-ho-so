@@ -4798,11 +4798,42 @@ function gsUpdateTopbarUI() {
   }
 }
 
+function gsSetConnDrawer(open) {
+  const drawer = document.getElementById('gsConnDrawer');
+  const btn = document.getElementById('btnGsToggleConn');
+  if (drawer) drawer.classList.toggle('hidden', !open);
+  if (btn) {
+    btn.classList.toggle('hidden', !gsState.connected);
+    btn.textContent = open ? '✕ Ẩn cài đặt' : '⚙ Đổi link';
+  }
+}
+
+function gsUpdateUserPill() {
+  const pill = document.getElementById('gsUserPill');
+  if (!pill) return;
+  const u = (gsState.userName || '').trim();
+  if (u) {
+    pill.textContent = '👤 ' + u;
+    pill.classList.remove('hidden');
+  } else {
+    pill.classList.add('hidden');
+  }
+}
+
 function gsSetStatus(msg, cls = '') {
   const box = document.getElementById('gsConnStatus');
-  if (!box) return;
+  const badge = document.getElementById('gsHeaderBadge');
   const icon = cls === 'ok' ? '🟢' : (cls === 'err' ? '⚠️' : '⚪');
-  box.className = 'gs-status-box' + (cls ? ' ' + cls : '');
+  if (badge) {
+    badge.className = 'gs-head-badge' + (cls ? ' ' + cls : '');
+    badge.textContent = cls === 'ok'
+      ? `🟢 ${msg}`
+      : (cls === 'err' ? '⚠️ Lỗi kết nối' : msg);
+  }
+  if (!box) return;
+  // Hide redundant green status box when already connected & badge shows it cleanly
+  box.classList.toggle('hidden', cls === 'ok' && gsState.connected);
+  box.className = 'gs-status-box' + (cls ? ' ' + cls : '') + ((cls === 'ok' && gsState.connected) ? ' hidden' : '');
   box.innerHTML = `<span class="gs-st-ic">${icon}</span><span class="gs-st-text">${esc(msg)}</span>` +
     (cls === 'err' ? '<button type="button" class="gs-retry-btn" id="btnGsRetry">Thử lại</button>' : '');
   const retryBtn = document.getElementById('btnGsRetry');
@@ -5077,7 +5108,9 @@ async function gsConnect(silent = false, forceRefresh = false) {
     gsState.sheets = cached.sheets;
     document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
     document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
+    gsUpdateUserPill();
     document.getElementById('gsWorkspacePanel').classList.remove('hidden');
+    gsSetConnDrawer(false);
     gsRenderSheetOptions();
   }
 
@@ -5095,7 +5128,9 @@ async function gsConnect(silent = false, forceRefresh = false) {
     gsSetStatus(`Đã kết nối (${gsState.sheets.length} Tab)`, 'ok');
     document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
     document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
+    gsUpdateUserPill();
     document.getElementById('gsWorkspacePanel').classList.remove('hidden');
+    gsSetConnDrawer(false);
     const guide = document.getElementById('gsGuideDetails');
     if (guide) guide.open = false;
     gsRenderSheetOptions();
@@ -5105,6 +5140,7 @@ async function gsConnect(silent = false, forceRefresh = false) {
     return true;
   } catch (err) {
     gsState.connected = false;
+    gsSetConnDrawer(true);
     gsSetStatus('Lỗi: ' + err.message, 'err');
     gsUpdateTopbarUI();
     if (!silent) toast('Kết nối thất bại: ' + err.message);
@@ -5408,9 +5444,16 @@ document.getElementById('btnOpenGSheets').onclick = () => {
   document.getElementById('inpGsUrl').value = gsState.url;
   document.getElementById('inpGsUser').value = gsState.userName;
   document.getElementById('chkGsAutoSync').checked = gsState.autoSync;
+  gsUpdateUserPill();
   gsRenderSavedLinks();
+  gsSetConnDrawer(!gsState.connected);
   openModal('modalGSheets');
 };
+
+document.getElementById('btnGsToggleConn')?.addEventListener('click', () => {
+  const drawer = document.getElementById('gsConnDrawer');
+  if (drawer) gsSetConnDrawer(drawer.classList.contains('hidden'));
+});
 
 // Remember pasted/typed URL immediately so refreshing never loses it
 document.getElementById('inpGsUrl').addEventListener('change', (e) => {
@@ -5425,6 +5468,7 @@ document.getElementById('btnGsConnect').onclick = () => gsConnect(false);
 document.getElementById('inpGsUser').onchange = (e) => {
   gsState.userName = e.target.value.trim() || 'Thành viên';
   gsSaveConfig();
+  gsUpdateUserPill();
 };
 document.getElementById('chkGsAutoSync').onchange = (e) => {
   gsState.autoSync = e.target.checked;
@@ -5550,6 +5594,7 @@ document.getElementById('btnGsDisconnect').onclick = () => {
   gsSaveConfig();
   // Keep URL in saved chips & input box so user can reconnect in 1 click!
   document.getElementById('gsWorkspacePanel').classList.add('hidden');
+  gsSetConnDrawer(true);
   gsSetStatus('Đã ngắt kết nối (link vẫn được lưu ở trên để kết nối lại nhanh)', '');
   gsRenderSavedLinks();
   gsUpdateTopbarUI();
