@@ -1248,6 +1248,8 @@ body.is-selecting-cells {
 #modalGSheets .modal-box {
   max-width: 660px !important;
   width: calc(100vw - 28px);
+  max-height: 92vh;
+  overflow-y: auto;
   overflow-x: hidden;
 }
 .gs-connect-card {
@@ -1387,6 +1389,21 @@ body.is-selecting-cells {
 .gs-ext-link:hover { text-decoration: underline; }
 .gs-section-lbl { font-size: 11.5px; font-weight: 700; color: #166534; margin-top: 2px; }
 .gs-tab-row, .gs-newtab-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.gs-search-inp {
+  width: 100%;
+  height: 34px;
+  flex: 0 0 auto;
+  padding: 6px 10px !important;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.gs-search-inp:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
 .gs-select, .gs-newtab-inp {
   flex: 1 1 200px;
   min-width: 0;
