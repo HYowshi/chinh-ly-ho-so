@@ -151,6 +151,14 @@ function mapHeaderToKey(headerText, mold) {
     if (h.indexOf('ban chinh') >= 0 || h.indexOf('ban sao') >= 0 || h === 'bc bs') return 'ban_chinh_sao';
     if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
     if (h.indexOf('so ban') >= 0 || h === 'ban') return 'so_ban';
+  } else if (mold === 'mlhs') {
+    if (h === 'hop' || h === 'so hop' || h === 'hop so') return 'hop';
+    if (h.indexOf('so ho so') >= 0 || h === 'ho so') return 'so_hoso';
+    if (h.indexOf('tieu de') >= 0 || h.indexOf('nhiem ky') >= 0 || h.indexOf('noi dung') >= 0) return 'tieu_de';
+    if (h.indexOf('thoi gian') >= 0 || h.indexOf('bat dau') >= 0 || h.indexOf('ngay') >= 0) return 'thoi_gian';
+    if (h.indexOf('so trang') >= 0 || h === 'trang') return 'so_trang';
+    if (h.indexOf('so tai lieu') >= 0 || h.indexOf('tai lieu') >= 0) return 'so_tailieu';
+    if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
   } else if (mold === 'hop') {
     if (h.indexOf('noi dung') >= 0) return 'noi_dung';
     if (h.indexOf('ho so') >= 0 || h.indexOf('dvbq') >= 0) return 'so_dvbq';
@@ -242,7 +250,7 @@ function doGet(e) {
     var p = (e && e.parameter) ? e.parameter : {};
     var action = p.action || 'ping';
     if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets());
-    if (action === 'load_sheet') return jsonOut(handleLoadSheet(p.sheet || ''));
+    if (action === 'load_sheet') return jsonOut(handleLoadSheet(p.sheet || '', p.with_dup === '1'));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(p.sheet || '', false));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
@@ -258,7 +266,7 @@ function doPost(e) {
 
     if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets());
     if (action === 'create_sheet') return jsonOut(handleCreateSheet(body));
-    if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || ''));
+    if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || '', Boolean(body.with_dup)));
     if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(body.sheet_name || '', Boolean(body.paint_sheet)));
     if (action === 'clone_all_to_master') return jsonOut(handleCloneAllToMaster(body));
@@ -448,7 +456,9 @@ function readSheetData(sh) {
 
   var payload = {};
   for (var mk in meta) {
-    if (mk !== 'mold' && mk !== 'version' && mk !== 'last_sync') payload[mk] = meta[mk];
+    if (mk !== 'mold' && mk !== 'version' && mk !== 'last_sync' && mk !== 'header_row' && mk !== 'row_count' && mk !== 'is_clone_master') {
+      payload[mk] = meta[mk];
+    }
   }
 
   // Đồng bộ giá trị sửa thủ công trên Sheet cho mẫu 'bia'
@@ -648,13 +658,18 @@ function handleScanAllDuplicates(focusSheetName, paintSheet) {
   };
 }
 
-function handleLoadSheet(sheetName) {
+function handleLoadSheet(sheetName, withDup) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
   if (!sh) return { ok: false, error: 'Không tìm thấy Tab "' + sheetName + '"' };
   var data = readSheetData(sh);
-  // Skip expensive full-spreadsheet cross-tab scan on regular load so loading finishes in 1-2s instead of timing out!
-  // Users can run "Quét trùng tất cả Tab" or "Gộp tất cả Tab lọc trùng" whenever needed.
+  if (withDup && data.mold === 'mlvb') {
+    var scan = handleScanAllDuplicates(sh.getName(), false);
+    data.cross_conflicts = scan.conflicts || [];
+    data.total_sheets_scanned = scan.total_sheets_scanned || 1;
+  } else {
+    data.cross_conflicts = [];
+  }
   return data;
 }
 
