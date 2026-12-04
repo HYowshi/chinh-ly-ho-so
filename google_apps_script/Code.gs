@@ -1,17 +1,13 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.6 — TOOL CHỈNH LÝ HỒ SƠ (200+ TAB + MÀU & ĐỔI TÊN TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.7 — TOOL CHỈNH LÝ HỒ SƠ (200+ TAB + MÀU & ĐỔI TÊN TAB)
  * ============================================================================
- * CẢI TIẾN BẢN v3.6 (kế thừa trọn vẹn tốc độ & an toàn v3.5 + v3.4 + v3.3 + v3.2):
- * - Đổi tên Tab trực tiếp từ Web App (`rename_sheet` -> `sh.setName`) có kiểm tra trùng tên & khóa bảo vệ, giữ nguyên 100% dữ liệu/màu/metadata.
- * - Đổi màu Tab trực tiếp từ Web App (`set_tab_color` -> `sh.setTabColor`) + cập nhật Cache tức thì (< 0.5s, an toàn 100%).
- * - Đọc màu Tab Google Sheets (`tab_color` chuẩn mã HEX) kèm `CacheService` 3 phút → hiển thị & lọc màu Tab ngay trên Web App mà 200+ Tab vẫn tải siêu nhanh!
- * - Tối ưu `list_sheets` cho file 200+ Tab: CHỈ gọi 2 lệnh API (`getSheets` + `getProperties`), KHÔNG gọi `getLastRow()` / `detectHeaderRow()` từng Tab.
- * - Tách quét trùng khỏi `load_sheet` & `sync_sheet` → mở/lưu Tab < 1 giây, hết lỗi "read operation timed out".
- * - Dùng `getValues()` + cắt nhanh `lenDiff` trong quét trùng & dò header (nhanh gấp 4 lần).
- * - KHÓA AN TOÀN TUYỆT ĐỐI: `Gộp tất cả Tab` từ chối ghi đè mọi Tab dữ liệu thật (chỉ làm mới Tab `is_clone_master`),
- *   không có lệnh xóa Tab, ghi nguyên tử `setValues()` TRƯỚC khi xóa dòng dư bên dưới.
- * - Hỗ trợ đủ 7 khuôn: mlvb, mlhs, hop, bangke, bia, dangay, nhanhop + sửa chuẩn `saveSheetMeta`.
+ * CẢI TIẾN BẢN v3.7 (sửa dứt điểm lỗi "Không tìm thấy Tab" khi tên Tab có dấu cách thừa / Unicode):
+ * - Bổ sung `findSheetSmart(ss, rawName, sheetId)` + trả về `sheet_id` cố định cho mọi Tab →
+ *   tìm đúng 100% kể cả Tab có dấu cách đầu/cuối, khác mã Unicode NFC/NFD hay đồng nghiệp vừa đổi tên.
+ * - Sửa lỗi `.trim()` cắt mất khoảng trắng cuối tên Tab ở `set_tab_color`, `rename_sheet`, `sync_sheet`.
+ * - Đổi tên Tab (`rename_sheet`) & đổi màu Tab (`set_tab_color`) + Cache màu 3 phút cho 200+ Tab.
+ * - Tối ưu `list_sheets` 200+ Tab (< 1s), tách quét trùng khỏi `load_sheet`/`sync_sheet`, khóa an toàn `Gộp tất cả Tab`.
  */
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
@@ -268,7 +264,7 @@ function doPost(e) {
 
     if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets(Boolean(body.refresh)));
     if (action === 'create_sheet') return jsonOut(handleCreateSheet(body));
-    if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || '', Boolean(body.with_dup)));
+    if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || '', Boolean(body.with_dup), body.sheet_id));
     if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(body.sheet_name || '', Boolean(body.paint_sheet)));
     if (action === 'clone_all_to_master') return jsonOut(handleCloneAllToMaster(body));
@@ -280,17 +276,45 @@ function doPost(e) {
   }
 }
 
+function findSheetSmart(ss, rawName, sheetId) {
+  var exact = (rawName !== undefined && rawName !== null) ? String(rawName) : '';
+  if (exact) {
+    var shExact = ss.getSheetByName(exact);
+    if (shExact) return shExact;
+  }
+  var all = ss.getSheets();
+  if (sheetId !== undefined && sheetId !== null && String(sheetId) !== '') {
+    var targetId = Number(sheetId);
+    if (!isNaN(targetId)) {
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].getSheetId() === targetId) return all[i];
+      }
+    }
+  }
+  if (exact) {
+    var normTarget = exact.replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase();
+    for (var j = 0; j < all.length; j++) {
+      var cand = all[j].getName().replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase();
+      if (cand === normTarget) return all[j];
+    }
+  }
+  return null;
+}
+
 function handleRenameSheet(body) {
-  var oldName = String((body && body.old_name) || '').trim();
+  var oldNameRaw = String((body && body.old_name) || '');
   var newName = String((body && body.new_name) || '').trim();
-  if (!oldName) return { ok: false, error: 'Thiếu tên Tab cần đổi' };
+  var sheetId = body ? body.sheet_id : null;
+  if (!oldNameRaw.trim() && !sheetId) return { ok: false, error: 'Thiếu tên Tab cần đổi' };
   if (!newName) return { ok: false, error: 'Tên Tab mới không được để trống' };
   if (newName.length > 100) return { ok: false, error: 'Tên Tab mới quá dài (tối đa 100 ký tự)' };
-  if (oldName === newName) return { ok: true, old_name: oldName, new_name: newName };
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sh = ss.getSheetByName(oldName);
-  if (!sh) return { ok: false, error: 'Không tìm thấy Tab: ' + oldName };
+  var sh = findSheetSmart(ss, oldNameRaw, sheetId);
+  if (!sh) return { ok: false, error: 'Không tìm thấy Tab: ' + oldNameRaw.trim() + ' (hãy bấm ↻ Làm mới danh sách Tab)' };
+
+  var realOldName = sh.getName();
+  if (realOldName === newName) return { ok: true, sheet_id: sh.getSheetId(), old_name: realOldName, new_name: newName };
 
   // Prevent duplicate sheet names (case-insensitive, matching Google Sheets rules)
   var targetLower = newName.toLowerCase();
@@ -310,14 +334,16 @@ function handleRenameSheet(body) {
 
   return {
     ok: true,
-    old_name: oldName,
+    sheet_id: curId,
+    old_name: realOldName,
     new_name: newName
   };
 }
 
 function handleSetTabColor(body) {
-  var sheetName = String((body && body.sheet_name) || '').trim();
-  if (!sheetName) return { ok: false, error: 'Thiếu tên Tab' };
+  var sheetNameRaw = String((body && body.sheet_name) || '');
+  var sheetId = body ? body.sheet_id : null;
+  if (!sheetNameRaw.trim() && !sheetId) return { ok: false, error: 'Thiếu tên Tab' };
   var rawColor = String((body && body.color) || '').trim().toLowerCase();
   var hex = '';
   if (rawColor) {
@@ -327,8 +353,8 @@ function handleSetTabColor(body) {
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sh = ss.getSheetByName(sheetName);
-  if (!sh) return { ok: false, error: 'Không tìm thấy Tab: ' + sheetName };
+  var sh = findSheetSmart(ss, sheetNameRaw, sheetId);
+  if (!sh) return { ok: false, error: 'Không tìm thấy Tab: ' + sheetNameRaw.trim() + ' (hãy bấm ↻ Làm mới danh sách Tab)' };
 
   sh.setTabColor(hex || null);
 
@@ -350,7 +376,8 @@ function handleSetTabColor(body) {
 
   return {
     ok: true,
-    sheet_name: sheetName,
+    sheet_id: sh.getSheetId(),
+    sheet_name: sh.getName(),
     tab_color: hex
   };
 }
@@ -408,6 +435,7 @@ function handleListSheets(forceRefreshColors) {
       needSaveColors = true;
     }
     return {
+      sheet_id: sh.getSheetId(),
       name: name,
       mold: mold,
       version: meta.version || 0,
@@ -782,10 +810,10 @@ function handleScanAllDuplicates(focusSheetName, paintSheet) {
   };
 }
 
-function handleLoadSheet(sheetName, withDup) {
+function handleLoadSheet(sheetName, withDup, sheetId) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sh = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
-  if (!sh) return { ok: false, error: 'Không tìm thấy Tab "' + sheetName + '"' };
+  var sh = (sheetName || sheetId) ? findSheetSmart(ss, sheetName, sheetId) : ss.getSheets()[0];
+  if (!sh) return { ok: false, error: 'Không tìm thấy Tab "' + sheetName + '" (hãy bấm ↻ Làm mới danh sách Tab)' };
   var data = readSheetData(sh);
   if (withDup && data.mold === 'mlvb') {
     var scan = handleScanAllDuplicates(sh.getName(), false);
@@ -942,7 +970,8 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
 
 function handleSyncSheet(body) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheetName = String(body.sheet_name || '').trim();
+  var sheetNameRaw = String(body.sheet_name || '');
+  var sheetId = body.sheet_id;
   var mold = body.mold || 'mlvb';
   if (!MOLD_SCHEMAS[mold]) mold = 'mlvb';
   var userName = String(body.user_name || 'Ẩn danh').trim();
@@ -957,9 +986,9 @@ function handleSyncSheet(body) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    var sh = ss.getSheetByName(sheetName);
+    var sh = findSheetSmart(ss, sheetNameRaw, sheetId);
     if (!sh) {
-      sh = ss.insertSheet(sheetName || ('HoSo_' + Date.now()));
+      sh = ss.insertSheet(sheetNameRaw.trim() || ('HoSo_' + Date.now()));
       initSheetStructure(sh, mold, payload, userName);
     }
 

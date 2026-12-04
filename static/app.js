@@ -5081,6 +5081,11 @@ function gsCloseColorPopover() {
   document.getElementById('gsColorPopover')?.classList.add('hidden');
 }
 
+function gsGetSheetId(name) {
+  const s = (gsState.sheets || []).find(x => x.name === name);
+  return (s && s.sheet_id !== undefined && s.sheet_id !== null) ? s.sheet_id : null;
+}
+
 async function gsApplyTabColor(sheetName, hex) {
   if (!sheetName) return toast('Hãy chọn 1 Tab trước!');
   const sheet = (gsState.sheets || []).find(s => s.name === sheetName);
@@ -5098,6 +5103,7 @@ async function gsApplyTabColor(sheetName, hex) {
     const reqBody = {
       action: 'set_tab_color',
       sheet_name: sheetName,
+      sheet_id: gsGetSheetId(sheetName),
       color: nextHex,
     };
     try {
@@ -5245,6 +5251,7 @@ async function gsConfirmRenameTab() {
       action: 'rename_sheet',
       old_name: oldName,
       new_name: newName,
+      sheet_id: gsGetSheetId(oldName),
     };
     try {
       await gsCallApi(reqBody);
@@ -5446,7 +5453,7 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
   gsUpdateTopbarUI();
   if (!silent) gsShowLoading(true, `Đang tải từ Tab "${target}"...`, 'Đang đọc dữ liệu & kiểm tra trùng liên Tab...');
   try {
-    const data = await gsCallApi({ action: 'load_sheet', sheet_name: target });
+    const data = await gsCallApi({ action: 'load_sheet', sheet_name: target, sheet_id: gsGetSheetId(target) });
     gsState.activeSheet = data.sheet_name;
     gsState.loadedSheet = data.sheet_name;
     gsState.activeMold = data.mold || currentMold;
@@ -5530,6 +5537,7 @@ async function gsSyncNow(fullReplace = false, silent = false) {
     const data = await gsCallApi({
       action: 'sync_sheet',
       sheet_name: gsState.activeSheet,
+      sheet_id: gsGetSheetId(gsState.activeSheet),
       mold: syncStartMold,
       user_name: gsState.userName || 'Thành viên',
       payload,
@@ -5599,7 +5607,7 @@ async function gsPollRemote() {
   }
   const pollStartGen = gsLocalEditGen;
   try {
-    const data = await gsCallApi({ action: 'load_sheet', sheet_name: gsState.activeSheet });
+    const data = await gsCallApi({ action: 'load_sheet', sheet_name: gsState.activeSheet, sheet_id: gsGetSheetId(gsState.activeSheet) });
     // Abort applying if the user started typing OR switched molds while load_sheet was in flight!
     if (gsLocalEditGen !== pollStartGen || currentMold !== pollStartMold || Date.now() - gsLastEditTs < 4000) return;
     if (Array.isArray(data.cross_conflicts)) {
