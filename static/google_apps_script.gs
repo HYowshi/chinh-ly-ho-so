@@ -332,6 +332,16 @@ function handleRenameSheet(body) {
     return { ok: false, error: 'Không thể đổi tên Tab (có thể Tab đang bị khóa bảo vệ hoặc chứa ký tự không hợp lệ): ' + String(err) };
   }
 
+  // Migrate legacy META_<oldName> key to META_ID_<sheetId> so metadata is never lost after rename
+  try {
+    var store = getSheetMetaStore();
+    var idKey = 'META_ID_' + curId;
+    if (!store.getProperty(idKey)) {
+      var legacyRaw = store.getProperty('META_' + realOldName);
+      if (legacyRaw) store.setProperty(idKey, legacyRaw);
+    }
+  } catch (_) {}
+
   return {
     ok: true,
     sheet_id: curId,

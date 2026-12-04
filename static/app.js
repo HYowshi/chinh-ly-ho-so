@@ -5204,6 +5204,7 @@ document.addEventListener('click', (e) => {
 });
 
 let _gsRenamingOldName = '';
+let _gsRenamingBusy = false;
 
 function gsCloseRenameBar() {
   _gsRenamingOldName = '';
@@ -5229,6 +5230,7 @@ function gsOpenRenameBar() {
 }
 
 async function gsConfirmRenameTab() {
+  if (_gsRenamingBusy) return;
   const inp = document.getElementById('inpGsRenameTab');
   const oldName = _gsRenamingOldName || document.getElementById('selGsSheet')?.value || '';
   const newName = (inp?.value || '').trim();
@@ -5244,6 +5246,7 @@ async function gsConfirmRenameTab() {
   );
   if (dup) return toast(`Tên Tab "${newName}" đã tồn tại trong file!`);
 
+  _gsRenamingBusy = true;
   const btnSave = document.getElementById('btnGsConfirmRename');
   if (btnSave) { btnSave.disabled = true; btnSave.textContent = 'Đang lưu...'; }
   try {
@@ -5253,41 +5256,46 @@ async function gsConfirmRenameTab() {
       new_name: newName,
       sheet_id: gsGetSheetId(oldName),
     };
+    let res;
     try {
-      await gsCallApi(reqBody);
+      res = await gsCallApi(reqBody);
     } catch (firstErr) {
       const m1 = String(firstErr?.message || '');
       if (m1.includes('Unknown action') || m1.toLowerCase().includes('fetch') || m1.includes('502') || m1.includes('503')) {
         await new Promise(r => setTimeout(r, 450));
-        await gsCallApi(reqBody);
+        res = await gsCallApi(reqBody);
       } else {
         throw firstErr;
       }
     }
 
-    const sheet = (gsState.sheets || []).find(s => s.name === oldName);
-    if (sheet) sheet.name = newName;
+    const finalName = (res && res.new_name) ? res.new_name : newName;
+    const sheet = (gsState.sheets || []).find(
+      s => (res && res.sheet_id != null && s.sheet_id === res.sheet_id) || s.name === oldName
+    );
+    if (sheet) sheet.name = finalName;
     const sel = document.getElementById('selGsSheet');
-    if (sel && sel.value === oldName) sel.value = newName;
+    if (sel && sel.value === oldName) sel.value = finalName;
     if (gsState.activeSheet === oldName) {
-      gsState.activeSheet = newName;
+      gsState.activeSheet = finalName;
       gsSaveConfig();
       gsUpdateTopbarUI();
     }
-    if (gsState.loadedSheet === oldName) gsState.loadedSheet = newName;
+    if (gsState.loadedSheet === oldName) gsState.loadedSheet = finalName;
 
     gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);
     gsCloseRenameBar();
     gsRenderSheetOptions();
-    toast(`Đã đổi tên Tab thành "${newName}"!`);
+    toast(`Đã đổi tên Tab thành "${finalName}"!`);
   } catch (err) {
     const msg = String(err.message || '');
     if (msg.includes('Unknown action')) {
-      toast('Cần cập nhật Apps Script lên bản v3.6 mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để đổi tên Tab!');
+      toast('Cần cập nhật Apps Script lên bản v3.7 mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để đổi tên Tab!');
     } else {
       toast('Không đổi được tên Tab: ' + msg);
     }
   } finally {
+    _gsRenamingBusy = false;
     if (btnSave) { btnSave.disabled = false; btnSave.textContent = 'Lưu tên'; }
   }
 }
@@ -5676,6 +5684,8 @@ document.getElementById('btnOpenGSheets').onclick = () => {
   document.getElementById('chkGsAutoSync').checked = gsState.autoSync;
   gsUpdateUserPill();
   gsRenderSavedLinks();
+  gsCloseRenameBar();
+  gsCloseColorPopover();
   gsSetConnDrawer(!gsState.connected);
   openModal('modalGSheets');
 };
