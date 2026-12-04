@@ -979,7 +979,29 @@ function charBigramDice(na, nb) {
   return (2 * hits) / ((na.length - 1) + (nb.length - 1));
 }
 
+function extractDistinctMarkers(s) {
+  const raw = String(s || '').trim();
+  if (!raw) return null;
+  const markers = {};
+  const mParen = raw.match(/\(\s*(?:(?:phan|phần|tap|tập|dot|đợt|lan|lần|quyen|quyển|ban|bản|to|tờ|so|số|bo|bộ|muc|mục)\s*)?(\d+|[ivx]+)\s*\)\s*$/i);
+  if (mParen) markers.paren = mParen[1].replace(/^0+(?=\d)/, '').toLowerCase();
+  const nv = normVN(raw);
+  const mParts = nv.match(/\b(phan|tap|dot|lan|quyen|quy|thang|nam)\s+(\d+|[ivx]+)\b/g);
+  if (mParts) markers.parts = mParts.map(x => x.replace(/\b0+(?=\d)/g, '')).join('|');
+  return (markers.paren || markers.parts) ? markers : null;
+}
+
+function hasConflictingPartTag(a, b) {
+  const ma = extractDistinctMarkers(a);
+  const mb = extractDistinctMarkers(b);
+  if (!ma || !mb) return false;
+  if (ma.paren && mb.paren && ma.paren !== mb.paren) return true;
+  if (ma.parts && mb.parts && ma.parts !== mb.parts) return true;
+  return false;
+}
+
 function titleSimilarity(a, b) {
+  if (hasConflictingPartTag(a, b)) return 0;
   const na = normVN(a);
   const nb = normVN(b);
   if (!na && !nb) return 1;

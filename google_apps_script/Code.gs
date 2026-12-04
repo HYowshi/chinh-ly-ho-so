@@ -1,11 +1,12 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.10 — TOOL CHỈNH LÝ HỒ SƠ (GỘP 200+ TAB SIÊU TỐC)
+ * GOOGLE APPS SCRIPT BRIDGE v3.11 — TOOL CHỈNH LÝ HỒ SƠ (LỌC TRÙNG THÔNG MINH + SIÊU TỐC)
  * ============================================================================
- * CẢI TIẾN BẢN v3.10:
- * - Tối ưu tốc độ `Gộp lọc trùng` cho 200+ Tab: đọc metadata 1 lần + `getDataRange().getValues()` 1 lần/Tab + dò tiêu đề trên RAM (nhanh gấp 3–4 lần, giảm tối đa timeout).
- * - Ghi đúng số dòng thực tế trên Google Sheets ở cột `Nguồn (Tab)` (vd: `TenTab (dòng 15)` khớp chính xác dòng 15).
- * - Kế thừa trọn vẹn v3.9 (Backup ZIP), v3.8 (bảng chuẩn đẹp + ẩn cột kỹ thuật + Tổng số trang/bản), v3.7 (`findSheetSmart`, đổi màu & đổi tên Tab).
+ * CẢI TIẾN BẢN v3.11:
+ * - Lọc trùng thông minh phân biệt số thứ tự/phần/tập/đợt/kỳ: các dòng kiểu `(1)`, `(2)`, ..., `(19)`
+ *   hoặc `phần 1` vs `phần 2`, `tập 1` vs `tập 2`, `đợt 1` vs `đợt 2`, `tháng 1` vs `tháng 2` KHÔNG còn bị báo trùng oan
+ *   (nhưng nếu cùng là `(1)` vs `(1)` thì VẪN bắt trùng chính xác!).
+ * - Kế thừa trọn vẹn v3.10 (gộp 200+ Tab siêu tốc 3–4x + đúng số dòng thật ở `Nguồn (Tab)`), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
@@ -99,7 +100,34 @@ function charBigramDice(na, nb) {
   return (2 * hits) / ((na.length - 1) + (nb.length - 1));
 }
 
+function extractDistinctMarkers(s) {
+  var raw = String(s || '').trim();
+  if (!raw) return null;
+  var markers = {};
+  // Phân biệt số thứ tự/phần ở cuối ngoặc đơn: "... (1)", "...(2)", "... (phần 1)", "... (tập 2)", "... (đợt 3)"
+  var mParen = raw.match(/\(\s*(?:(?:phan|phần|tap|tập|dot|đợt|lan|lần|quyen|quyển|ban|bản|to|tờ|so|số|bo|bộ|muc|mục)\s*)?(\d+|[ivx]+)\s*\)\s*$/i);
+  if (mParen) markers.paren = mParen[1].replace(/^0+(?=\d)/, '').toLowerCase();
+
+  // Phân biệt phần/tập/đợt/lần/quyển/quý/tháng/năm khác số trong tiêu đề
+  var nv = normVN(raw);
+  var mParts = nv.match(/\b(phan|tap|dot|lan|quyen|quy|thang|nam)\s+(\d+|[ivx]+)\b/g);
+  if (mParts) {
+    markers.parts = mParts.map(function(x) { return x.replace(/\b0+(?=\d)/g, ''); }).join('|');
+  }
+  return (markers.paren || markers.parts) ? markers : null;
+}
+
+function hasConflictingPartTag(a, b) {
+  var ma = extractDistinctMarkers(a);
+  var mb = extractDistinctMarkers(b);
+  if (!ma || !mb) return false;
+  if (ma.paren && mb.paren && ma.paren !== mb.paren) return true;
+  if (ma.parts && mb.parts && ma.parts !== mb.parts) return true;
+  return false;
+}
+
 function titleSimilarity(a, b) {
+  if (hasConflictingPartTag(a, b)) return 0;
   var na = normVN(a);
   var nb = normVN(b);
   if (!na || !nb) return 0;
