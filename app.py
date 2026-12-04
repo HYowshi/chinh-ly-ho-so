@@ -484,6 +484,40 @@ class Handler(BaseHTTPRequestHandler):
             save_config(cfg)
             return self._send_json({'ok': True, 'has_key': bool(cfg.get('gemini_api_key'))})
 
+        if path == '/api/backup_xlsx_batch':
+            mold_map = {
+                'mlvb': xexp.render_xlsx_mlvb,
+                'mlhs': xexp.render_xlsx_mlhs,
+                'hop': xexp.render_xlsx_hop,
+                'bangke': xexp.render_xlsx_bangke,
+                'bia': xexp.render_xlsx_bia,
+                'dangay': xexp.render_xlsx_dangay,
+                'nhanhop': xexp.render_xlsx_nhanhop,
+            }
+            items = data.get('items') or []
+            out_files = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                tab_name = str(item.get('name') or 'Sheet').strip() or 'Sheet'
+                mold = str(item.get('mold') or 'mlvb').strip().lower()
+                payload = item.get('payload') if isinstance(item.get('payload'), dict) else {}
+                fn = mold_map.get(mold, xexp.render_xlsx_mlvb)
+                try:
+                    xlsx_bytes = fn(payload)
+                    out_files.append({
+                        'index': item.get('index', 0),
+                        'name': tab_name,
+                        'b64': base64.b64encode(xlsx_bytes).decode('ascii'),
+                    })
+                except Exception as exc:
+                    out_files.append({
+                        'index': item.get('index', 0),
+                        'name': tab_name,
+                        'error': str(exc),
+                    })
+            return self._send_json({'ok': True, 'files': out_files})
+
         if path == '/api/gsheets_proxy':
             gs_url = str(data.get('url') or '').strip()
             body_obj = data.get('body') or {}

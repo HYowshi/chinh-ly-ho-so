@@ -4846,6 +4846,20 @@ function gsSetDetail(msg) {
 }
 
 let _gsLoadTimerId = null;
+let _gsLoadManualMode = false;
+
+function gsSetLoadingProgress(pct, stageText, subText) {
+  _gsLoadManualMode = true;
+  const bar = document.getElementById('gsProgressBar');
+  const pctEl = document.getElementById('gsLoadingPct');
+  const stageEl = document.getElementById('gsLoadingStage');
+  const subEl = document.getElementById('gsLoadingSub');
+  const clamped = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  if (bar) bar.style.width = clamped + '%';
+  if (pctEl) pctEl.textContent = clamped + '%';
+  if (stageEl && stageText !== undefined) stageEl.textContent = stageText;
+  if (subEl && subText !== undefined) subEl.textContent = subText;
+}
 
 function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao tiếp với Google Sheets...', opts = {}) {
   const ov = document.getElementById('gsLoadingOverlay');
@@ -4854,6 +4868,7 @@ function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao ti�
     clearInterval(_gsLoadTimerId);
     _gsLoadTimerId = null;
   }
+  _gsLoadManualMode = Boolean(opts.manualProgress);
   const bar = document.getElementById('gsProgressBar');
   const pctEl = document.getElementById('gsLoadingPct');
   const timerEl = document.getElementById('gsLoadingTimer');
@@ -4875,19 +4890,22 @@ function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao ti�
 
     const tick = () => {
       const elapsed = (Date.now() - startedAt) / 1000;
-      const pct = Math.min(94, Math.max(6, Math.round(94 * (1 - Math.exp(-elapsed / estSec)))));
-      if (bar) bar.style.width = pct + '%';
-      if (pctEl) pctEl.textContent = pct + '%';
       if (timerEl) timerEl.textContent = Math.floor(elapsed) + 's';
-      if (stageEl) {
-        const idx = Math.min(stages.length - 1, Math.floor((pct / 95) * stages.length));
-        stageEl.textContent = stages[idx];
+      if (!_gsLoadManualMode) {
+        const pct = Math.min(94, Math.max(6, Math.round(94 * (1 - Math.exp(-elapsed / estSec)))));
+        if (bar) bar.style.width = pct + '%';
+        if (pctEl) pctEl.textContent = pct + '%';
+        if (stageEl) {
+          const idx = Math.min(stages.length - 1, Math.floor((pct / 95) * stages.length));
+          stageEl.textContent = stages[idx];
+        }
       }
     };
     tick();
     _gsLoadTimerId = setInterval(tick, 250);
     ov.classList.remove('hidden');
   } else {
+    _gsLoadManualMode = false;
     if (bar) bar.style.width = '100%';
     if (pctEl) pctEl.textContent = '100%';
     ov.classList.add('hidden');
@@ -5805,6 +5823,216 @@ document.getElementById('btnGsCopyInvite').onclick = async () => {
     prompt('Copy link mời nhóm bên dưới:', inviteUrl);
   }
 };
+// Lightweight zero-dependency UTF-8 ZIP builder (Store method 0; .xlsx files are already deflated)
+const _ZIP_CRC32_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = _ZIP_CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipBlob(entries) {
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
+  const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f);
+
+  entries.forEach(entry => {
+    const nameBytes = enc.encode(entry.name);
+    const data = entry.data;
+    const crc = zipCrc32(data);
+    const size = data.length;
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+    lv.setUint16(8, 0, true);      // Store (no re-compression needed for .xlsx)
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    lh.set(nameBytes, 30);
+    localParts.push(lh, data);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centralParts.push(ch);
+
+    offset += lh.length + size;
+  });
+
+  const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+}
+
+function b64ToUint8(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function sanitizeZipFileName(name) {
+  return String(name || 'Sheet')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 90) || 'Sheet';
+}
+
+document.getElementById('btnGsBackupZip')?.addEventListener('click', async () => {
+  if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
+  const BATCH_SIZE = 20;
+  const approxTotal = (gsState.sheets || []).length;
+  gsShowLoading(
+    true,
+    `Đang sao lưu toàn bộ${approxTotal ? ' (' + approxTotal + ' Tab)' : ''} ra file ZIP...`,
+    'Mỗi Tab sẽ được xuất thành 1 file Excel (.xlsx) riêng và nén chung vào 1 file .zip',
+    { safetyNote: true, manualProgress: true }
+  );
+  gsSetLoadingProgress(3, 'Đang bắt đầu đọc dữ liệu từ Google Sheets...');
+
+  const zipEntries = [];
+  const usedNames = new Set();
+  let offset = 0;
+  let total = approxTotal || 1;
+  let spreadTitle = gsState.spreadsheetName || 'Backup_Sheets';
+  let failedTabs = 0;
+
+  try {
+    while (true) {
+      const reqBody = { action: 'export_tabs_batch', offset, limit: BATCH_SIZE };
+      let batchRes;
+      try {
+        batchRes = await gsCallApi(reqBody);
+      } catch (firstErr) {
+        const m1 = String(firstErr?.message || '');
+        if (m1.includes('Unknown action') || m1.toLowerCase().includes('fetch') || m1.includes('502') || m1.includes('503')) {
+          await new Promise(r => setTimeout(r, 450));
+          batchRes = await gsCallApi(reqBody);
+        } else {
+          throw firstErr;
+        }
+      }
+      if (batchRes.spreadsheet_name) spreadTitle = batchRes.spreadsheet_name;
+      total = Math.max(1, Number(batchRes.total) || total);
+      const items = Array.isArray(batchRes.items) ? batchRes.items : [];
+
+      const readDone = Math.min(total, Number(batchRes.next_offset) || (offset + items.length));
+      const pctRead = Math.min(92, Math.round((readDone / total) * 90));
+      gsSetLoadingProgress(
+        Math.max(5, pctRead - 4),
+        `Đang tạo file Excel (.xlsx) cho Tab ${offset + 1}–${readDone} / ${total}...`
+      );
+
+      if (items.length > 0) {
+        const xRes = await fetch('/api/backup_xlsx_batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+        });
+        const xJson = await xRes.json();
+        if (!xJson.ok) throw new Error(xJson.error || 'Lỗi xuất file Excel');
+        (xJson.files || []).forEach(f => {
+          if (!f.b64) { failedTabs++; return; }
+          const idxPrefix = String(f.index || (zipEntries.length + 1)).padStart(3, '0');
+          const base = `${idxPrefix}_${sanitizeZipFileName(f.name)}`;
+          let fname = `${base}.xlsx`;
+          let dupN = 2;
+          while (usedNames.has(fname.toLowerCase())) {
+            fname = `${base}_${dupN++}.xlsx`;
+          }
+          usedNames.add(fname.toLowerCase());
+          zipEntries.push({ name: fname, data: b64ToUint8(f.b64) });
+        });
+      }
+
+      gsSetLoadingProgress(pctRead, `Đã sao lưu ${zipEntries.length} / ${total} Tab...`);
+      if (!batchRes.has_more || items.length === 0) break;
+      offset = Number(batchRes.next_offset) || (offset + items.length);
+    }
+
+    if (!zipEntries.length) {
+      throw new Error('Không có Tab dữ liệu nào để sao lưu!');
+    }
+
+    gsSetLoadingProgress(96, `Đang nén ${zipEntries.length} file Excel vào file ZIP...`);
+    const zipBlob = buildZipBlob(zipEntries);
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    const zipName = `Backup_${sanitizeZipFileName(spreadTitle)}_${stamp}.zip`;
+
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(zipBlob);
+    a.href = url;
+    a.download = zipName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    gsShowLoading(false);
+    const sizeMb = (zipBlob.size / (1024 * 1024)).toFixed(2);
+    toast(`Đã tải xuống ${zipName} (${zipEntries.length} file Excel · ${sizeMb} MB${failedTabs ? ` · ${failedTabs} Tab lỗi` : ''})!`);
+  } catch (err) {
+    gsShowLoading(false);
+    const msg = String(err?.message || '');
+    if (msg.includes('Unknown action')) {
+      toast('Cần cập nhật Apps Script lên bản v3.9 mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để dùng Backup ZIP!');
+    } else {
+      toast('Lỗi Backup ZIP: ' + msg);
+    }
+  }
+});
+
 document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   const customName = (document.getElementById('inpGsNewTab')?.value || '').trim();

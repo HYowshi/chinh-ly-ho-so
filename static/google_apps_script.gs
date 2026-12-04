@@ -1,13 +1,11 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.8 — TOOL CHỈNH LÝ HỒ SƠ (BẢNG CHUẨN ĐẸP + ẨN CỘT HỆ THỐNG)
+ * GOOGLE APPS SCRIPT BRIDGE v3.9 — TOOL CHỈNH LÝ HỒ SƠ (BACKUP ZIP + BẢNG CHUẨN ĐẸP)
  * ============================================================================
- * CẢI TIẾN BẢN v3.8:
- * - Tự động ẨN hoàn toàn các cột kỹ thuật `_row_id`, `_updated_by`, `_updated_at` trên mọi Tab (vẫn giữ đồng bộ 2 chiều mượt mà).
- * - Định dạng bảng đẹp chuẩn như mẫu: tiêu đề căn giữa, hàng tiêu đề xanh rêu `#2d5a42` chữ trắng đậm,
- *   căn rộng cột `Trích yếu` (470px), viền bảng sắc nét, bật sẵn bộ lọc `▾` trên tiêu đề cột.
- * - Bảo vệ cột `Nguồn (Tab)` trên `TONG_HOP_LOC_TRUNG`: không cho auto-sync ghi đè làm trống cột Nguồn hay hiện cột kỹ thuật.
- * - Kế thừa trọn vẹn v3.7: `findSheetSmart` + `sheet_id`, đổi màu & đổi tên Tab, 200+ Tab siêu tốc (< 1s).
+ * CẢI TIẾN BẢN v3.9:
+ * - Hỗ trợ sao lưu toàn bộ file thành ZIP (mỗi Tab 1 file Excel .xlsx riêng) theo từng lô (`export_tabs_batch`) — chỉ đọc 100%, không timeout kể cả 200+ Tab!
+ * - Kế thừa trọn vẹn v3.8: ẩn cột kỹ thuật `_row_id`, `_updated_by`, `_updated_at`; bảng chuẩn đẹp header xanh rêu `#2d5a42` + bộ lọc `▾` + Tổng số trang / Tổng số bản.
+ * - Kế thừa v3.7: `findSheetSmart` + `sheet_id`, đổi màu & đổi tên Tab, 200+ Tab siêu tốc (< 1s).
  */
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
@@ -270,6 +268,7 @@ function doPost(e) {
     if (action === 'clone_all_to_master') return jsonOut(handleCloneAllToMaster(body));
     if (action === 'set_tab_color') return jsonOut(handleSetTabColor(body));
     if (action === 'rename_sheet') return jsonOut(handleRenameSheet(body));
+    if (action === 'export_tabs_batch') return jsonOut(handleExportTabsBatch(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -299,6 +298,52 @@ function findSheetSmart(ss, rawName, sheetId) {
     }
   }
   return null;
+}
+
+function handleExportTabsBatch(body) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var offset = Math.max(0, parseInt((body && body.offset), 10) || 0);
+  var limit = Math.min(35, Math.max(1, parseInt((body && body.limit), 10) || 20));
+  var allSheets = ss.getSheets();
+  var eligible = [];
+  for (var i = 0; i < allSheets.length; i++) {
+    var n = allSheets[i].getName();
+    if (n.indexOf('_META') === 0 || n.indexOf('__') === 0) continue;
+    eligible.push(allSheets[i]);
+  }
+  var end = Math.min(eligible.length, offset + limit);
+  var items = [];
+  for (var j = offset; j < end; j++) {
+    var sh = eligible[j];
+    try {
+      var data = readSheetData(sh);
+      if (data && data.ok) {
+        items.push({
+          index: j + 1,
+          name: sh.getName(),
+          mold: data.mold || 'mlvb',
+          payload: data.payload || {}
+        });
+      }
+    } catch (err) {
+      items.push({
+        index: j + 1,
+        name: sh.getName(),
+        mold: 'mlvb',
+        payload: { title1: sh.getName(), rows: [] },
+        warning: String(err)
+      });
+    }
+  }
+  return {
+    ok: true,
+    spreadsheet_name: ss.getName(),
+    total: eligible.length,
+    offset: offset,
+    next_offset: end,
+    has_more: end < eligible.length,
+    items: items
+  };
 }
 
 function handleRenameSheet(body) {
