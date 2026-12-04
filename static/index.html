@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261203f" />
+  <link rel="stylesheet" href="/static/style.css?v=20261204c" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -816,9 +816,24 @@
     <div class="modal-box gs-modal-box">
       <div id="gsLoadingOverlay" class="gs-loading-overlay hidden">
         <div class="gs-loading-card">
-          <div class="spinner"></div>
-          <div id="gsLoadingTitle" class="gs-loading-title">Đang xử lý...</div>
-          <div id="gsLoadingSub" class="gs-loading-sub">Vui lòng đợi trong giây lát</div>
+          <div class="gs-loading-head">
+            <div class="spinner"></div>
+            <div class="gs-loading-texts">
+              <div id="gsLoadingTitle" class="gs-loading-title">Đang xử lý...</div>
+              <div id="gsLoadingSub" class="gs-loading-sub">Vui lòng đợi trong giây lát</div>
+            </div>
+            <span id="gsLoadingTimer" class="gs-loading-timer">0s</span>
+          </div>
+          <div class="gs-progress-track">
+            <div id="gsProgressBar" class="gs-progress-bar"></div>
+          </div>
+          <div class="gs-loading-meta">
+            <span id="gsLoadingStage" class="gs-loading-stage">Đang giao tiếp với Google Sheets...</span>
+            <span id="gsLoadingPct" class="gs-loading-pct">0%</span>
+          </div>
+          <div id="gsLoadingSafety" class="gs-loading-safety hidden">
+            🔒 Chế độ an toàn: Chỉ sao chép dữ liệu, KHÔNG xóa hay sửa các Tab gốc
+          </div>
         </div>
       </div>
 
@@ -1003,6 +1018,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261204b"></script>
+  <script src="/static/app.js?v=20261204c"></script>
 </body>
 </html>

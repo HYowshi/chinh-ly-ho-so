@@ -4845,16 +4845,51 @@ function gsSetDetail(msg) {
   if (el) el.textContent = msg || '';
 }
 
-function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao tiếp với Google Sheets...') {
+let _gsLoadTimerId = null;
+
+function gsShowLoading(show, title = 'Đang xử lý...', sub = 'Đang giao tiếp với Google Sheets...', opts = {}) {
   const ov = document.getElementById('gsLoadingOverlay');
   if (!ov) return;
+  if (_gsLoadTimerId) {
+    clearInterval(_gsLoadTimerId);
+    _gsLoadTimerId = null;
+  }
+  const bar = document.getElementById('gsProgressBar');
+  const pctEl = document.getElementById('gsLoadingPct');
+  const timerEl = document.getElementById('gsLoadingTimer');
+  const stageEl = document.getElementById('gsLoadingStage');
+  const safetyEl = document.getElementById('gsLoadingSafety');
+
   if (show) {
     const t = document.getElementById('gsLoadingTitle');
     const s = document.getElementById('gsLoadingSub');
     if (t) t.textContent = title;
     if (s) s.textContent = sub;
+    if (safetyEl) safetyEl.classList.toggle('hidden', !opts.safetyNote);
+
+    const stages = Array.isArray(opts.stages) && opts.stages.length
+      ? opts.stages
+      : ['Đang kết nối máy chủ Google Sheets...', 'Đang xử lý dữ liệu...', 'Đang hoàn tất...'];
+    const estSec = Math.max(3, Number(opts.estimatedSec) || 8);
+    const startedAt = Date.now();
+
+    const tick = () => {
+      const elapsed = (Date.now() - startedAt) / 1000;
+      const pct = Math.min(94, Math.max(6, Math.round(94 * (1 - Math.exp(-elapsed / estSec)))));
+      if (bar) bar.style.width = pct + '%';
+      if (pctEl) pctEl.textContent = pct + '%';
+      if (timerEl) timerEl.textContent = Math.floor(elapsed) + 's';
+      if (stageEl) {
+        const idx = Math.min(stages.length - 1, Math.floor((pct / 95) * stages.length));
+        stageEl.textContent = stages[idx];
+      }
+    };
+    tick();
+    _gsLoadTimerId = setInterval(tick, 250);
     ov.classList.remove('hidden');
   } else {
+    if (bar) bar.style.width = '100%';
+    if (pctEl) pctEl.textContent = '100%';
     ov.classList.add('hidden');
   }
 }
@@ -5774,7 +5809,21 @@ document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => 
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   const customName = (document.getElementById('inpGsNewTab')?.value || '').trim();
   const targetName = customName || 'TONG_HOP_LOC_TRUNG';
-  gsShowLoading(true, `Đang gộp tất cả Tab vào "${targetName}"...`, 'Đang sao chép dữ liệu các Tab & tô đỏ hàng trùng...');
+  const tabCount = (gsState.sheets || []).length;
+  gsShowLoading(
+    true,
+    `Đang gộp ${tabCount ? tabCount + ' ' : ''}Tab vào "${targetName}"...`,
+    'Tạo Tab tổng hợp riêng & tô đỏ dòng trùng (không sửa Tab gốc)',
+    {
+      safetyNote: true,
+      estimatedSec: Math.max(12, Math.round(tabCount * 0.14)),
+      stages: [
+        `Bước 1/3: Đang đọc dữ liệu từ ${tabCount || 'các'} Tab...`,
+        'Bước 2/3: Đang so sánh mã & trích yếu lọc trùng...',
+        `Bước 3/3: Đang ghi bảng "${targetName}" & tô đỏ dòng trùng...`,
+      ],
+    }
+  );
   try {
     const data = await gsCallApi({
       action: 'clone_all_to_master',
@@ -5808,7 +5857,21 @@ document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => 
 
 document.getElementById('btnGsScanCrossDup').onclick = async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
-  gsShowLoading(true, 'Đang quét trùng tất cả các Tab...', 'Đang so sánh Mã & Tiêu đề >90% và tô đỏ trên Google Sheets...');
+  const tabCount = (gsState.sheets || []).length;
+  gsShowLoading(
+    true,
+    `Đang quét trùng ${tabCount ? tabCount + ' ' : ''}Tab...`,
+    'So sánh Mã & Trích yếu >90% và đánh dấu đỏ các dòng trùng',
+    {
+      safetyNote: true,
+      estimatedSec: Math.max(10, Math.round(tabCount * 0.12)),
+      stages: [
+        `Bước 1/3: Đang đọc dữ liệu từ ${tabCount || 'các'} Tab...`,
+        'Bước 2/3: Đang đối chiếu mã văn bản & trích yếu...',
+        'Bước 3/3: Đang tô đỏ các dòng trùng & hoàn tất...',
+      ],
+    }
+  );
   try {
     const res = await gsCallApi({
       action: 'scan_duplicates',
