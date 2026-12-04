@@ -1,13 +1,13 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.7 — TOOL CHỈNH LÝ HỒ SƠ (200+ TAB + MÀU & ĐỔI TÊN TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.8 — TOOL CHỈNH LÝ HỒ SƠ (BẢNG CHUẨN ĐẸP + ẨN CỘT HỆ THỐNG)
  * ============================================================================
- * CẢI TIẾN BẢN v3.7 (sửa dứt điểm lỗi "Không tìm thấy Tab" khi tên Tab có dấu cách thừa / Unicode):
- * - Bổ sung `findSheetSmart(ss, rawName, sheetId)` + trả về `sheet_id` cố định cho mọi Tab →
- *   tìm đúng 100% kể cả Tab có dấu cách đầu/cuối, khác mã Unicode NFC/NFD hay đồng nghiệp vừa đổi tên.
- * - Sửa lỗi `.trim()` cắt mất khoảng trắng cuối tên Tab ở `set_tab_color`, `rename_sheet`, `sync_sheet`.
- * - Đổi tên Tab (`rename_sheet`) & đổi màu Tab (`set_tab_color`) + Cache màu 3 phút cho 200+ Tab.
- * - Tối ưu `list_sheets` 200+ Tab (< 1s), tách quét trùng khỏi `load_sheet`/`sync_sheet`, khóa an toàn `Gộp tất cả Tab`.
+ * CẢI TIẾN BẢN v3.8:
+ * - Tự động ẨN hoàn toàn các cột kỹ thuật `_row_id`, `_updated_by`, `_updated_at` trên mọi Tab (vẫn giữ đồng bộ 2 chiều mượt mà).
+ * - Định dạng bảng đẹp chuẩn như mẫu: tiêu đề căn giữa, hàng tiêu đề xanh rêu `#2d5a42` chữ trắng đậm,
+ *   căn rộng cột `Trích yếu` (470px), viền bảng sắc nét, bật sẵn bộ lọc `▾` trên tiêu đề cột.
+ * - Bảo vệ cột `Nguồn (Tab)` trên `TONG_HOP_LOC_TRUNG`: không cho auto-sync ghi đè làm trống cột Nguồn hay hiện cột kỹ thuật.
+ * - Kế thừa trọn vẹn v3.7: `findSheetSmart` + `sheet_id`, đổi màu & đổi tên Tab, 200+ Tab siêu tốc (< 1s).
  */
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
@@ -467,34 +467,83 @@ function handleListSheets(forceRefreshColors) {
   };
 }
 
+function hideSystemColumns(sh, colMap) {
+  if (!colMap) return;
+  var sysKeys = ['_row_id', '_updated_by', '_updated_at'];
+  for (var i = 0; i < sysKeys.length; i++) {
+    var idx = colMap[sysKeys[i]];
+    if (idx !== undefined && idx >= 0) {
+      try { sh.hideColumns(idx + 1); } catch (_) {}
+    }
+  }
+}
+
+function applyPrettyColumnWidths(sh, mold, includeSourceCol) {
+  var widthsByMold = {
+    mlvb: [52, 120, 105, 470, 125, 74, 96, 68, 94, 135],
+    mlhs: [64, 92, 460, 145, 80, 86, 150],
+    hop: [56, 480, 150],
+    bangke: [78, 86, 410, 135, 74, 96, 78, 140]
+  };
+  var arr = (widthsByMold[mold] || widthsByMold.mlvb).slice();
+  if (includeSourceCol) arr.push(220);
+  for (var c = 0; c < arr.length; c++) {
+    try { sh.setColumnWidth(c + 1, arr[c]); } catch (_) {}
+  }
+}
+
 function initSheetStructure(sh, mold, payload, userName) {
   var schema = MOLD_SCHEMAS[mold] || MOLD_SCHEMAS.mlvb;
   var titleText = (payload && payload.title2) || (payload && payload.title1) || sh.getName().toUpperCase();
+  try {
+    var oldFilter = sh.getFilter();
+    if (oldFilter) oldFilter.remove();
+  } catch (_) {}
   sh.clear();
 
   if (sh.getMaxColumns() < schema.headers.length) {
     sh.insertColumnsAfter(sh.getMaxColumns(), schema.headers.length - sh.getMaxColumns());
   }
 
-  var visibleCols = Math.min(10, schema.headers.length);
+  var visibleCols = 0;
+  for (var k = 0; k < schema.keys.length; k++) {
+    if (schema.keys[k] !== '_row_id' && schema.keys[k] !== '_updated_by' && schema.keys[k] !== '_updated_at') {
+      visibleCols++;
+    }
+  }
+  if (visibleCols < 1) visibleCols = schema.headers.length;
+
   sh.getRange(1, 1, 1, visibleCols).merge();
   sh.getRange(1, 1).setValue(titleText)
+    .setFontFamily('Times New Roman')
     .setFontWeight('bold')
-    .setFontSize(14)
-    .setHorizontalAlignment('center')
-    .setVerticalAlignment('middle');
-  sh.setRowHeight(1, 30);
-
-  sh.getRange(2, 1, 1, schema.headers.length).setValues([schema.headers]);
-  sh.getRange(2, 1, 1, schema.headers.length)
-    .setBackground('#2d5a3d')
-    .setFontColor('#ffffff')
-    .setFontWeight('bold')
+    .setFontSize(13)
+    .setFontColor('#000000')
     .setHorizontalAlignment('center')
     .setVerticalAlignment('middle')
     .setWrap(true);
+  sh.setRowHeight(1, 36);
+
+  sh.getRange(2, 1, 1, schema.headers.length).setValues([schema.headers]);
+  sh.getRange(2, 1, 1, visibleCols)
+    .setBackground('#2d5a42')
+    .setFontFamily('Times New Roman')
+    .setFontColor('#ffffff')
+    .setFontSize(10)
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setWrap(true)
+    .setBorder(true, true, true, true, true, true, '#1e3a2f', SpreadsheetApp.BorderStyle.SOLID);
   sh.setFrozenRows(2);
-  sh.setRowHeight(2, 34);
+  sh.setRowHeight(2, 38);
+
+  applyPrettyColumnWidths(sh, mold, false);
+
+  // Ẩn các cột hệ thống (_row_id, _updated_by, _updated_at) để bảng luôn sạch đẹp
+  var initMap = {};
+  for (var s = 0; s < schema.keys.length; s++) initMap[schema.keys[s]] = s;
+  hideSystemColumns(sh, initMap);
 
   var meta = buildMetaJson(mold, payload || {});
   meta.mold = mold;
@@ -970,6 +1019,9 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
     sh.getRange(newLast + 1, 1, prevLast - newLast, totalCols).clearContent();
   }
 
+  // Luôn ẩn các cột kỹ thuật (_row_id, _updated_by, _updated_at) khỏi màn hình người xem
+  hideSystemColumns(sh, colMap);
+
   meta.mold = mold;
   meta.version = newVersion;
   meta.last_sync = stamp;
@@ -1000,6 +1052,14 @@ function handleSyncSheet(body) {
     if (!sh) {
       sh = ss.insertSheet(sheetNameRaw.trim() || ('HoSo_' + Date.now()));
       initSheetStructure(sh, mold, payload, userName);
+    }
+
+    var existingMeta = loadSheetMeta(sh);
+    if (existingMeta && existingMeta.is_clone_master) {
+      return {
+        ok: false,
+        error: 'Tab "' + sh.getName() + '" là bảng TỔNG HỢP LỌC TRÙNG (chỉ đọc) — hãy sửa trên các Tab gốc rồi bấm "Gộp lọc trùng" lại để tránh mất cột Nguồn (Tab).'
+      };
     }
 
     var current = readSheetData(sh);
@@ -1199,27 +1259,56 @@ function handleCloneAllToMaster(body) {
           error: '⛔ Đã chặn để bảo vệ dữ liệu: Tab "' + targetName + '" đang chứa dữ liệu gốc! Hãy đặt tên Tab mới khác (vd: TONG_HOP_LOC_TRUNG).'
         };
       }
+      try {
+        var oldFilter = targetSh.getFilter();
+        if (oldFilter) oldFilter.remove();
+      } catch (_) {}
       targetSh.clear();
     }
 
-    var headers = ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', 'Nguồn (Tab)'];
+    var headers = ['STT', 'Số, ký hiệu\nvăn bản', 'Ngày tháng\nvăn bản', 'Trích yếu\nnội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính\nBản sao', 'Số\nbản', 'Tổng số\ntrang', 'Ghi chú', 'Nguồn (Tab)'];
     var ts = nowStr();
-    targetSh.getRange(1, 1).setValue('TỔNG HỢP LỌC TRÙNG (' + sourceTabsCount + ' Tab · ' + mergedRows.length + ' dòng · ' + dupRowCount + ' dòng trùng) — ' + ts);
-    targetSh.getRange(1, 1, 1, headers.length).setFontWeight('bold').setFontSize(12);
-    targetSh.getRange(2, 1, 1, headers.length)
-      .setValues([headers])
+
+    // Đảm bảo số cột gọn gàng đúng bằng bảng tổng hợp (không dư cột kỹ thuật)
+    if (targetSh.getMaxColumns() < headers.length) {
+      targetSh.insertColumnsAfter(targetSh.getMaxColumns(), headers.length - targetSh.getMaxColumns());
+    }
+
+    // Dòng 1: Tiêu đề căn giữa toàn bảng (giống mẫu đẹp)
+    targetSh.getRange(1, 1, 1, headers.length).merge();
+    targetSh.getRange(1, 1)
+      .setValue('TỔNG HỢP LỌC TRÙNG (' + sourceTabsCount + ' TAB · ' + mergedRows.length + ' DÒNG · ' + dupRowCount + ' DÒNG TRÙNG)\nCập nhật: ' + ts)
+      .setFontFamily('Times New Roman')
       .setFontWeight('bold')
-      .setBackground('#1e3a8a')
-      .setFontColor('#ffffff')
+      .setFontSize(12)
+      .setFontColor('#000000')
       .setHorizontalAlignment('center')
       .setVerticalAlignment('middle')
       .setWrap(true);
+    targetSh.setRowHeight(1, 40);
+
+    // Dòng 2: Header xanh rêu đậm #2d5a42 chữ trắng đậm (chuẩn mẫu)
+    targetSh.getRange(2, 1, 1, headers.length)
+      .setValues([headers])
+      .setFontFamily('Times New Roman')
+      .setFontSize(10)
+      .setFontWeight('bold')
+      .setBackground('#2d5a42')
+      .setFontColor('#ffffff')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setWrap(true)
+      .setBorder(true, true, true, true, true, true, '#1e3a2f', SpreadsheetApp.BorderStyle.SOLID);
+    targetSh.setRowHeight(2, 38);
     targetSh.setFrozenRows(2);
+
+    applyPrettyColumnWidths(targetSh, 'mlvb', true);
 
     if (mergedRows.length > 0) {
       var matrix = [];
       var bgs = [];
       var fgs = [];
+      var aligns = [];
       for (var m = 0; m < mergedRows.length; m++) {
         var mr = mergedRows[m];
         var stNum = parseLeadingInt(mr.so_trang);
@@ -1239,23 +1328,36 @@ function handleCloneAllToMaster(body) {
           mr.nguon_tab
         ]);
         var isDup = Boolean(dupIdxMap[m]);
+        var zebraBg = (m % 2 === 1) ? '#f8fafc' : '#ffffff';
         var rowBg = [];
         var rowFg = [];
         for (var c = 0; c < headers.length; c++) {
-          rowBg.push(isDup ? DUP_BG_COLOR : '#ffffff');
-          rowFg.push(isDup ? DUP_FG_COLOR : '#000000');
+          rowBg.push(isDup ? DUP_BG_COLOR : zebraBg);
+          rowFg.push(isDup ? DUP_FG_COLOR : '#0f172a');
         }
         bgs.push(rowBg);
         fgs.push(rowFg);
+        aligns.push(['center', 'center', 'center', 'left', 'left', 'center', 'center', 'center', 'center', 'left', 'left']);
       }
 
       var dataRng = targetSh.getRange(3, 1, matrix.length, headers.length);
+      try {
+        targetSh.getRange(3, 2, matrix.length, 2).setNumberFormat('@');
+      } catch (_) {}
       dataRng.setValues(matrix);
+      dataRng.setFontFamily('Times New Roman');
+      dataRng.setFontSize(10);
       dataRng.setBackgrounds(bgs);
       dataRng.setFontColors(fgs);
+      dataRng.setHorizontalAlignments(aligns);
+      dataRng.setVerticalAlignment('middle');
       dataRng.setWrap(true);
-      dataRng.setVerticalAlignment('top');
-      dataRng.setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+      dataRng.setBorder(true, true, true, true, true, true, '#475569', SpreadsheetApp.BorderStyle.SOLID);
+
+      // Bật sẵn bộ lọc ▾ trên dòng tiêu đề cột (lọc nhanh theo màu đỏ trùng / theo Tab nguồn)
+      try {
+        targetSh.getRange(2, 1, matrix.length + 1, headers.length).createFilter();
+      } catch (_) {}
     }
 
     // Lưu metadata để web app nhận diện đây là bảng MLVB tổng hợp an toàn

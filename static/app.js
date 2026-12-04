@@ -5836,14 +5836,14 @@ document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => 
     }
     const sel = document.getElementById('selGsSheet');
     if (sel) sel.value = data.sheet_name || targetName;
+    gsUpdateSelectedPill(data.sheet_name || targetName);
     if (customName) document.getElementById('inpGsNewTab').value = '';
     gsShowLoading(false);
-    // Automatically load the newly cloned master sheet into the web app so red highlights appear right away!
-    await gsLoadActiveSheet(data.sheet_name || targetName, false);
+    // Do NOT arm auto-sync onto the read-only clone master (prevents wiping Nguồn (Tab)!)
     const dupMsg = data.duplicate_count > 0
       ? `Phát hiện ${data.duplicate_count} dòng trùng đã TÔ ĐỎ!`
       : 'Không phát hiện dòng trùng nào!';
-    toast(`Đã gộp ${data.total_rows} dòng từ ${data.source_tabs_count} Tab vào "${data.sheet_name}" · ${dupMsg}`);
+    toast(`Đã gộp ${data.total_rows} dòng từ ${data.source_tabs_count} Tab vào "${data.sheet_name}" · ${dupMsg} (Bấm "Mở Sheet ↗" để xem)`);
   } catch (err) {
     gsShowLoading(false);
     const msg = String(err.message || '');
