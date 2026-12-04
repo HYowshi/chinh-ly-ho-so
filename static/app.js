@@ -5843,7 +5843,10 @@ document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => 
     const dupMsg = data.duplicate_count > 0
       ? `Phát hiện ${data.duplicate_count} dòng trùng đã TÔ ĐỎ!`
       : 'Không phát hiện dòng trùng nào!';
-    toast(`Đã gộp ${data.total_rows} dòng từ ${data.source_tabs_count} Tab vào "${data.sheet_name}" · ${dupMsg} (Bấm "Mở Sheet ↗" để xem)`);
+    const statExtra = (data.total_pages != null || data.total_copies != null)
+      ? ` · Tổng ${Number(data.total_pages || 0).toLocaleString('vi-VN')} trang · ${Number(data.total_copies || 0).toLocaleString('vi-VN')} bản`
+      : '';
+    toast(`Đã gộp ${data.total_rows} dòng từ ${data.source_tabs_count} Tab vào "${data.sheet_name}"${statExtra} · ${dupMsg}`);
   } catch (err) {
     gsShowLoading(false);
     const msg = String(err.message || '');

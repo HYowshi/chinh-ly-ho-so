@@ -1269,15 +1269,32 @@ function handleCloneAllToMaster(body) {
     var headers = ['STT', 'Số, ký hiệu\nvăn bản', 'Ngày tháng\nvăn bản', 'Trích yếu\nnội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính\nBản sao', 'Số\nbản', 'Tổng số\ntrang', 'Ghi chú', 'Nguồn (Tab)'];
     var ts = nowStr();
 
+    // Tính Tổng số trang & Tổng số bản toàn bộ bảng gộp
+    var sumTongTrang = 0;
+    var sumSoBan = 0;
+    for (var sIdx = 0; sIdx < mergedRows.length; sIdx++) {
+      var sr = mergedRows[sIdx];
+      var sSt = parseLeadingInt(sr.so_trang);
+      var sSb = parseLeadingInt(sr.so_ban);
+      var sTt = parseLeadingInt(sr.tong_trang);
+      var rowTot = sTt > 0 ? sTt : (sSt > 0 && sSb > 0 ? sSt * sSb : sSt);
+      sumTongTrang += rowTot;
+      sumSoBan += (sSb > 0 ? sSb : 0);
+    }
+    var fmtNumVN = function(n) { return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+
     // Đảm bảo số cột gọn gàng đúng bằng bảng tổng hợp (không dư cột kỹ thuật)
     if (targetSh.getMaxColumns() < headers.length) {
       targetSh.insertColumnsAfter(targetSh.getMaxColumns(), headers.length - targetSh.getMaxColumns());
     }
 
-    // Dòng 1: Tiêu đề căn giữa toàn bảng (giống mẫu đẹp)
+    // Dòng 1: Tiêu đề căn giữa toàn bảng (kèm Tổng số trang & Tổng số bản)
     targetSh.getRange(1, 1, 1, headers.length).merge();
     targetSh.getRange(1, 1)
-      .setValue('TỔNG HỢP LỌC TRÙNG (' + sourceTabsCount + ' TAB · ' + mergedRows.length + ' DÒNG · ' + dupRowCount + ' DÒNG TRÙNG)\nCập nhật: ' + ts)
+      .setValue(
+        'TỔNG HỢP LỌC TRÙNG (' + sourceTabsCount + ' TAB · ' + fmtNumVN(mergedRows.length) + ' DÒNG · ' + fmtNumVN(dupRowCount) + ' DÒNG TRÙNG)\n' +
+        'Tổng số trang: ' + fmtNumVN(sumTongTrang) + '  ·  Tổng số bản: ' + fmtNumVN(sumSoBan) + '  ·  Cập nhật: ' + ts
+      )
       .setFontFamily('Times New Roman')
       .setFontWeight('bold')
       .setFontSize(12)
@@ -1285,7 +1302,7 @@ function handleCloneAllToMaster(body) {
       .setHorizontalAlignment('center')
       .setVerticalAlignment('middle')
       .setWrap(true);
-    targetSh.setRowHeight(1, 40);
+    targetSh.setRowHeight(1, 44);
 
     // Dòng 2: Header xanh rêu đậm #2d5a42 chữ trắng đậm (chuẩn mẫu)
     targetSh.getRange(2, 1, 1, headers.length)
@@ -1379,6 +1396,8 @@ function handleCloneAllToMaster(body) {
     sheet_name: targetName,
     source_tabs_count: sourceTabsCount,
     total_rows: mergedRows.length,
+    total_pages: sumTongTrang,
+    total_copies: sumSoBan,
     duplicate_count: dupRowCount,
     sheets: handleListSheets().sheets || []
   };
