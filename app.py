@@ -422,6 +422,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/render_xlsx/bia': (xexp.render_xlsx_bia, 'BIA_MUC_LUC'),
             '/api/render_xlsx/dangay': (xexp.render_xlsx_dangay, 'DAN_GAY_HO_SO'),
             '/api/render_xlsx/nhanhop': (xexp.render_xlsx_nhanhop, 'DAN_NHAN_HOP'),
+            '/api/render_xlsx/merged_dup': (xexp.render_xlsx_merged_dup, 'TONG_HOP_LOC_TRUNG'),
         }
         if path in xlsx_renderers:
             fn, default_name = xlsx_renderers[path]

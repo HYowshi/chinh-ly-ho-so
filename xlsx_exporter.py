@@ -363,3 +363,186 @@ def render_xlsx_nhanhop(data):
             (lb.get('l4', ''), 3),
         ]})
     return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
+
+
+def render_xlsx_merged_dup(data):
+    """
+    Build a 2-sheet styled .xlsx report for offline duplicate checking:
+    - Sheet 1 (TONG_HOP_LOC_TRUNG): all merged rows with red-highlighted duplicates + AutoFilter
+    - Sheet 2 (CHI_DONG_TRUNG): only duplicate rows grouped by code for instant side-by-side review
+    """
+    rows = data.get('rows') or []
+    dup_rows = data.get('dup_rows') or [r for r in rows if r.get('is_dup')]
+    title1 = str(data.get('title1') or 'TỔNG HỢP LỌC TRÙNG').strip()
+    title2 = str(data.get('title2') or '').strip()
+
+    headers = [
+        'STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản',
+        'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang',
+        'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', 'Nguồn (Tab)',
+    ]
+    col_widths = [7, 17, 14, 58, 17, 10, 14, 9, 13, 18, 28]
+    left_cols = {4, 5, 10, 11}
+
+    dup_styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="5">
+    <font><sz val="11"/><name val="Times New Roman"/><color rgb="FF0F172A"/></font>
+    <font><b/><sz val="13"/><name val="Times New Roman"/><color rgb="FF000000"/></font>
+    <font><b/><sz val="11"/><name val="Times New Roman"/><color rgb="FF1E293B"/></font>
+    <font><b/><sz val="11"/><name val="Times New Roman"/><color rgb="FFFFFFFF"/></font>
+    <font><sz val="11"/><name val="Times New Roman"/><color rgb="FF991B1B"/></font>
+  </fonts>
+  <fills count="5">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF2D5A42"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFECACA"/></patternFill></fill>
+  </fills>
+  <borders count="3">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FF475569"/></left>
+      <right style="thin"><color rgb="FF475569"/></right>
+      <top style="thin"><color rgb="FF475569"/></top>
+      <bottom style="thin"><color rgb="FF475569"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FF1E3A2F"/></left>
+      <right style="thin"><color rgb="FF1E3A2F"/></right>
+      <top style="thin"><color rgb="FF1E3A2F"/></top>
+      <bottom style="thin"><color rgb="FF1E3A2F"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="10">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+  </cellXfs>
+</styleSheet>"""
+
+    def build_sheet_xml(sheet_title1, sheet_title2, item_rows):
+        num_cols = len(col_widths)
+        last_col = _col_letter(num_cols)
+        cols_xml = ''.join(
+            f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
+            for i, w in enumerate(col_widths, start=1)
+        )
+        rows_xml = []
+        merges = []
+        r_idx = 1
+
+        rows_xml.append(f'<row r="{r_idx}" ht="26" customHeight="1">{_cell_xml(r_idx, 1, sheet_title1, style_id=1)}</row>')
+        merges.append(f'A{r_idx}:{last_col}{r_idx}')
+        r_idx += 1
+
+        if sheet_title2:
+            rows_xml.append(f'<row r="{r_idx}" ht="22" customHeight="1">{_cell_xml(r_idx, 1, sheet_title2, style_id=2)}</row>')
+            merges.append(f'A{r_idx}:{last_col}{r_idx}')
+            r_idx += 1
+
+        hdr_row = r_idx
+        h_cells = [_cell_xml(r_idx, c_i, h, style_id=3) for c_i, h in enumerate(headers, start=1)]
+        rows_xml.append(f'<row r="{r_idx}" ht="34" customHeight="1">{"".join(h_cells)}</row>')
+        r_idx += 1
+
+        for idx, r in enumerate(item_rows, start=1):
+            is_dup = bool(r.get('is_dup'))
+            is_zebra = (idx % 2 == 0)
+            vals = [
+                str(idx),
+                r.get('so_ky_hieu', ''),
+                r.get('ngay_thang', ''),
+                r.get('trich_yeu', ''),
+                r.get('tac_gia', ''),
+                r.get('so_trang', ''),
+                r.get('ban_chinh_sao', ''),
+                r.get('so_ban', ''),
+                r.get('tong_trang', ''),
+                r.get('ghi_chu', ''),
+                r.get('nguon_tab', ''),
+            ]
+            c_xml = []
+            for c_i, v in enumerate(vals, start=1):
+                is_left = c_i in left_cols
+                if is_dup:
+                    sid = 9 if is_left else 8
+                elif is_zebra:
+                    sid = 7 if is_left else 6
+                else:
+                    sid = 5 if is_left else 4
+                c_xml.append(_cell_xml(r_idx, c_i, v, style_id=sid))
+            rows_xml.append(f'<row r="{r_idx}">{"".join(c_xml)}</row>')
+            r_idx += 1
+
+        last_data_row = max(hdr_row, r_idx - 1)
+        merge_xml = (
+            f'<mergeCells count="{len(merges)}">' + ''.join(f'<mergeCell ref="{m}"/>' for m in merges) + '</mergeCells>'
+        )
+        freeze_xml = (
+            '<sheetViews><sheetView workbookViewId="0">'
+            f'<pane ySplit="{hdr_row}" topLeftCell="A{hdr_row + 1}" activePane="bottomLeft" state="frozen"/>'
+            '</sheetView></sheetViews>'
+        )
+        autofilter_xml = f'<autoFilter ref="A{hdr_row}:{last_col}{last_data_row}"/>'
+        return (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f'{freeze_xml}'
+            f'<cols>{cols_xml}</cols>'
+            f'<sheetData>{"".join(rows_xml)}</sheetData>'
+            f'{autofilter_xml}'
+            f'{merge_xml}'
+            '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>'
+            '<pageSetup paperSize="9" orientation="landscape"/>'
+            '</worksheet>'
+        ).encode('utf-8')
+
+    sheet1_xml = build_sheet_xml(title1, title2, rows)
+    dup_title1 = f'CHỈ CÁC DÒNG TRÙNG ({len(dup_rows)} DÒNG — ĐÃ XẾP CẠNH NHAU ĐỂ ĐỐI CHIẾU)'
+    sheet2_xml = build_sheet_xml(dup_title1, title2, dup_rows)
+
+    ct_2 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>"""
+    wb_rels_2 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+    wb_2 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="TONG_HOP_LOC_TRUNG" sheetId="1" r:id="rId1"/>
+    <sheet name="CHI_DONG_TRUNG" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>"""
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr('[Content_Types].xml', ct_2)
+        zf.writestr('_rels/.rels', RELS)
+        zf.writestr('xl/_rels/workbook.xml.rels', wb_rels_2)
+        zf.writestr('xl/workbook.xml', wb_2)
+        zf.writestr('xl/styles.xml', dup_styles)
+        zf.writestr('xl/worksheets/sheet1.xml', sheet1_xml)
+        zf.writestr('xl/worksheets/sheet2.xml', sheet2_xml)
+    return buf.getvalue()

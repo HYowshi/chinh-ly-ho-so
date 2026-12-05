@@ -945,7 +945,8 @@
               </label>
               <div class="gs-sync-actions">
                 <button type="button" class="btn btn-outline btn-xs" id="btnGsBackupZip" title="Tải toàn bộ các Tab về máy thành 1 file ZIP (mỗi Tab là 1 file Excel .xlsx riêng)">💾 Backup ZIP</button>
-                <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneAll" title="Gộp (clone) dữ liệu từ tất cả các Tab vào 1 Sheet mới (TONG_HOP_LOC_TRUNG) và tô đỏ toàn bộ dòng trùng">📑 Gộp lọc trùng</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneExcel" title="Gộp tất cả Tab, lọc trùng thông minh & tải thẳng về máy thành file Excel (.xlsx) 2 trang — KHÔNG ghi thêm vào Google Sheets, không làm lag Sheet!">📊 Lọc trùng (Tải Excel)</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneAll" title="Gộp (clone) dữ liệu từ tất cả các Tab vào 1 Sheet mới (TONG_HOP_LOC_TRUNG) và tô đỏ toàn bộ dòng trùng">📑 Gộp vào Sheet</button>
                 <button type="button" class="btn btn-outline btn-xs" id="btnGsScanCrossDup" title="Quét & tô đỏ hàng trùng giữa tất cả các Tab trên Google Sheets">🔍 Quét trùng</button>
                 <button type="button" class="btn btn-ghost btn-xs gs-disconnect-btn" id="btnGsDisconnect">Ngắt kết nối</button>
               </div>
@@ -1019,6 +1020,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261204g"></script>
+  <script src="/static/app.js?v=20261205"></script>
 </body>
 </html>

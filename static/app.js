@@ -6055,6 +6055,199 @@ document.getElementById('btnGsBackupZip')?.addEventListener('click', async () =>
   }
 });
 
+document.getElementById('btnGsCloneExcel')?.addEventListener('click', async () => {
+  if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
+  const BATCH_SIZE = 25;
+  const approxTotal = (gsState.sheets || []).length;
+  gsShowLoading(
+    true,
+    `Đang gộp & lọc trùng${approxTotal ? ' (' + approxTotal + ' Tab)' : ''} ra file Excel...`,
+    'Tải thẳng file .xlsx 2 trang về máy — KHÔNG tạo thêm Tab hay làm lag Google Sheets',
+    { safetyNote: true, manualProgress: true }
+  );
+  gsSetLoadingProgress(3, 'Đang đọc dữ liệu các Tab từ Google Sheets...');
+
+  const mergedRows = [];
+  let sourceTabsCount = 0;
+  let offset = 0;
+  let total = approxTotal || 1;
+  let spreadTitle = gsState.spreadsheetName || 'TONG_HOP_LOC_TRUNG';
+
+  const parseIntLead = (v) => {
+    const m = String(v || '').trim().match(/^\d+/);
+    return m ? parseInt(m[0], 10) : 0;
+  };
+  const normCodeKey = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, '')
+    .trim();
+
+  try {
+    while (true) {
+      const reqBody = { action: 'export_tabs_batch', offset, limit: BATCH_SIZE };
+      let batchRes;
+      try {
+        batchRes = await gsCallApi(reqBody);
+      } catch (firstErr) {
+        const m1 = String(firstErr?.message || '');
+        if (m1.includes('Unknown action') || m1.toLowerCase().includes('fetch') || m1.includes('502') || m1.includes('503')) {
+          await new Promise(r => setTimeout(r, 450));
+          batchRes = await gsCallApi(reqBody);
+        } else {
+          throw firstErr;
+        }
+      }
+      if (batchRes.spreadsheet_name) spreadTitle = batchRes.spreadsheet_name;
+      total = Math.max(1, Number(batchRes.total) || total);
+      const items = Array.isArray(batchRes.items) ? batchRes.items : [];
+
+      items.forEach(item => {
+        const sName = String(item.name || '');
+        // Skip previous master tabs so we never double-count them!
+        if (!sName || sName === 'TONG_HOP_LOC_TRUNG' || sName.startsWith('_META') || sName.startsWith('__')) return;
+        const mold = item.mold || 'mlvb';
+        if (mold === 'bia' || mold === 'dangay' || mold === 'nhanhop') return;
+        const rows = (item.payload && Array.isArray(item.payload.rows)) ? item.payload.rows : [];
+        let added = 0;
+        rows.forEach((r, idx) => {
+          if (!r || r.is_group) return;
+          const skh = String(r.so_ky_hieu || r.so_hoso || r.so_dvbq || '').trim();
+          const ty = String(r.trich_yeu || r.tieu_de || r.ten_dvbq || r.noi_dung || '').trim();
+          const nt = String(r.ngay_thang || r.thoi_gian || r.ngay || '').trim();
+          if (!skh && !ty && !nt) return;
+          const stNum = parseIntLead(r.so_trang || r.so_to);
+          const sbNum = parseIntLead(r.so_ban);
+          const ttNum = parseIntLead(r.tong_trang);
+          const calcTot = ttNum > 0 ? ttNum : (stNum > 0 && sbNum > 0 ? stNum * sbNum : stNum);
+          added++;
+          mergedRows.push({
+            so_ky_hieu: skh,
+            ngay_thang: nt,
+            trich_yeu: ty,
+            tac_gia: String(r.tac_gia || '').trim(),
+            so_trang: stNum > 0 ? String(stNum) : String(r.so_trang || r.so_to || '').trim(),
+            ban_chinh_sao: String(r.ban_chinh_sao || '').trim(),
+            so_ban: sbNum > 0 ? String(sbNum) : String(r.so_ban || '').trim(),
+            tong_trang: calcTot > 0 ? String(calcTot) : String(r.tong_trang || '').trim(),
+            ghi_chu: String(r.ghi_chu || '').trim(),
+            nguon_tab: `${sName} (dòng ${idx + 3})`,
+            _stNum: stNum,
+            _sbNum: sbNum,
+            _totNum: calcTot,
+            is_dup: false,
+          });
+        });
+        if (added > 0) sourceTabsCount++;
+      });
+
+      const readDone = Math.min(total, Number(batchRes.next_offset) || (offset + items.length));
+      const pct = Math.min(82, Math.max(5, Math.round((readDone / total) * 82)));
+      gsSetLoadingProgress(pct, `Đã đọc ${readDone} / ${total} Tab (${mergedRows.length.toLocaleString('vi-VN')} dòng)...`);
+
+      if (!batchRes.has_more || items.length === 0) break;
+      offset = Number(batchRes.next_offset) || (offset + items.length);
+    }
+
+    if (!mergedRows.length) {
+      throw new Error('Không tìm thấy dữ liệu văn bản nào trong các Tab!');
+    }
+
+    // Smart duplicate detection in browser (0ms network cost, with (1)/(2) part-number distinction!)
+    gsSetLoadingProgress(88, `Đang lọc trùng thông minh ${mergedRows.length.toLocaleString('vi-VN')} dòng...`);
+    const byCode = new Map();
+    mergedRows.forEach((r, idx) => {
+      const c = normCodeKey(r.so_ky_hieu);
+      if (!c) return;
+      if (!byCode.has(c)) byCode.set(c, []);
+      byCode.get(c).push(idx);
+    });
+    const dupRows = [];
+    byCode.forEach((idxs) => {
+      if (idxs.length < 2) return;
+      const marked = new Set();
+      for (let a = 0; a < idxs.length; a++) {
+        for (let b = a + 1; b < idxs.length; b++) {
+          const ia = idxs[a];
+          const ib = idxs[b];
+          if (titleSimilarity(mergedRows[ia].trich_yeu, mergedRows[ib].trich_yeu) > 0.9) {
+            mergedRows[ia].is_dup = true;
+            mergedRows[ib].is_dup = true;
+            marked.add(ia);
+            marked.add(ib);
+          }
+        }
+      }
+      if (marked.size > 0) {
+        [...marked].sort((x, y) => x - y).forEach(i => dupRows.push(mergedRows[i]));
+      }
+    });
+
+    let sumTongTrang = 0;
+    let sumSoBan = 0;
+    mergedRows.forEach(r => {
+      sumTongTrang += r._totNum || 0;
+      sumSoBan += r._sbNum || 0;
+    });
+
+    const d = new Date();
+    const tsStr = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    const fmtVN = (n) => Number(n || 0).toLocaleString('vi-VN');
+
+    const stripTemp = (r) => ({
+      so_ky_hieu: r.so_ky_hieu,
+      ngay_thang: r.ngay_thang,
+      trich_yeu: r.trich_yeu,
+      tac_gia: r.tac_gia,
+      so_trang: r.so_trang,
+      ban_chinh_sao: r.ban_chinh_sao,
+      so_ban: r.so_ban,
+      tong_trang: r.tong_trang,
+      ghi_chu: r.ghi_chu,
+      nguon_tab: r.nguon_tab,
+      is_dup: r.is_dup,
+    });
+
+    gsSetLoadingProgress(94, 'Đang xuất file Excel (.xlsx) 2 trang...');
+    const res = await fetch('/api/render_xlsx/merged_dup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: `LocTrung_${sanitizeZipFileName(spreadTitle)}_${stamp}`,
+        title1: `TỔNG HỢP LỌC TRÙNG (${sourceTabsCount} TAB · ${fmtVN(mergedRows.length)} DÒNG · ${fmtVN(dupRows.length)} DÒNG TRÙNG)`,
+        title2: `Tổng số trang: ${fmtVN(sumTongTrang)}  ·  Tổng số bản: ${fmtVN(sumSoBan)}  ·  Cập nhật: ${tsStr}`,
+        rows: mergedRows.map(stripTemp),
+        dup_rows: dupRows.map(stripTemp),
+      }),
+    });
+    if (!res.ok) throw new Error('Không xuất được file Excel (HTTP ' + res.status + ')');
+    const blob = await res.blob();
+    const fname = `LocTrung_${sanitizeZipFileName(spreadTitle)}_${stamp}.xlsx`;
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    gsShowLoading(false);
+    toast(`Đã tải ${fname} (${fmtVN(mergedRows.length)} dòng · ${fmtVN(dupRows.length)} dòng trùng · ${fmtVN(sumTongTrang)} trang · ${fmtVN(sumSoBan)} bản)!`);
+  } catch (err) {
+    gsShowLoading(false);
+    const msg = String(err?.message || '');
+    if (msg.includes('Unknown action')) {
+      toast('Cần cập nhật Apps Script lên bản v3.9+ mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để dùng tính năng này!');
+    } else {
+      toast('Lỗi gộp lọc trùng Excel: ' + msg);
+    }
+  }
+});
+
 document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   const customName = (document.getElementById('inpGsNewTab')?.value || '').trim();
