@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207s" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207t" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -259,6 +259,40 @@
 
     <!-- Group 2: Word-Style Text Formatting -->
     <div class="ub-group" id="headerRibbon">
+      <div class="rb-font-combo" id="rbFontCombo">
+        <input type="text" id="rbFont" class="rb-font-inp" value="Times New Roman" autocomplete="off" spellcheck="false" title="Chọn hoặc gõ tên phông chữ (Enter để áp dụng)" />
+        <button type="button" id="rbFontToggle" class="rb-font-caret" title="Theme Fonts & Phông chữ (như Word)">▾</button>
+        <div id="rbFontMenu" class="rb-font-menu hidden" role="listbox">
+          <div class="rb-font-scroll" id="rbFontList"></div>
+          <div class="rb-font-foot">
+            <button type="button" id="btnApplyFontSheet" class="rb-font-sheet-btn" title="Đổi phông chữ cho toàn bộ tiêu đề và bảng của tờ hiện tại">✨ Áp dụng toàn tờ</button>
+          </div>
+        </div>
+      </div>
+      <div class="rb-size-combo" id="rbSizeCombo">
+        <input type="text" id="rbSize" class="rb-size-inp" value="14" inputmode="decimal" autocomplete="off" title="Nhập cỡ chữ bất kỳ (6–72 pt) rồi nhấn Enter" />
+        <button type="button" id="rbSizeToggle" class="rb-size-caret" title="Chọn cỡ chữ có sẵn">▾</button>
+        <div id="rbSizeMenu" class="rb-size-menu hidden" role="listbox">
+          <button type="button" data-sz="8">8</button>
+          <button type="button" data-sz="9">9</button>
+          <button type="button" data-sz="10">10</button>
+          <button type="button" data-sz="11">11</button>
+          <button type="button" data-sz="12">12</button>
+          <button type="button" data-sz="12.5">12.5</button>
+          <button type="button" data-sz="13">13</button>
+          <button type="button" data-sz="14">14</button>
+          <button type="button" data-sz="15">15</button>
+          <button type="button" data-sz="16">16</button>
+          <button type="button" data-sz="18">18</button>
+          <button type="button" data-sz="20">20</button>
+          <button type="button" data-sz="22">22</button>
+          <button type="button" data-sz="24">24</button>
+          <button type="button" data-sz="26">26</button>
+          <button type="button" data-sz="28">28</button>
+          <button type="button" data-sz="36">36</button>
+          <button type="button" data-sz="48">48</button>
+        </div>
+      </div>
       <div class="ribbon-group">
         <button type="button" class="rbtn" id="rbBold" title="In đậm (Ctrl+B)"><b>B</b></button>
         <button type="button" class="rbtn" id="rbItalic" title="In nghiêng (Ctrl+I)"><i>I</i></button>
@@ -285,30 +319,6 @@
             <span>Màu khác:</span>
             <input type="color" id="rbColorCustom" value="#000000" />
           </label>
-        </div>
-      </div>
-      <div class="rb-size-combo" id="rbSizeCombo">
-        <input type="text" id="rbSize" class="rb-size-inp" value="14" inputmode="decimal" autocomplete="off" title="Nhập cỡ chữ bất kỳ (6–72 pt) rồi nhấn Enter" />
-        <button type="button" id="rbSizeToggle" class="rb-size-caret" title="Chọn cỡ chữ có sẵn">▾</button>
-        <div id="rbSizeMenu" class="rb-size-menu hidden" role="listbox">
-          <button type="button" data-sz="8">8</button>
-          <button type="button" data-sz="9">9</button>
-          <button type="button" data-sz="10">10</button>
-          <button type="button" data-sz="11">11</button>
-          <button type="button" data-sz="12">12</button>
-          <button type="button" data-sz="12.5">12.5</button>
-          <button type="button" data-sz="13">13</button>
-          <button type="button" data-sz="14">14</button>
-          <button type="button" data-sz="15">15</button>
-          <button type="button" data-sz="16">16</button>
-          <button type="button" data-sz="18">18</button>
-          <button type="button" data-sz="20">20</button>
-          <button type="button" data-sz="22">22</button>
-          <button type="button" data-sz="24">24</button>
-          <button type="button" data-sz="26">26</button>
-          <button type="button" data-sz="28">28</button>
-          <button type="button" data-sz="36">36</button>
-          <button type="button" data-sz="48">48</button>
         </div>
       </div>
       <div class="ribbon-group">
@@ -1131,6 +1141,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207s"></script>
+  <script src="/static/app.js?v=20261207t"></script>
 </body>
 </html>

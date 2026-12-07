@@ -135,6 +135,7 @@ function getElStyle(el) {
     italic: el.dataset.italic === '1',
     underline: el.dataset.underline === '1',
     size: parseFloat(el.dataset.size || String(defaultSize)),
+    font: el.dataset.font || 'Times New Roman',
     align: el.dataset.align || defaultAlign,
     valign: el.dataset.valign || defaultValign,
     color: el.dataset.color || '#000000',
@@ -142,11 +143,22 @@ function getElStyle(el) {
 }
 const getTitleStyle = getElStyle;
 
+function formatFontFamilyCss(fontName) {
+  const f = String(fontName || '').trim();
+  if (!f) return `'Times New Roman', Times, serif`;
+  const safe = f.replace(/['"]/g, '');
+  const sansSet = new Set(['arial', 'arial narrow', 'calibri', 'candara', 'corbel', 'segoe ui', 'tahoma', 'trebuchet ms', 'verdana', 'aptos', 'comic sans ms']);
+  const monoSet = new Set(['consolas', 'courier new']);
+  const fb = monoSet.has(safe.toLowerCase()) ? 'monospace' : (sansSet.has(safe.toLowerCase()) ? 'sans-serif' : `'Times New Roman', serif`);
+  return `'${safe}', ${fb}`;
+}
+
 function applyElStyle(el, st) {
   el.dataset.bold = st.bold ? '1' : '0';
   el.dataset.italic = st.italic ? '1' : '0';
   el.dataset.underline = st.underline ? '1' : '0';
   if (st.size) el.dataset.size = String(st.size);
+  if (st.font) el.dataset.font = st.font;
   if (st.align) el.dataset.align = st.align;
   if (st.valign) el.dataset.valign = st.valign;
   if (st.color) el.dataset.color = st.color;
@@ -155,6 +167,7 @@ function applyElStyle(el, st) {
   el.style.fontStyle = st.italic ? 'italic' : 'normal';
   el.style.textDecoration = st.underline ? 'underline' : 'none';
   if (st.size) el.style.fontSize = st.size + 'pt';
+  if (st.font) el.style.fontFamily = formatFontFamilyCss(st.font);
   if (st.color) el.style.color = st.color;
   if (st.align) {
     el.classList.remove('center');
@@ -186,6 +199,8 @@ function syncRibbonFromEl(el) {
   document.querySelectorAll('#rbSizeMenu button').forEach(b => {
     b.classList.toggle('active', b.dataset.sz === szStr);
   });
+  const fontInp = document.getElementById('rbFont');
+  if (fontInp && document.activeElement !== fontInp) fontInp.value = st.font || 'Times New Roman';
   document.querySelectorAll('#headerRibbon [data-align]').forEach(b => {
     b.classList.toggle('active', b.dataset.align === st.align);
   });
@@ -338,6 +353,199 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#rbSizeCombo')) {
     document.getElementById('rbSizeMenu')?.classList.add('hidden');
   }
+  if (!e.target.closest('#rbFontCombo')) {
+    document.getElementById('rbFontMenu')?.classList.add('hidden');
+  }
+});
+
+// ================= WORD-STYLE THEME FONTS & FONT PICKER =================
+const WORD_THEME_FONTS = [
+  { name: 'Times New Roman', tag: 'Chuẩn VN' },
+  { name: 'Calibri', tag: 'Body' },
+  { name: 'Cambria', tag: 'Headings' },
+  { name: 'Aptos', tag: 'Office mới' },
+];
+const WORD_ALL_FONTS = [
+  'Arial',
+  'Arial Narrow',
+  'Book Antiqua',
+  'Calibri',
+  'Cambria',
+  'Candara',
+  'Comic Sans MS',
+  'Consolas',
+  'Constantia',
+  'Corbel',
+  'Courier New',
+  'Garamond',
+  'Georgia',
+  'Palatino Linotype',
+  'Segoe UI',
+  'Tahoma',
+  'Times New Roman',
+  'Trebuchet MS',
+  'Verdana',
+];
+const RECENT_FONTS_KEY = 'clhs_recent_fonts_v1';
+let _rbFontKbIdx = -1;
+
+function getRecentFonts() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(RECENT_FONTS_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && x.trim()).slice(0, 5) : [];
+  } catch { return []; }
+}
+function pushRecentFont(fontName) {
+  const f = String(fontName || '').trim();
+  if (!f) return;
+  const list = [f, ...getRecentFonts().filter(x => x.toLowerCase() !== f.toLowerCase())].slice(0, 5);
+  try { localStorage.setItem(RECENT_FONTS_KEY, JSON.stringify(list)); } catch {}
+}
+
+function renderWordFontMenu(filterText = '') {
+  const listEl = document.getElementById('rbFontList');
+  const fontInp = document.getElementById('rbFont');
+  if (!listEl) return;
+  const curFont = (fontInp?.value || 'Times New Roman').trim().toLowerCase();
+  const q = String(filterText || '').trim().toLowerCase();
+  _rbFontKbIdx = -1;
+
+  const makeItemHtml = (name, tag = '') => {
+    const isAct = name.toLowerCase() === curFont;
+    const fam = formatFontFamilyCss(name).replace(/"/g, '&quot;');
+    return `<button type="button" class="rb-font-item${isAct ? ' active' : ''}" data-font="${esc(name)}" role="option" aria-selected="${isAct}">
+      <span class="rb-font-name" style="font-family:${fam}">${esc(name)}</span>
+      <span class="rb-font-meta">${tag ? `<span class="rb-font-tag">${esc(tag)}</span>` : ''}${isAct ? '<span class="rb-font-chk">✓</span>' : ''}</span>
+    </button>`;
+  };
+
+  let html = '';
+  if (q) {
+    const seen = new Set();
+    const matched = [];
+    [...WORD_THEME_FONTS.map(x => x.name), ...getRecentFonts(), ...WORD_ALL_FONTS].forEach(name => {
+      const low = name.toLowerCase();
+      if (!seen.has(low) && low.includes(q)) {
+        seen.add(low);
+        const tf = WORD_THEME_FONTS.find(t => t.name.toLowerCase() === low);
+        matched.push({ name, tag: tf ? tf.tag : '' });
+      }
+    });
+    if (matched.length) {
+      html += `<div class="rb-font-sec-hdr">Kết quả tìm kiếm</div>`;
+      html += matched.map(m => makeItemHtml(m.name, m.tag)).join('');
+    } else {
+      html += `<div class="rb-font-empty">Nhấn <b>Enter</b> để dùng phông "<b>${esc(filterText.trim())}</b>"</div>`;
+    }
+  } else {
+    html += `<div class="rb-font-sec-hdr">Theme Fonts</div>`;
+    html += WORD_THEME_FONTS.map(f => makeItemHtml(f.name, f.tag)).join('');
+    const recents = getRecentFonts();
+    if (recents.length) {
+      html += `<div class="rb-font-sec-hdr">Recently Used Fonts</div>`;
+      html += recents.map(name => makeItemHtml(name)).join('');
+    }
+    html += `<div class="rb-font-sec-hdr">All Fonts</div>`;
+    html += WORD_ALL_FONTS.map(name => makeItemHtml(name)).join('');
+  }
+  listEl.innerHTML = html;
+}
+
+function commitFontFamilyInput(rawFont, refocusCell = true) {
+  const f = String(rawFont || '').trim();
+  if (!f) return;
+  const canonical = WORD_ALL_FONTS.find(x => x.toLowerCase() === f.toLowerCase())
+    || WORD_THEME_FONTS.find(x => x.name.toLowerCase() === f.toLowerCase())?.name
+    || f;
+  const fontInp = document.getElementById('rbFont');
+  if (fontInp) fontInp.value = canonical;
+  document.getElementById('rbFontMenu')?.classList.add('hidden');
+  pushRecentFont(canonical);
+  applyFormatChange(() => ({ font: canonical }));
+  if (refocusCell && activeCursorEl) activeCursorEl.focus();
+}
+
+const _rbFontInp = document.getElementById('rbFont');
+if (_rbFontInp) {
+  let _prevFontVal = 'Times New Roman';
+  _rbFontInp.addEventListener('focus', () => {
+    _prevFontVal = _rbFontInp.value || 'Times New Roman';
+    _rbFontInp.select();
+  });
+  _rbFontInp.addEventListener('input', () => {
+    const menu = document.getElementById('rbFontMenu');
+    if (menu) {
+      menu.classList.remove('hidden');
+      renderWordFontMenu(_rbFontInp.value);
+    }
+  });
+  _rbFontInp.addEventListener('keydown', (e) => {
+    const menu = document.getElementById('rbFontMenu');
+    const items = [...document.querySelectorAll('#rbFontList .rb-font-item')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (menu?.classList.contains('hidden')) {
+        menu.classList.remove('hidden');
+        renderWordFontMenu('');
+        return;
+      }
+      if (!items.length) return;
+      _rbFontKbIdx = e.key === 'ArrowDown'
+        ? (_rbFontKbIdx + 1) % items.length
+        : (_rbFontKbIdx - 1 + items.length) % items.length;
+      items.forEach((it, idx) => it.classList.toggle('kb-focus', idx === _rbFontKbIdx));
+      items[_rbFontKbIdx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (_rbFontKbIdx >= 0 && items[_rbFontKbIdx]) {
+        commitFontFamilyInput(items[_rbFontKbIdx].dataset.font, true);
+      } else {
+        commitFontFamilyInput(_rbFontInp.value, true);
+      }
+    } else if (e.key === 'Escape') {
+      _rbFontInp.value = _prevFontVal;
+      menu?.classList.add('hidden');
+      if (activeCursorEl) activeCursorEl.focus();
+    }
+  });
+}
+document.getElementById('rbFontToggle')?.addEventListener('mousedown', (e) => e.preventDefault());
+document.getElementById('rbFontToggle')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = document.getElementById('rbFontMenu');
+  if (!menu) return;
+  const opening = menu.classList.contains('hidden');
+  document.getElementById('rbSizeMenu')?.classList.add('hidden');
+  if (opening) {
+    renderWordFontMenu('');
+    menu.classList.remove('hidden');
+    menu.querySelector('.rb-font-item.active')?.scrollIntoView({ block: 'nearest' });
+  } else {
+    menu.classList.add('hidden');
+  }
+});
+document.getElementById('rbFontMenu')?.addEventListener('mousedown', (e) => e.preventDefault());
+document.getElementById('rbFontList')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.rb-font-item[data-font]');
+  if (!btn) return;
+  commitFontFamilyInput(btn.dataset.font, true);
+});
+document.getElementById('btnApplyFontSheet')?.addEventListener('click', () => {
+  const fontName = String(_rbFontInp?.value || 'Times New Roman').trim() || 'Times New Roman';
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  if (!sheet) return;
+  const allEls = [...sheet.querySelectorAll('.title-input, .bia-input, .th-area, .cell-area, .grp-input, .nh2-inline, .nh2-title-ta')];
+  if (!allEls.length) return;
+  recordSnapshot(true);
+  allEls.forEach(el => {
+    const cur = getElStyle(el);
+    applyElStyle(el, { ...cur, font: fontName });
+  });
+  pushRecentFont(fontName);
+  document.getElementById('rbFontMenu')?.classList.add('hidden');
+  saveLocal();
+  recordSnapshot(true);
+  toast(`✨ Đã áp dụng phông "${fontName}" cho toàn bộ tờ hiện tại (${allEls.length} vùng chữ)!`);
 });
 document.querySelectorAll('#headerRibbon [data-align]').forEach(btn => {
   btn.onclick = () => applyFormatChange(() => ({ align: btn.dataset.align }));
@@ -1616,7 +1824,7 @@ function readRowWithStyles(tr) {
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
     obj[k] = el.value.trim();
-    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.valign || el.dataset.size) {
+    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.valign || el.dataset.size || el.dataset.font) {
       const st = getElStyle(el);
       styles[k] = {
         bold: st.bold,
@@ -1626,6 +1834,7 @@ function readRowWithStyles(tr) {
         align: st.align,
         valign: st.valign,
         size: st.size,
+        font: st.font,
       };
     }
   });

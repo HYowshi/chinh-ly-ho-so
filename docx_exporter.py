@@ -316,6 +316,14 @@ def _apply_styled_titles(body, titles_list):
                 if c_el is None:
                     c_el = ET.SubElement(rPr, f'{W}color')
                 c_el.set(f'{W}val', col_hex)
+            # Font family
+            font_name = str(item.get('font') or '').strip()
+            if font_name:
+                rf = rPr.find(f'{W}rFonts')
+                if rf is None:
+                    rf = ET.SubElement(rPr, f'{W}rFonts')
+                for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+                    rf.set(f'{W}{a}', font_name)
         body.insert(insert_idx + offset, p_el)
 
 
@@ -476,6 +484,13 @@ def _apply_cell_style_docx(tc_elem, st):
             if c_el is None:
                 c_el = ET.SubElement(rPr, f'{W}color')
             c_el.set(f'{W}val', col_hex)
+        font_name = str(st.get('font') or '').strip()
+        if font_name:
+            rf = rPr.find(f'{W}rFonts')
+            if rf is None:
+                rf = ET.SubElement(rPr, f'{W}rFonts')
+            for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+                rf.set(f'{W}{a}', font_name)
 
 
 def _set_tc_valign(tc, valign):
