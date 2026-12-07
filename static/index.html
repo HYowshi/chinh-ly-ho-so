@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207u" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207v" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -258,11 +258,11 @@
       </div>
 
       <div class="tool-strip" aria-label="Công cụ dữ liệu">
-        <button class="strip-btn strip-excel" id="btnImportExcel" title="Nhập dữ liệu từ file Excel (.xlsx) vào bảng hiện tại">
+        <button class="strip-btn strip-excel" id="btnImportExcel" title="Nhập dữ liệu từ file Word (.docx) hoặc Excel (.xlsx) vào bảng hiện tại">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          <span>Nhập Excel</span>
+          <span>Nhập File</span>
         </button>
-        <input type="file" id="inpImportExcelFile" accept=".xlsx" hidden />
+        <input type="file" id="inpImportExcelFile" accept=".docx,.xlsx" hidden />
         <button class="strip-btn strip-sort" id="btnSortDate" title="Bấm để sắp xếp theo Ngày tháng năm (bấm lần 1: tăng dần ↑, bấm lần 2: giảm dần ↓)">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M11 5h10"/><path d="M11 9h7"/><path d="M11 13h4"/><path d="M3 17l3 3 3-3"/><path d="M6 18V4"/></svg>
           <span id="lblSortDate">Xếp ngày ↑</span>
@@ -1109,7 +1109,7 @@
           <span class="modal-icon-circle green">
             <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           </span>
-          Nhập từ file Excel (.xlsx)
+          <span id="lblImportModalTitle">Nhập từ file Word / Excel</span>
         </h3>
         <button type="button" class="btn-icon-close" onclick="closeModal('modalImportXlsx')">
           <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -1117,7 +1117,7 @@
       </div>
       <div id="xlsxImportMeta" class="gs-status-box ok" style="margin-top:12px"></div>
       <div class="print-field" id="xlsxSheetWrap" style="margin-top:10px">
-        <label>Chọn trang tính (Sheet) cần nhập</label>
+        <label id="lblXlsxSheetSelect">Chọn trang tính (Sheet) hoặc Bảng cần nhập</label>
         <select id="selXlsxSheet" class="modal-input" style="width:100%;padding:8px 10px"></select>
       </div>
       <div class="print-field" style="margin-top:10px">
@@ -1188,6 +1188,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207u"></script>
+  <script src="/static/app.js?v=20261207v"></script>
 </body>
 </html>

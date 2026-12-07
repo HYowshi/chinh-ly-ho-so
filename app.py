@@ -547,7 +547,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json({'ok': False, 'error': f'Không kết nối được Apps Script: {e}'}, 400)
 
-        if path == '/api/import_xlsx':
+        if path in ('/api/import_xlsx', '/api/import_file'):
             try:
                 b64 = data.get('file_base64', '')
                 if ',' in b64:
@@ -555,10 +555,11 @@ class Handler(BaseHTTPRequestHandler):
                 raw_bytes = base64.b64decode(b64)
                 mold = data.get('mold', 'mlvb')
                 sheet_idx = int(data.get('sheet_index', 0) or 0)
-                res = ximp.parse_xlsx_bytes(raw_bytes, mold=mold, sheet_index=sheet_idx)
+                filename = data.get('filename', '')
+                res = ximp.parse_file_bytes(raw_bytes, filename=filename, mold=mold, sheet_index=sheet_idx)
                 return self._send_json(res, status=200 if res.get('ok') else 400)
             except Exception as exc:
-                return self._send_json({'ok': False, 'error': f'Không đọc được file Excel (.xlsx): {exc}'}, 400)
+                return self._send_json({'ok': False, 'error': f'Không đọc được file Word/Excel: {exc}'}, 400)
 
         m_ren = re.match(r'^/api/drafts/(\d+)/rename$', path)
         if m_ren:

@@ -263,22 +263,17 @@ def _normalize_cell_for_key(key, val):
     return v
 
 
-def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
+def _is_col_index_row(row):
+    """Detect Vietnamese archival sub-header rows like (1) | (2) | (3) | (4)..."""
+    non_empty = [str(c or '').strip() for c in row if str(c or '').strip()]
+    if len(non_empty) < 3:
+        return False
+    return all(re.match(r'^\(?\d{1,2}\)?\.?$', c) for c in non_empty)
+
+
+def _parse_matrix_to_mold(matrix, mold='mlvb', extra_titles=None):
     if mold not in ('mlvb', 'mlhs', 'hop', 'bangke'):
         mold = 'mlvb'
-
-    with zipfile.ZipFile(io.BytesIO(xlsx_bytes), 'r') as zf:
-        sheets = _list_sheets(zf)
-        if not sheets:
-            return {'ok': False, 'error': 'File Excel không có trang tính (sheet) nào!'}
-        sheet_names = [s[0] for s in sheets]
-        s_idx = max(0, min(int(sheet_index or 0), len(sheets) - 1))
-        shared_strings = _parse_shared_strings(zf)
-        date_xfs = _parse_date_style_indices(zf)
-        matrix = _read_sheet_matrix(zf, sheets[s_idx][1], shared_strings, date_xfs)
-
-    if not matrix:
-        return {'ok': False, 'error': f'Sheet "{sheet_names[s_idx]}" trống, không có dữ liệu!'}
 
     # Detect header row within first 15 rows
     header_row_idx = -1
@@ -301,6 +296,11 @@ def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
 
     # Extract title lines above header
     titles = []
+    if extra_titles:
+        for t in extra_titles:
+            t_clean = str(t or '').strip()
+            if t_clean and not t_clean.startswith('MOLD:'):
+                titles.append({'text': t_clean, 'bold': True, 'size': 14, 'align': 'center'})
     if header_row_idx > 0:
         for r_idx in range(header_row_idx):
             joined = ' '.join(x for x in matrix[r_idx] if x).strip()
@@ -312,10 +312,10 @@ def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
         header_row_idx = -1
         default_keys = {
             'mlvb': ['stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'ghi_chu'],
+            'mlhs': ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'ghi_chu'],
             'hop': ['stt', 'noi_dung', 'so_dvbq'],
             'bangke': ['so_dvbq', 'ten_dvbq', 'ngay', 'so_to', 'thoi_han', 'so_hop', 'ghi_chu'],
         }[mold]
-        # Check if first row looks like data without STT column (e.g., starts with doc number or date)
         first_non_empty = next((r for r in matrix if any(r)), [])
         if mold == 'mlvb' and first_non_empty and len(first_non_empty) == 7 and not re.match(r'^\d+\.?$', first_non_empty[0]):
             default_keys = default_keys[1:]
@@ -325,11 +325,20 @@ def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
     parsed_rows = []
     for r_idx in range(start_row, len(matrix)):
         row = matrix[r_idx]
-        if not any(x.strip() for x in row):
+        if not any(str(x or '').strip() for x in row):
             continue
-        # Skip Google Sheets metadata row if exported from our GAS bridge
-        if row and row[0].startswith('MOLD:'):
+        if _is_col_index_row(row):
             continue
+        if row and str(row[0] or '').startswith('MOLD:'):
+            continue
+
+        # Special case: merged single-cell group row in bangke (e.g. "I. TÀI LIỆU..." or "1. Tài liệu...")
+        non_empty_cells = [str(x or '').strip() for x in row if str(x or '').strip()]
+        if mold == 'bangke' and len(non_empty_cells) == 1:
+            only_txt = non_empty_cells[0]
+            if re.match(r'^[IVXLCDM]+\.\s*', only_txt) or re.match(r'^\d+\.\s+\S', only_txt) or only_txt.isupper():
+                parsed_rows.append({'ten_dvbq': only_txt, 'is_group': True})
+                continue
 
         obj = {}
         for c_idx, key in best_col_map.items():
@@ -344,7 +353,7 @@ def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
         if mold == 'bangke':
             ten = obj.get('ten_dvbq', '')
             other_vals = [v for k, v in obj.items() if k != 'ten_dvbq' and str(v).strip()]
-            is_grp = bool(ten and not other_vals and (re.match(r'^[IVXLCDM]+\.\s*', ten) or ten.isupper()))
+            is_grp = bool(ten and not other_vals and (re.match(r'^[IVXLCDM]+\.\s*', ten) or re.match(r'^\d+\.\s+\S', ten) or ten.isupper()))
             obj['is_group'] = is_grp
 
         parsed_rows.append(obj)
@@ -352,13 +361,159 @@ def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
     payload = {'rows': parsed_rows}
     if titles:
         payload['titles'] = titles
+    return payload, len(parsed_rows)
 
+
+def parse_xlsx_bytes(xlsx_bytes, mold='mlvb', sheet_index=0):
+    if mold not in ('mlvb', 'mlhs', 'hop', 'bangke'):
+        mold = 'mlvb'
+
+    with zipfile.ZipFile(io.BytesIO(xlsx_bytes), 'r') as zf:
+        sheets = _list_sheets(zf)
+        if not sheets:
+            return {'ok': False, 'error': 'File Excel không có trang tính (sheet) nào!'}
+        sheet_names = [s[0] for s in sheets]
+        s_idx = max(0, min(int(sheet_index or 0), len(sheets) - 1))
+        shared_strings = _parse_shared_strings(zf)
+        date_xfs = _parse_date_style_indices(zf)
+        matrix = _read_sheet_matrix(zf, sheets[s_idx][1], shared_strings, date_xfs)
+
+    if not matrix:
+        return {'ok': False, 'error': f'Sheet "{sheet_names[s_idx]}" trống, không có dữ liệu!'}
+
+    payload, row_count = _parse_matrix_to_mold(matrix, mold=mold)
     return {
         'ok': True,
+        'file_type': 'xlsx',
         'mold': mold,
         'sheets': sheet_names,
         'sheet_index': s_idx,
         'sheet_name': sheet_names[s_idx],
-        'row_count': len(parsed_rows),
+        'row_count': row_count,
         'payload': payload,
     }
+
+
+NS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+
+
+def _extract_docx_para_text(p_el):
+    parts = []
+    for node in p_el.iter():
+        tag = node.tag
+        if tag == f'{{{NS_W}}}t':
+            parts.append(node.text or '')
+        elif tag == f'{{{NS_W}}}br':
+            parts.append('\n')
+        elif tag == f'{{{NS_W}}}tab':
+            parts.append(' ')
+    return ''.join(parts).strip()
+
+
+def _extract_docx_table_matrix(tbl_el):
+    matrix = []
+    for tr in tbl_el.findall(f'{{{NS_W}}}tr'):
+        row_vals = []
+        for tc in tr.findall(f'{{{NS_W}}}tc'):
+            tcPr = tc.find(f'{{{NS_W}}}tcPr')
+            span = 1
+            is_vmerge_cont = False
+            if tcPr is not None:
+                gs = tcPr.find(f'{{{NS_W}}}gridSpan')
+                if gs is not None:
+                    try:
+                        span = max(1, int(gs.attrib.get(f'{{{NS_W}}}val', '1')))
+                    except Exception:
+                        span = 1
+                vm = tcPr.find(f'{{{NS_W}}}vMerge')
+                if vm is not None and vm.attrib.get(f'{{{NS_W}}}val', '') != 'restart':
+                    is_vmerge_cont = True
+
+            if is_vmerge_cont:
+                cell_text = ''
+            else:
+                para_texts = []
+                for p in tc.findall(f'{{{NS_W}}}p'):
+                    txt = _extract_docx_para_text(p)
+                    if txt:
+                        para_texts.append(txt)
+                cell_text = '\n'.join(para_texts).strip()
+
+            row_vals.append(cell_text)
+            for _ in range(span - 1):
+                row_vals.append('')
+
+        while row_vals and row_vals[-1] == '':
+            row_vals.pop()
+        if any(row_vals):
+            matrix.append(row_vals)
+    return matrix
+
+
+def parse_docx_bytes(docx_bytes, mold='mlvb', sheet_index=0):
+    if mold not in ('mlvb', 'mlhs', 'hop', 'bangke'):
+        mold = 'mlvb'
+
+    with zipfile.ZipFile(io.BytesIO(docx_bytes), 'r') as zf:
+        if 'word/document.xml' not in zf.namelist():
+            return {'ok': False, 'error': 'File Word (.docx) không hợp lệ (thiếu word/document.xml)!'}
+        root = ET.fromstring(zf.read('word/document.xml'))
+
+    body = root.find(f'{{{NS_W}}}body')
+    if body is None:
+        return {'ok': False, 'error': 'File Word (.docx) không có nội dung!'}
+
+    tables_info = []
+    pending_titles = []
+    for child in list(body):
+        if child.tag == f'{{{NS_W}}}p':
+            txt = _extract_docx_para_text(child)
+            if txt:
+                pending_titles.append(txt)
+        elif child.tag == f'{{{NS_W}}}tbl':
+            mat = _extract_docx_table_matrix(child)
+            if mat:
+                tables_info.append((mat, pending_titles[-6:]))
+            pending_titles = []
+
+    if not tables_info:
+        return {'ok': False, 'error': 'Không tìm thấy bảng dữ liệu nào trong file Word (.docx)!'}
+
+    table_names = [f'Bảng {i + 1} ({len(mat)} hàng)' for i, (mat, _) in enumerate(tables_info)]
+    t_idx = max(0, min(int(sheet_index or 0), len(tables_info) - 1))
+    matrix, titles_before = tables_info[t_idx]
+
+    payload, row_count = _parse_matrix_to_mold(matrix, mold=mold, extra_titles=titles_before)
+    return {
+        'ok': True,
+        'file_type': 'docx',
+        'mold': mold,
+        'sheets': table_names,
+        'sheet_index': t_idx,
+        'sheet_name': table_names[t_idx],
+        'row_count': row_count,
+        'payload': payload,
+    }
+
+
+def parse_file_bytes(raw_bytes, filename='', mold='mlvb', sheet_index=0):
+    fname = str(filename or '').lower().strip()
+    if fname.endswith('.doc') or fname.endswith('.xls'):
+        return {
+            'ok': False,
+            'error': 'Định dạng .doc / .xls cũ chưa hỗ trợ trực tiếp. Hãy mở file bằng Word/Excel → Lưu dưới dạng (.docx hoặc .xlsx) rồi nhập lại!',
+        }
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), 'r') as zf:
+            names = set(zf.namelist())
+    except zipfile.BadZipFile:
+        return {
+            'ok': False,
+            'error': 'File không phải định dạng Word (.docx) hoặc Excel (.xlsx) hợp lệ!',
+        }
+
+    if 'word/document.xml' in names or fname.endswith('.docx'):
+        return parse_docx_bytes(raw_bytes, mold=mold, sheet_index=sheet_index)
+    if 'xl/workbook.xml' in names or fname.endswith('.xlsx'):
+        return parse_xlsx_bytes(raw_bytes, mold=mold, sheet_index=sheet_index)
+    return {'ok': False, 'error': 'Không nhận diện được định dạng file (chỉ hỗ trợ Word .docx và Excel .xlsx)!'}

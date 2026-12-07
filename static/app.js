@@ -4785,14 +4785,14 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// ---- Import Excel (.xlsx) ----
+// ---- Import File: Word (.docx) & Excel (.xlsx) ----
 let _pendingXlsxState = null;
 
-async function fetchParsedXlsx(b64, mold, sheetIdx = 0) {
-  const res = await fetch('/api/import_xlsx', {
+async function fetchParsedImportFile(b64, filename, mold, sheetIdx = 0) {
+  const res = await fetch('/api/import_file', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ file_base64: b64, mold, sheet_index: sheetIdx }),
+    body: JSON.stringify({ file_base64: b64, filename, mold, sheet_index: sheetIdx }),
   });
   return res.json();
 }
@@ -4800,7 +4800,8 @@ async function fetchParsedXlsx(b64, mold, sheetIdx = 0) {
 function applyImportedXlsx(result, mode = 'replace') {
   const incoming = result.payload || {};
   const rows = incoming.rows || [];
-  if (!rows.length) return toast('Sheet này không có dòng dữ liệu nào!');
+  const isWord = result.file_type === 'docx';
+  if (!rows.length) return toast(isWord ? 'Bảng này không có dòng dữ liệu nào!' : 'Sheet này không có dòng dữ liệu nào!');
   recordSnapshot(true);
   if (mode === 'append') {
     const cur = collectPayload(currentMold);
@@ -4817,12 +4818,13 @@ function applyImportedXlsx(result, mode = 'replace') {
   saveLocal(true);
   recordSnapshot(true);
   closeModal('modalImportXlsx');
-  toast(`Đã nhập ${rows.length} dòng từ Excel (${result.sheet_name})! (Ctrl+Z để hoàn tác)`);
+  const srcLbl = isWord ? 'Word' : 'Excel';
+  toast(`Đã nhập ${rows.length} dòng từ ${srcLbl} (${result.sheet_name})! (Ctrl+Z để hoàn tác)`);
 }
 
 document.getElementById('btnImportExcel').onclick = () => {
   if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
-    return toast('Nhập Excel hỗ trợ cho Mục lục VB, Mục lục HS, Hộp số và Bảng kê ĐVBQ!');
+    return toast('Nhập File (Word/Excel) hỗ trợ cho Mục lục VB, Mục lục HS, Hộp số và Bảng kê ĐVBQ!');
   }
   document.getElementById('inpImportExcelFile').click();
 };
@@ -4831,42 +4833,56 @@ document.getElementById('inpImportExcelFile').onchange = async (e) => {
   const file = e.target.files?.[0];
   e.target.value = '';
   if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.xlsx')) {
-    return toast('Vui lòng chọn file Excel định dạng .xlsx!');
+  const lowName = file.name.toLowerCase();
+  if (lowName.endsWith('.doc') || lowName.endsWith('.xls')) {
+    return toast('Định dạng .doc / .xls cũ chưa hỗ trợ. Hãy lưu lại dưới dạng .docx hoặc .xlsx rồi nhập!');
   }
-  toast('Đang đọc file Excel...');
+  if (!lowName.endsWith('.xlsx') && !lowName.endsWith('.docx')) {
+    return toast('Vui lòng chọn file Word (.docx) hoặc Excel (.xlsx)!');
+  }
+  const isWord = lowName.endsWith('.docx');
+  toast(isWord ? 'Đang đọc file Word (.docx)...' : 'Đang đọc file Excel (.xlsx)...');
   try {
     const dataUrl = await readFileAsDataURL(file);
-    const res = await fetchParsedXlsx(dataUrl, currentMold, 0);
-    if (!res.ok) return toast('Lỗi: ' + (res.error || 'Không đọc được file Excel'));
+    const res = await fetchParsedImportFile(dataUrl, file.name, currentMold, 0);
+    if (!res.ok) return toast('Lỗi: ' + (res.error || 'Không đọc được file'));
     _pendingXlsxState = { fileName: file.name, b64: dataUrl, result: res };
+
+    const isDocx = res.file_type === 'docx';
+    const titleEl = document.getElementById('lblImportModalTitle');
+    if (titleEl) titleEl.textContent = isDocx ? 'Nhập từ file Word (.docx)' : 'Nhập từ file Excel (.xlsx)';
+    const lblSel = document.getElementById('lblXlsxSheetSelect');
+    if (lblSel) lblSel.textContent = isDocx ? 'Chọn Bảng trong file Word cần nhập' : 'Chọn trang tính (Sheet) cần nhập';
 
     const sel = document.getElementById('selXlsxSheet');
     sel.innerHTML = (res.sheets || []).map((name, idx) =>
       `<option value="${idx}" ${idx === res.sheet_index ? 'selected' : ''}>${esc(name)}</option>`
     ).join('');
     document.getElementById('xlsxSheetWrap').style.display = (res.sheets && res.sheets.length > 1) ? 'block' : 'none';
-    document.getElementById('xlsxImportMeta').textContent =
-      `File: ${file.name} · Sheet "${res.sheet_name}" · Tìm thấy ${res.row_count} dòng dữ liệu`;
+    document.getElementById('xlsxImportMeta').textContent = isDocx
+      ? `File Word: ${file.name} · ${res.sheet_name} · Tìm thấy ${res.row_count} dòng dữ liệu`
+      : `File Excel: ${file.name} · Sheet "${res.sheet_name}" · Tìm thấy ${res.row_count} dòng dữ liệu`;
     openModal('modalImportXlsx');
   } catch (err) {
-    toast('Lỗi đọc file Excel: ' + err.message);
+    toast('Lỗi đọc file: ' + err.message);
   }
 };
 
 document.getElementById('selXlsxSheet').onchange = async (e) => {
   if (!_pendingXlsxState) return;
   const idx = parseInt(e.target.value, 10) || 0;
-  document.getElementById('xlsxImportMeta').textContent = 'Đang đọc sheet...';
-  const res = await fetchParsedXlsx(_pendingXlsxState.b64, currentMold, idx);
+  document.getElementById('xlsxImportMeta').textContent = 'Đang đọc dữ liệu...';
+  const res = await fetchParsedImportFile(_pendingXlsxState.b64, _pendingXlsxState.fileName, currentMold, idx);
   if (!res.ok) {
-    document.getElementById('xlsxImportMeta').textContent = 'Lỗi: ' + (res.error || 'Sheet trống');
+    document.getElementById('xlsxImportMeta').textContent = 'Lỗi: ' + (res.error || 'Không có dữ liệu');
     _pendingXlsxState.result = null;
     return;
   }
   _pendingXlsxState.result = res;
-  document.getElementById('xlsxImportMeta').textContent =
-    `File: ${_pendingXlsxState.fileName} · Sheet "${res.sheet_name}" · Tìm thấy ${res.row_count} dòng dữ liệu`;
+  const isDocx = res.file_type === 'docx';
+  document.getElementById('xlsxImportMeta').textContent = isDocx
+    ? `File Word: ${_pendingXlsxState.fileName} · ${res.sheet_name} · Tìm thấy ${res.row_count} dòng dữ liệu`
+    : `File Excel: ${_pendingXlsxState.fileName} · Sheet "${res.sheet_name}" · Tìm thấy ${res.row_count} dòng dữ liệu`;
 };
 
 document.getElementById('btnConfirmImportXlsx').onclick = () => {
