@@ -3054,18 +3054,110 @@ function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) {
   return title;
 }
 
+let _dsColorFilter = 'all';
+let _dsPickBusy = false;
+let _dsLoadTimerId = null;
+let _dsLoadStartTs = 0;
+
+function dsSetLoadingStep(stepNum, pct, titleText, isDone = false) {
+  const fill = document.getElementById('dsProgressFill');
+  if (fill) fill.style.width = `${pct}%`;
+  const titleEl = document.getElementById('dsLoadTitle');
+  if (titleEl && titleText) titleEl.textContent = titleText;
+  document.querySelectorAll('#dsLoadSteps .ds-step').forEach(el => {
+    const s = parseInt(el.dataset.step || '0', 10);
+    el.classList.toggle('done', isDone || s < stepNum);
+    el.classList.toggle('active', !isDone && s === stepNum);
+  });
+  const wrap = document.getElementById('dsSpinnerWrap');
+  const core = document.getElementById('dsSpinnerCore');
+  if (wrap) wrap.classList.toggle('done', isDone);
+  if (core) {
+    core.innerHTML = isDone
+      ? '✓'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+  }
+}
+
+function dsShowLoading(tabName) {
+  const ov = document.getElementById('dateSheetLoadingOverlay');
+  if (!ov) return;
+  const pill = document.getElementById('dsLoadTabName');
+  if (pill) pill.textContent = tabName || 'Google Sheets';
+  const hint = document.getElementById('dsLoadHint');
+  if (hint) hint.textContent = 'Dữ liệu an toàn · Chỉ đọc';
+  const timerEl = document.getElementById('dsLoadTimer');
+  _dsLoadStartTs = Date.now();
+  if (timerEl) timerEl.textContent = '⏱ 0.0s';
+  clearInterval(_dsLoadTimerId);
+  _dsLoadTimerId = setInterval(() => {
+    const sec = ((Date.now() - _dsLoadStartTs) / 1000).toFixed(1);
+    if (timerEl) timerEl.textContent = `⏱ ${sec}s`;
+  }, 100);
+  dsSetLoadingStep(1, 28, 'Đang kết nối & tải dữ liệu Tab...', false);
+  ov.classList.remove('hidden');
+}
+
+function dsHideLoading() {
+  clearInterval(_dsLoadTimerId);
+  _dsLoadTimerId = null;
+  document.getElementById('dateSheetLoadingOverlay')?.classList.add('hidden');
+}
+
+function renderDateSheetColorBar() {
+  const bar = document.getElementById('dateSheetColorBar');
+  if (!bar) return;
+  const allSheets = gsState.sheets || [];
+  const counts = new Map();
+  let noColorCnt = 0;
+  allSheets.forEach(s => {
+    const hex = gsNormHex(s.tab_color);
+    if (hex) counts.set(hex, (counts.get(hex) || 0) + 1);
+    else noColorCnt++;
+  });
+  if (!counts.size) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.classList.remove('hidden');
+  let html = `<button type="button" class="ds-color-pill${_dsColorFilter === 'all' ? ' active' : ''}" data-color="all">Tất cả (${allSheets.length})</button>`;
+  [...counts.entries()].sort((a, b) => b[1] - a[1]).forEach(([hex, cnt]) => {
+    html += `<button type="button" class="ds-color-pill${_dsColorFilter === hex ? ' active' : ''}" data-color="${hex}" title="Lọc Tab màu ${hex}"><span class="ds-c-dot" style="background:${hex}"></span>${cnt}</button>`;
+  });
+  if (noColorCnt > 0) {
+    html += `<button type="button" class="ds-color-pill${_dsColorFilter === 'none' ? ' active' : ''}" data-color="none">Không màu (${noColorCnt})</button>`;
+  }
+  bar.innerHTML = html;
+}
+
 function renderDateSheetPickerList() {
   const listEl = document.getElementById('dateSheetList');
   if (!listEl) return;
-  const rawQ = (document.getElementById('inpDateSheetSearch')?.value || '').trim();
+  const searchInp = document.getElementById('inpDateSheetSearch');
+  const rawQ = (searchInp?.value || '').trim();
+  const clearBtn = document.getElementById('btnDateSheetSearchClear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !rawQ);
+
   const qLower = rawQ.toLowerCase();
   const qNorm = gsNormSearch(rawQ);
   const allSheets = gsState.sheets || [];
   const filtered = allSheets.filter(s => {
-    const name = s.name || '';
+    const hex = gsNormHex(s.tab_color);
+    if (_dsColorFilter === 'none' && hex) return false;
+    if (_dsColorFilter !== 'all' && _dsColorFilter !== 'none' && hex !== _dsColorFilter) return false;
     if (!rawQ) return true;
+    const name = s.name || '';
     return name.toLowerCase().includes(qLower) || gsNormSearch(name).includes(qNorm);
   });
+
+  const badge = document.getElementById('dateSheetCountBadge');
+  if (badge) {
+    badge.textContent = (filtered.length === allSheets.length)
+      ? `${allSheets.length} Tab`
+      : `${filtered.length} / ${allSheets.length} Tab`;
+  }
+
   if (!filtered.length) {
     listEl.innerHTML = `<div class="gs-tab-empty">Không tìm thấy Tab nào${rawQ ? ` khớp "${esc(rawQ)}"` : ''}</div>`;
     return;
@@ -3077,23 +3169,35 @@ function renderDateSheetPickerList() {
       ? `<span class="gs-color-dot" style="background:${hex}"></span>`
       : `<span class="gs-color-dot none"></span>`;
     const mName = MOLD_LABELS[s.mold] || s.mold;
-    return `<div class="gs-tab-item" data-tab="${esc(s.name)}" style="${borderStyle}" title="Bấm để lấy ngày bắt đầu & kết thúc từ Tab này">
-      ${dotHtml}
-      <span class="gs-tab-name">${esc(s.name)}</span>
-      <span class="gs-tab-meta">${esc(mName)}</span>
+    return `<div class="ds-tab-card" data-tab="${esc(s.name)}" style="${borderStyle}" title="Bấm để lấy dữ liệu từ Tab này">
+      <div class="ds-tab-left">
+        ${dotHtml}
+        <span class="ds-tab-name">${esc(s.name)}</span>
+      </div>
+      <div class="ds-tab-right">
+        <span class="ds-tab-mold">${esc(mName)}</span>
+        <span class="ds-tab-pick-pill">Lấy →</span>
+      </div>
     </div>`;
   }).join('');
 }
 
 async function applyDatesFromSheet(tabName) {
+  if (_dsPickBusy) return;
+  _dsPickBusy = true;
   const statusEl = document.getElementById('dateSheetStatus');
-  if (statusEl) statusEl.innerHTML = `⏳ Đang đọc ngày tháng từ Tab <b>${esc(tabName)}</b>...`;
+  if (statusEl) {
+    statusEl.classList.remove('err');
+    statusEl.innerHTML = `Đang đọc ngày tháng từ Tab <b>${esc(tabName)}</b>...`;
+  }
+  dsShowLoading(tabName);
   try {
     const data = await gsCallApi({
       action: 'load_sheet',
       sheet_name: tabName,
       sheet_id: gsGetSheetId(tabName),
     });
+    dsSetLoadingStep(2, 68, 'Đang quét mốc ngày sớm nhất & muộn nhất...', false);
     const rows = (data.payload && Array.isArray(data.payload.rows)) ? data.payload.rows : [];
     const allDates = [];
     rows.forEach(r => {
@@ -3102,7 +3206,11 @@ async function applyDatesFromSheet(tabName) {
       extractDatesFromCellText(raw).forEach(d => allDates.push(d));
     });
     if (!allDates.length) {
-      if (statusEl) statusEl.innerHTML = `⚠️ Tab <b>${esc(tabName)}</b> không có ngày tháng hợp lệ nào!`;
+      dsHideLoading();
+      if (statusEl) {
+        statusEl.classList.add('err');
+        statusEl.innerHTML = `⚠️ Tab <b>${esc(tabName)}</b> không có ngày tháng hợp lệ nào!`;
+      }
       return toast(`Tab "${tabName}" không tìm thấy ngày tháng hợp lệ!`);
     }
     allDates.sort((a, b) => a.ts - b.ts);
@@ -3123,13 +3231,17 @@ async function applyDatesFromSheet(tabName) {
       rawSheetTitle = String(tabName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
     }
 
+    dsSetLoadingStep(3, 100, `Hoàn tất! Tìm thấy ${allDates.length} mốc ngày (${minD.label} → ${maxD.label})`, true);
+    const hint = document.getElementById('dsLoadHint');
+    if (hint) hint.textContent = '✓ Đã điền vào bảng';
+
+    let filledTitle = '';
     if (_datePickTargetEl) {
       recordSnapshot(true);
       _datePickTargetEl.value = formattedDate;
       autoResize(_datePickTargetEl);
 
       // On Mục lục HS: also auto-fill "Nhiệm kỳ và tiêu đề hồ sơ" (tieu_de) with formatted title + detected term!
-      let filledTitle = '';
       if (currentMold === 'mlhs') {
         const tr = _datePickTargetEl.closest('tr');
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
@@ -3140,21 +3252,30 @@ async function applyDatesFromSheet(tabName) {
         }
       }
 
-      _datePickTargetEl.focus();
       saveLocal(true);
       recordSnapshot(true);
-      closeModal('modalPickSheetDate');
+    }
+
+    await new Promise(r => setTimeout(r, 420));
+    dsHideLoading();
+    closeModal('modalPickSheetDate');
+    if (_datePickTargetEl) {
+      _datePickTargetEl.focus();
       toast(
         filledTitle
           ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} → ${maxD.label}!`
           : `Đã điền ngày từ "${tabName}": ${minD.label} → ${maxD.label} (${allDates.length} mốc ngày)!`
       );
-    } else {
-      closeModal('modalPickSheetDate');
     }
   } catch (err) {
-    if (statusEl) statusEl.innerHTML = `⚠️ Lỗi đọc Tab: ${esc(err.message || err)}`;
+    dsHideLoading();
+    if (statusEl) {
+      statusEl.classList.add('err');
+      statusEl.innerHTML = `⚠️ Lỗi đọc Tab: ${esc(err.message || err)}`;
+    }
     toast('Lỗi lấy ngày từ Sheet: ' + (err.message || err));
+  } finally {
+    _dsPickBusy = false;
   }
 }
 
@@ -3180,22 +3301,48 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
       if (!ok) return toast('Chưa kết nối được Google Sheets — hãy mở mục Google Sheets để kiểm tra!');
     } else {
       openModal('modalGSheets');
-      return toast('Hãy kết nối Google Sheets trước rồi bấm "📅 Lấy ngày Sheet"!');
+      return toast('Hãy kết nối Google Sheets trước rồi bấm "📅 Lấy từ Sheet"!');
     }
   }
   _datePickTargetEl = target;
+  _dsColorFilter = 'all';
+  dsHideLoading();
   const searchInp = document.getElementById('inpDateSheetSearch');
   if (searchInp) searchInp.value = '';
   const statusEl = document.getElementById('dateSheetStatus');
-  if (statusEl) statusEl.innerHTML = 'Bấm chọn 1 Tab bên dưới — hệ thống tự quét ngày sớm nhất & muộn nhất rồi điền dạng <b>ngày/tháng/năm</b> (2 dòng).';
+  if (statusEl) {
+    statusEl.classList.remove('err');
+    statusEl.innerHTML = currentMold === 'mlhs'
+      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b> và <b>Ngày bắt đầu / kết thúc</b> (2 dòng).'
+      : 'Chọn 1 Tab — tự quét ngày sớm nhất &amp; muộn nhất rồi điền dạng <b>dd/mm/yyyy</b> (2 dòng).';
+  }
+  const chipsEl = document.getElementById('dateSheetAutoChips');
+  if (chipsEl) {
+    chipsEl.innerHTML = currentMold === 'mlhs'
+      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ &amp; KT (2 dòng)</span><span class="ds-chip">📝 Tiêu đề &amp; Nhiệm kỳ</span>'
+      : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ &amp; KT (2 dòng)</span>';
+  }
+  renderDateSheetColorBar();
   renderDateSheetPickerList();
   openModal('modalPickSheetDate');
   setTimeout(() => searchInp?.focus(), 40);
 });
 
 document.getElementById('inpDateSheetSearch')?.addEventListener('input', renderDateSheetPickerList);
+document.getElementById('btnDateSheetSearchClear')?.addEventListener('click', () => {
+  const inp = document.getElementById('inpDateSheetSearch');
+  if (inp) { inp.value = ''; inp.focus(); }
+  renderDateSheetPickerList();
+});
+document.getElementById('dateSheetColorBar')?.addEventListener('click', (e) => {
+  const pill = e.target.closest('.ds-color-pill');
+  if (!pill) return;
+  _dsColorFilter = pill.dataset.color || 'all';
+  renderDateSheetColorBar();
+  renderDateSheetPickerList();
+});
 document.getElementById('dateSheetList')?.addEventListener('click', (e) => {
-  const item = e.target.closest('.gs-tab-item');
+  const item = e.target.closest('.ds-tab-card');
   if (!item) return;
   const tabName = item.dataset.tab || '';
   if (tabName) applyDatesFromSheet(tabName);

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207v" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207w" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1142,25 +1142,68 @@
 
   <!-- MODAL: PICK SHEET TO AUTO-FILL START & END DATES -->
   <div id="modalPickSheetDate" class="modal hidden">
-    <div class="modal-box" style="max-width:540px;padding:16px 18px">
-      <div class="modal-head-row">
-        <h3 class="modal-title" style="margin:0;font-size:15px">
+    <div class="modal-box ds-modal-box">
+      <div class="ds-head">
+        <div class="ds-head-left">
           <span class="modal-icon-circle green">
             <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           </span>
-          Chọn Tab để lấy Ngày bắt đầu & kết thúc
-        </h3>
+          <div>
+            <div class="ds-title-row">
+              <h3 class="modal-title" style="margin:0;font-size:15px">Lấy dữ liệu từ Google Sheets</h3>
+              <span id="dateSheetCountBadge" class="ds-count-badge">0 Tab</span>
+            </div>
+            <div id="dateSheetStatus" class="ds-subtitle">
+              Chọn 1 Tab để tự quét ngày bắt đầu &amp; kết thúc dạng <b>dd/mm/yyyy</b> (2 dòng)
+            </div>
+          </div>
+        </div>
         <button type="button" class="btn-icon-close" onclick="closeModal('modalPickSheetDate')">
           <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div id="dateSheetStatus" style="margin-top:8px;font-size:12px;color:#475569">
-        Bấm chọn 1 Tab bên dưới — hệ thống tự quét ngày sớm nhất & muộn nhất rồi điền dạng <b>ngày/tháng/năm</b> (2 dòng).
+
+      <div id="dateSheetAutoChips" class="ds-chips-bar"></div>
+
+      <div class="ds-search-wrap">
+        <svg class="ds-search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="inpDateSheetSearch" class="ds-search-inp" placeholder="Gõ tên Tab để tìm nhanh (không cần gõ dấu)..." autocomplete="off" />
+        <button type="button" id="btnDateSheetSearchClear" class="ds-search-clear hidden" title="Xóa từ khóa">×</button>
       </div>
-      <input type="text" id="inpDateSheetSearch" class="modal-input gs-search-inp" style="margin-top:10px" placeholder="🔍 Gõ tên Tab để tìm nhanh (không cần gõ dấu)..." />
-      <div id="dateSheetList" class="gs-tab-list" style="margin-top:8px;max-height:280px"></div>
-      <div class="modal-actions" style="margin-top:12px">
+
+      <div id="dateSheetColorBar" class="ds-color-bar hidden"></div>
+
+      <div id="dateSheetList" class="ds-tab-list"></div>
+
+      <div class="ds-foot">
+        <span class="ds-foot-hint">Bấm trực tiếp vào 1 Tab để tự động điền</span>
         <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('modalPickSheetDate')">Đóng</button>
+      </div>
+
+      <!-- VISUAL LOADING OVERLAY -->
+      <div id="dateSheetLoadingOverlay" class="ds-loading-overlay hidden" aria-live="polite">
+        <div class="ds-load-card">
+          <div class="ds-spinner-wrap" id="dsSpinnerWrap">
+            <div class="ds-spinner-ring"></div>
+            <div class="ds-spinner-core" id="dsSpinnerCore">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+          </div>
+          <div class="ds-load-tab-pill" id="dsLoadTabName">Đang đọc Tab...</div>
+          <div class="ds-load-title" id="dsLoadTitle">Đang tải dữ liệu từ Google Sheets...</div>
+          <div class="ds-progress-track">
+            <div class="ds-progress-fill" id="dsProgressFill"></div>
+          </div>
+          <div class="ds-steps" id="dsLoadSteps">
+            <div class="ds-step" data-step="1"><span class="ds-step-dot"></span><span>Kết nối &amp; tải dòng dữ liệu Tab</span></div>
+            <div class="ds-step" data-step="2"><span class="ds-step-dot"></span><span>Quét mốc ngày sớm nhất &amp; muộn nhất</span></div>
+            <div class="ds-step" data-step="3"><span class="ds-step-dot"></span><span>Điền tự động vào bảng</span></div>
+          </div>
+          <div class="ds-load-meta">
+            <span id="dsLoadTimer">⏱ 0.0s</span>
+            <span id="dsLoadHint">Dữ liệu an toàn · Chỉ đọc</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1188,6 +1231,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207v"></script>
+  <script src="/static/app.js?v=20261207w"></script>
 </body>
 </html>
