@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207z" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207aa" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1227,28 +1227,32 @@
   </div>
 
   <!-- MODAL: CONFIRM GOOGLE SHEETS SYNC -->
-  <div id="modalConfirmGsSync" class="modal hidden" style="z-index:260">
-    <div class="modal-box" style="max-width:490px;padding:18px 20px">
-      <div class="modal-head-row">
-        <h3 class="modal-title" style="margin:0;font-size:15.5px">
+  <div id="modalConfirmGsSync" class="modal gs-cf-overlay hidden">
+    <div id="gsSyncConfirmBox" class="modal-box gs-cf-modal-box">
+      <div class="gs-cf-accent" id="gsSyncConfirmAccent"></div>
+      <div class="gs-cf-head">
+        <div class="gs-cf-head-left">
           <span id="gsSyncConfirmIcon" class="modal-icon-circle green">
             <svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           </span>
-          <span id="gsSyncConfirmTitle">Xác nhận đồng bộ lên Google Sheets</span>
-        </h3>
+          <div>
+            <h3 class="gs-cf-title" id="gsSyncConfirmTitle">Xác nhận đồng bộ lên Google Sheets</h3>
+            <div class="gs-cf-sub" id="gsSyncConfirmSub">Kiểm tra lại thông tin trước khi gửi lên Google Sheets</div>
+          </div>
+        </div>
         <button type="button" class="btn-icon-close" onclick="closeModal('modalConfirmGsSync')">
           <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div id="gsSyncConfirmBody" class="gs-confirm-body"></div>
-      <div class="modal-actions" style="margin-top:14px">
-        <button type="button" class="btn btn-outline btn-xs" id="btnConfirmGsSyncCancel" onclick="closeModal('modalConfirmGsSync')">Hủy</button>
-        <button type="button" class="btn btn-save btn-xs" id="btnConfirmGsSyncGo">✓ Xác nhận đồng bộ</button>
+      <div class="gs-cf-foot">
+        <button type="button" class="gs-cf-btn-cancel" id="btnConfirmGsSyncCancel" onclick="closeModal('modalConfirmGsSync')">Hủy</button>
+        <button type="button" class="gs-cf-btn-go" id="btnConfirmGsSyncGo">✓ Xác nhận đồng bộ</button>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207z"></script>
+  <script src="/static/app.js?v=20261207aa"></script>
 </body>
 </html>

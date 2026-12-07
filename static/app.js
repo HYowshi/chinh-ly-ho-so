@@ -7032,8 +7032,10 @@ document.getElementById('btnGsSyncNow').onclick = () => {
     (!isNotLoaded && gsState.activeMold && gsState.activeMold !== currentMold)
   );
 
+  const boxEl = document.getElementById('gsSyncConfirmBox');
   const iconEl = document.getElementById('gsSyncConfirmIcon');
   const titleEl = document.getElementById('gsSyncConfirmTitle');
+  const subEl = document.getElementById('gsSyncConfirmSub');
   const cancelBtn = document.getElementById('btnConfirmGsSyncCancel');
   const goBtn = document.getElementById('btnConfirmGsSyncGo');
   const bodyEl = document.getElementById('gsSyncConfirmBody');
@@ -7041,6 +7043,7 @@ document.getElementById('btnGsSyncNow').onclick = () => {
   if (isNotLoaded || isDiffMold) {
     _pendingSyncTabName = name;
     _pendingSyncFullReplace = true;
+    boxEl?.classList.add('is-danger');
     if (iconEl) {
       iconEl.className = 'modal-icon-circle red';
       iconEl.style.background = '#fee2e2';
@@ -7048,30 +7051,37 @@ document.getElementById('btnGsSyncNow').onclick = () => {
       iconEl.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
     }
     if (titleEl) titleEl.textContent = 'Cảnh báo: Dữ liệu đồng bộ khác với Tab trên Sheet';
-    if (cancelBtn) cancelBtn.textContent = 'Quay lại';
+    if (subEl) subEl.textContent = 'Hãy kiểm tra kỹ trước khi ghi đè dữ liệu cũ trên Google Sheets';
+    if (cancelBtn) cancelBtn.textContent = '← Quay lại';
     if (goBtn) {
       goBtn.textContent = 'Ghi đè lên Sheet';
-      goBtn.className = 'btn btn-xs';
-      goBtn.style.background = '#dc2626';
-      goBtn.style.color = '#ffffff';
-      goBtn.style.borderColor = '#dc2626';
+      goBtn.className = 'gs-cf-btn-go danger';
+      goBtn.style.cssText = '';
     }
     const reasons = [];
     if (isDiffMold) {
-      reasons.push(`<li>Mẫu bạn đang mở trên Web là <b>${esc(curMoldName)}</b>, nhưng Tab <b>"${esc(name)}"</b> trên Google Sheets đang là mẫu <b>${esc(sheetMoldName)}</b>.</li>`);
+      reasons.push(`<li>Mẫu đang mở trên Web là <b>${esc(curMoldName)}</b>, khác với mẫu <b>${esc(sheetMoldName)}</b> của Tab <b>"${esc(name)}"</b> trên Sheets.</li>`);
     }
     if (isNotLoaded) {
-      reasons.push(`<li>Bạn <b>chưa bấm "Tải từ Sheet"</b> cho Tab <b>"${esc(name)}"</b> nên dữ liệu trên màn hình Web chưa khớp với dữ liệu gốc trên Google Sheets.</li>`);
+      reasons.push(`<li>Bạn <b>chưa bấm "Tải từ Sheet"</b> cho Tab <b>"${esc(name)}"</b> nên dữ liệu trên Web chưa khớp với dữ liệu gốc đang lưu trên Sheets.</li>`);
     }
     if (bodyEl) {
       bodyEl.innerHTML = `
-        <div class="gs-cf-target" style="border-color:#fecaca;background:#fef2f2">
-          <div>Tab đích trên Sheets: ${dotHtml}<b>${esc(name)}</b> <span style="font-size:11.5px;color:#64748b">(${esc(sheetMoldName)})</span></div>
-          <div style="font-size:12px;color:#0f172a;margin-top:3px">Mẫu sẽ đẩy lên: <b>${esc(curMoldName)}</b> · <b>${nonEmptyCount} dòng</b> dữ liệu</div>
+        <div class="gs-cf-compare">
+          <div class="gs-cf-card web">
+            <span class="gs-cf-card-lbl">Trên Web (Sẽ đẩy lên)</span>
+            <span class="gs-cf-card-val" title="${esc(curMoldName)}">${esc(curMoldName)}</span>
+            <span class="gs-cf-card-meta"><b>${nonEmptyCount} dòng</b> dữ liệu</span>
+          </div>
+          <div class="gs-cf-arrow" aria-hidden="true">→</div>
+          <div class="gs-cf-card sheet">
+            <span class="gs-cf-card-lbl">Tab đích trên Sheets</span>
+            <span class="gs-cf-card-val" title="${esc(name)}">${dotHtml}${esc(name)}</span>
+            <span class="gs-cf-card-meta">Mẫu hiện tại: <b>${esc(sheetMoldName)}</b></span>
+          </div>
         </div>
-        <div style="font-weight:700;color:#991b1b;margin-top:4px">Phát hiện khác biệt:</div>
         <ul class="gs-cf-list">${reasons.join('')}</ul>
-        <div class="gs-cf-warn">⚠️ <b>Lưu ý quan trọng:</b> Nếu bạn chọn <b>Ghi đè lên Sheet</b>, toàn bộ dữ liệu cũ đang nằm trong Tab <b>"${esc(name)}"</b> trên Google Sheets sẽ bị <b>thay thế hoàn toàn</b> bằng ${nonEmptyCount} dòng đang hiển thị trên Web.<br/>Nếu muốn giữ dữ liệu cũ, hãy bấm <b>Quay lại</b> rồi bấm <b>Tải từ Sheet</b> (hoặc tạo Tab mới).</div>
+        <div class="gs-cf-warn">⚠️ <b>Lưu ý quan trọng:</b> Nếu chọn <b>Ghi đè lên Sheet</b>, toàn bộ dữ liệu cũ trong Tab <b>"${esc(name)}"</b> sẽ bị thay thế hoàn toàn bằng <b>${nonEmptyCount} dòng</b> đang mở trên Web.<br/>Muốn giữ dữ liệu cũ? Bấm <b>Quay lại</b> rồi bấm <b>Tải từ Sheet</b> (hoặc tạo Tab mới).</div>
       `;
     }
     openModal('modalConfirmGsSync');
@@ -7079,6 +7089,7 @@ document.getElementById('btnGsSyncNow').onclick = () => {
   }
 
   _pendingSyncFullReplace = false;
+  boxEl?.classList.remove('is-danger');
   if (iconEl) {
     iconEl.className = 'modal-icon-circle green';
     iconEl.style.background = '';
@@ -7086,13 +7097,12 @@ document.getElementById('btnGsSyncNow').onclick = () => {
     iconEl.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
   }
   if (titleEl) titleEl.textContent = 'Xác nhận đồng bộ lên Google Sheets';
+  if (subEl) subEl.textContent = 'Chế độ gộp 2 chiều an toàn theo từng dòng';
   if (cancelBtn) cancelBtn.textContent = 'Hủy';
   if (goBtn) {
     goBtn.textContent = '✓ Xác nhận đồng bộ';
-    goBtn.className = 'btn btn-save btn-xs';
-    goBtn.style.background = '';
-    goBtn.style.color = '';
-    goBtn.style.borderColor = '';
+    goBtn.className = 'gs-cf-btn-go';
+    goBtn.style.cssText = '';
   }
 
   const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
