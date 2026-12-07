@@ -1582,3 +1582,168 @@ def render_nhanhop2(data):
     body.insert(1, tail_p)
 
     return _save_cloned_docx(entries, root)
+
+
+# ==============================================================================
+# OOXML TRUETYPE / OPENTYPE FONT EMBEDDING (ECMA-376 §17.8.1) + SMART ALTNAME
+# ==============================================================================
+def _obfuscate_odttf(font_bytes, guid_hex):
+    """ECMA-376 §17.8.1: XOR first 32 bytes of TTF/OTF with reversed 16-byte GUID key twice."""
+    key = bytes.fromhex(guid_hex)[::-1]
+    out = bytearray(font_bytes)
+    n = min(32, len(out))
+    for i in range(n):
+        out[i] ^= key[i % 16]
+    return bytes(out)
+
+
+def embed_custom_fonts_in_docx_bytes(docx_bytes, embedded_fonts):
+    """
+    Embed ONLY the custom fonts actually used in the current document into the .docx archive.
+    Adds word/fonts/emb_font_*.odttf, updates [Content_Types].xml, word/settings.xml,
+    word/fontTable.xml (with <w:altName> fallback for Google Docs), and word/_rels/fontTable.xml.rels.
+    """
+    if not embedded_fonts or not isinstance(embedded_fonts, list):
+        return docx_bytes
+
+    import base64
+    import uuid
+
+    valid_fonts = []
+    seen = set()
+    for item in embedded_fonts:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get('name') or '').strip()
+        b64 = str(item.get('b64') or '').strip()
+        if not name or not b64 or name.lower() in seen:
+            continue
+        if ',' in b64:
+            b64 = b64.split(',', 1)[1]
+        try:
+            raw = base64.b64decode(b64)
+        except Exception:
+            continue
+        if len(raw) < 64:
+            continue
+        seen.add(name.lower())
+        alt_name = str(item.get('alt_name') or 'Times New Roman').strip() or 'Times New Roman'
+        is_sans = bool(item.get('is_sans', False))
+        valid_fonts.append({'name': name, 'raw': raw, 'alt_name': alt_name, 'is_sans': is_sans})
+        if len(valid_fonts) >= 8:
+            break
+
+    if not valid_fonts:
+        return docx_bytes
+
+    with zipfile.ZipFile(io.BytesIO(docx_bytes), 'r') as zin:
+        entries = {name: zin.read(name) for name in zin.namelist()}
+
+    R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
+    CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types'
+    FONT_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/font'
+
+    # 1. Ensure [Content_Types].xml declares odttf obfuscatedFont
+    if '[Content_Types].xml' in entries:
+        ET.register_namespace('', CT_NS)
+        ct_root = ET.fromstring(entries['[Content_Types].xml'])
+        has_odttf = any(
+            el.attrib.get('Extension', '').lower() == 'odttf'
+            for el in ct_root.findall(f'{{{CT_NS}}}Default')
+        )
+        if not has_odttf:
+            d = ET.SubElement(ct_root, f'{{{CT_NS}}}Default')
+            d.set('Extension', 'odttf')
+            d.set('ContentType', 'application/vnd.openxmlformats-officedocument.obfuscatedFont')
+            entries['[Content_Types].xml'] = ET.tostring(ct_root, encoding='utf-8', xml_declaration=True)
+
+    # 2. Ensure word/settings.xml enables <w:embedTrueTypeFonts/>
+    if 'word/settings.xml' in entries:
+        for _p, _u in NAMESPACES.items():
+            ET.register_namespace(_p, _u)
+        set_root = ET.fromstring(entries['word/settings.xml'])
+        if set_root.find(f'{W}embedTrueTypeFonts') is None:
+            ET.SubElement(set_root, f'{W}embedTrueTypeFonts')
+        entries['word/settings.xml'] = ET.tostring(set_root, encoding='utf-8', xml_declaration=True)
+
+    # 3. Load or initialize word/fontTable.xml and word/_rels/fontTable.xml.rels
+    for _p, _u in NAMESPACES.items():
+        ET.register_namespace(_p, _u)
+    if 'word/fontTable.xml' in entries:
+        ft_root = ET.fromstring(entries['word/fontTable.xml'])
+    else:
+        ft_root = ET.Element(f'{W}fonts')
+
+    ET.register_namespace('', PKG_REL_NS)
+    rels_path = 'word/_rels/fontTable.xml.rels'
+    if rels_path in entries:
+        rels_root = ET.fromstring(entries[rels_path])
+    else:
+        rels_root = ET.Element(f'{{{PKG_REL_NS}}}Relationships')
+
+    existing_rids = {el.attrib.get('Id', '') for el in rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')}
+
+    for idx, fobj in enumerate(valid_fonts, start=1):
+        u = uuid.uuid4()
+        guid_hex = u.hex.upper()
+        guid_braced = '{' + str(u).upper() + '}'
+        rid = f'rIdEmbFont{idx}'
+        while rid in existing_rids:
+            rid += 'x'
+        existing_rids.add(rid)
+
+        target_rel = f'fonts/emb_font_{idx}.odttf'
+        entries[f'word/{target_rel}'] = _obfuscate_odttf(fobj['raw'], guid_hex)
+
+        rel_el = ET.SubElement(rels_root, f'{{{PKG_REL_NS}}}Relationship')
+        rel_el.set('Id', rid)
+        rel_el.set('Type', FONT_REL_TYPE)
+        rel_el.set('Target', target_rel)
+
+        # Remove any existing <w:font w:name="..."> with same name to avoid duplicates
+        for old_f in list(ft_root.findall(f'{W}font')):
+            if (old_f.attrib.get(f'{W}name') or '').lower() == fobj['name'].lower():
+                ft_root.remove(old_f)
+
+        font_el = ET.SubElement(ft_root, f'{W}font')
+        font_el.set(f'{W}name', fobj['name'])
+        alt_el = ET.SubElement(font_el, f'{W}altName')
+        alt_el.set(f'{W}val', fobj['alt_name'])
+        cs_el = ET.SubElement(font_el, f'{W}charset')
+        cs_el.set(f'{W}val', 'A3')
+        fam_el = ET.SubElement(font_el, f'{W}family')
+        fam_el.set(f'{W}val', 'swiss' if fobj['is_sans'] else 'roman')
+        pitch_el = ET.SubElement(font_el, f'{W}pitch')
+        pitch_el.set(f'{W}val', 'variable')
+        for embed_tag in ('embedRegular', 'embedBold', 'embedItalic', 'embedBoldItalic'):
+            em = ET.SubElement(font_el, f'{W}{embed_tag}')
+            em.set(f'{{{R_NS}}}id', rid)
+            em.set(f'{W}fontKey', guid_braced)
+
+    for _p, _u in NAMESPACES.items():
+        ET.register_namespace(_p, _u)
+    entries['word/fontTable.xml'] = ET.tostring(ft_root, encoding='utf-8', xml_declaration=True)
+    ET.register_namespace('', PKG_REL_NS)
+    entries[rels_path] = ET.tostring(rels_root, encoding='utf-8', xml_declaration=True)
+
+    # Ensure word/_rels/document.xml.rels references fontTable.xml
+    doc_rels_path = 'word/_rels/document.xml.rels'
+    if doc_rels_path in entries:
+        drels = ET.fromstring(entries[doc_rels_path])
+        has_ft_rel = any(
+            'fontTable' in (el.attrib.get('Target') or '')
+            for el in drels.findall(f'{{{PKG_REL_NS}}}Relationship')
+        )
+        if not has_ft_rel:
+            r_el = ET.SubElement(drels, f'{{{PKG_REL_NS}}}Relationship')
+            r_el.set('Id', 'rIdFontTableEmb')
+            r_el.set('Type', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable')
+            r_el.set('Target', 'fontTable.xml')
+            entries[doc_rels_path] = ET.tostring(drels, encoding='utf-8', xml_declaration=True)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zout:
+        for fname, fdata in entries.items():
+            zout.writestr(fname, fdata)
+    return buf.getvalue()

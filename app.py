@@ -408,6 +408,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in renderers:
             fn, default_name = renderers[path]
             docx_bytes = fn(data)
+            if data.get('_embedded_fonts'):
+                docx_bytes = exp.embed_custom_fonts_in_docx_bytes(docx_bytes, data.get('_embedded_fonts'))
             fname = safe_filename(data.get('filename') or default_name) + '.docx'
             return self._send_bytes(
                 docx_bytes,

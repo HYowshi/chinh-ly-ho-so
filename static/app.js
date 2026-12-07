@@ -389,6 +389,203 @@ const WORD_ALL_FONTS = [
 const RECENT_FONTS_KEY = 'clhs_recent_fonts_v1';
 let _rbFontKbIdx = -1;
 
+// Curated Google Docs compatible fonts (Vietnamese-ready Google Fonts + Google Docs built-ins)
+const GOOGLE_DOCS_COMPAT_FONTS = new Set([
+  'arial', 'arimo', 'be vietnam', 'be vietnam pro', 'calibri', 'cambria', 'comic sans ms',
+  'consolas', 'courier new', 'cousine', 'eb garamond', 'garamond', 'georgia',
+  'ibm plex sans', 'ibm plex serif', 'inter', 'lato', 'lexend', 'libre baskerville',
+  'lora', 'merriweather', 'montserrat', 'noto sans', 'noto serif', 'nunito',
+  'open sans', 'oswald', 'playfair display', 'plus jakarta sans', 'pt sans', 'pt serif',
+  'quicksand', 'raleway', 'roboto', 'roboto condensed', 'roboto mono', 'roboto slab',
+  'source sans 3', 'source sans pro', 'source serif 4', 'source serif pro',
+  'tahoma', 'times new roman', 'tinos', 'trebuchet ms', 'ubuntu', 'verdana',
+]);
+
+function isGoogleDocsFont(name) {
+  return GOOGLE_DOCS_COMPAT_FONTS.has(String(name || '').trim().toLowerCase());
+}
+
+function guessAltFontInfo(name) {
+  const low = String(name || '').toLowerCase();
+  const isSans = /(sans|arial|avo|calibri|gothic|helvet|inter|lato|lexend|montser|nunito|quicksand|roboto|segoe|tahoma|ubuntu|verdana|vietnam)/.test(low);
+  return {
+    is_sans: isSans,
+    alt_name: isSans ? 'Arial' : 'Times New Roman',
+  };
+}
+
+// ---- IndexedDB Custom Font Manager (.ttf / .otf) ----
+const CUSTOM_FONTS_DB = 'clhs_custom_fonts_db';
+const CUSTOM_FONTS_STORE = 'fonts';
+const customFontsMap = new Map(); // lowerName -> { name, fileName, b64, sizeBytes, isGoogleFont, alt_name, is_sans }
+
+function openCustomFontsDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return resolve(null);
+    const req = indexedDB.open(CUSTOM_FONTS_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CUSTOM_FONTS_STORE)) {
+        db.createObjectStore(CUSTOM_FONTS_STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveCustomFontToDb(rec) {
+  const db = await openCustomFontsDb();
+  if (!db) return;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CUSTOM_FONTS_STORE, 'readwrite');
+    tx.objectStore(CUSTOM_FONTS_STORE).put(rec);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function deleteCustomFontFromDb(key) {
+  const db = await openCustomFontsDb();
+  if (!db) return;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CUSTOM_FONTS_STORE, 'readwrite');
+    tx.objectStore(CUSTOM_FONTS_STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function registerCustomFontFace(name, arrayBuffer) {
+  try {
+    const ff = new FontFace(name, arrayBuffer);
+    await ff.load();
+    document.fonts.add(ff);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function base64ToArrayBuffer(b64) {
+  const bin = atob(b64);
+  const len = bin.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function readTtfFamilyName(arrayBuffer, fallbackFileName = '') {
+  try {
+    const dv = new DataView(arrayBuffer);
+    if (dv.byteLength < 12) throw new Error('short');
+    const numTables = dv.getUint16(4, false);
+    let nameOffset = 0;
+    for (let i = 0; i < numTables; i++) {
+      const off = 12 + i * 16;
+      if (off + 16 > dv.byteLength) break;
+      const tag = String.fromCharCode(dv.getUint8(off), dv.getUint8(off + 1), dv.getUint8(off + 2), dv.getUint8(off + 3));
+      if (tag === 'name') {
+        nameOffset = dv.getUint32(off + 8, false);
+        break;
+      }
+    }
+    if (nameOffset && nameOffset + 6 <= dv.byteLength) {
+      const count = dv.getUint16(nameOffset + 2, false);
+      const stringOffset = nameOffset + dv.getUint16(nameOffset + 4, false);
+      let winName = '';
+      let macName = '';
+      for (let i = 0; i < count; i++) {
+        const recOff = nameOffset + 6 + i * 12;
+        if (recOff + 12 > dv.byteLength) break;
+        const platformId = dv.getUint16(recOff, false);
+        const nameId = dv.getUint16(recOff + 6, false);
+        const length = dv.getUint16(recOff + 8, false);
+        const strOff = stringOffset + dv.getUint16(recOff + 10, false);
+        if (nameId !== 1 && nameId !== 16) continue;
+        if (strOff + length > dv.byteLength) continue;
+        if (platformId === 3) {
+          let s = '';
+          for (let j = 0; j + 1 < length; j += 2) {
+            s += String.fromCharCode(dv.getUint16(strOff + j, false));
+          }
+          if (s.trim()) {
+            if (nameId === 16 || !winName) winName = s.trim();
+          }
+        } else if (platformId === 1 && !macName) {
+          let s = '';
+          for (let j = 0; j < length; j++) s += String.fromCharCode(dv.getUint8(strOff + j));
+          if (s.trim()) macName = s.trim();
+        }
+      }
+      if (winName) return winName;
+      if (macName) return macName;
+    }
+  } catch (_) {}
+  return String(fallbackFileName || 'Custom Font')
+    .replace(/\.(ttf|otf)$/i, '')
+    .replace(/[-_]+(regular|normal|book|roman|medium|bold|italic)$/i, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .trim() || 'Custom Font';
+}
+
+async function initCustomFonts() {
+  try {
+    const db = await openCustomFontsDb();
+    if (!db) return;
+    const all = await new Promise((resolve, reject) => {
+      const tx = db.transaction(CUSTOM_FONTS_STORE, 'readonly');
+      const req = tx.objectStore(CUSTOM_FONTS_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+    for (const rec of all) {
+      if (!rec || !rec.name || !rec.b64) continue;
+      customFontsMap.set(rec.key || rec.name.toLowerCase(), rec);
+      await registerCustomFontFace(rec.name, base64ToArrayBuffer(rec.b64));
+    }
+  } catch (_) {}
+}
+initCustomFonts();
+
+function collectUsedEmbeddedFonts(payload, mold = currentMold) {
+  if (!customFontsMap.size) return [];
+  const usedLower = new Set();
+  const addFont = (f) => {
+    const low = String(f || '').trim().toLowerCase();
+    if (low && customFontsMap.has(low)) usedLower.add(low);
+  };
+  const scanStyleObj = (obj) => {
+    if (!obj || typeof obj !== 'object') return;
+    if (obj.font) addFont(obj.font);
+  };
+  if (payload && typeof payload === 'object') {
+    (payload.titles || []).forEach(scanStyleObj);
+    (payload.top_lines || []).forEach(scanStyleObj);
+    (payload.mid_lines || []).forEach(scanStyleObj);
+    (payload.rows || []).forEach(r => {
+      if (r && r._styles) Object.values(r._styles).forEach(scanStyleObj);
+    });
+    (payload.labels || []).forEach(l => {
+      if (l && l._styles) Object.values(l._styles).forEach(scanStyleObj);
+    });
+  }
+  const sheet = document.getElementById(`sheet-${mold}`);
+  if (sheet) {
+    sheet.querySelectorAll('[data-font]').forEach(el => addFont(el.dataset.font));
+  }
+  return [...usedLower].map(low => {
+    const rec = customFontsMap.get(low);
+    return {
+      name: rec.name,
+      b64: rec.b64,
+      alt_name: rec.alt_name || 'Times New Roman',
+      is_sans: !!rec.is_sans,
+    };
+  });
+}
+
 function getRecentFonts() {
   try {
     const arr = JSON.parse(localStorage.getItem(RECENT_FONTS_KEY) || '[]');
@@ -410,12 +607,23 @@ function renderWordFontMenu(filterText = '') {
   const q = String(filterText || '').trim().toLowerCase();
   _rbFontKbIdx = -1;
 
-  const makeItemHtml = (name, tag = '') => {
+  const customList = [...customFontsMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+  const makeItemHtml = (name, tag = '', opts = {}) => {
     const isAct = name.toLowerCase() === curFont;
     const fam = formatFontFamilyCss(name).replace(/"/g, '&quot;');
+    let badgeHtml = tag ? `<span class="rb-font-tag">${esc(tag)}</span>` : '';
+    if (opts.isCustom) {
+      badgeHtml = isGoogleDocsFont(name)
+        ? `<span class="rb-font-badge-docs" title="Tương thích cả Word (nhúng font) và Google Docs">Word + Docs</span>`
+        : `<span class="rb-font-badge-word" title="Tự nhúng vào file Word (.docx); Google Docs dùng phông thay thế ${esc(opts.altName || 'Times New Roman')}">Chỉ Word</span>`;
+    }
+    const delHtml = opts.isCustom
+      ? `<span class="rb-font-del" data-del-font="${esc(name.toLowerCase())}" title="Xóa phông đã nhập">×</span>`
+      : '';
     return `<button type="button" class="rb-font-item${isAct ? ' active' : ''}" data-font="${esc(name)}" role="option" aria-selected="${isAct}">
       <span class="rb-font-name" style="font-family:${fam}">${esc(name)}</span>
-      <span class="rb-font-meta">${tag ? `<span class="rb-font-tag">${esc(tag)}</span>` : ''}${isAct ? '<span class="rb-font-chk">✓</span>' : ''}</span>
+      <span class="rb-font-meta">${badgeHtml}${isAct ? '<span class="rb-font-chk">✓</span>' : ''}${delHtml}</span>
     </button>`;
   };
 
@@ -423,27 +631,35 @@ function renderWordFontMenu(filterText = '') {
   if (q) {
     const seen = new Set();
     const matched = [];
-    [...WORD_THEME_FONTS.map(x => x.name), ...getRecentFonts(), ...WORD_ALL_FONTS].forEach(name => {
+    [...customList.map(x => x.name), ...WORD_THEME_FONTS.map(x => x.name), ...getRecentFonts(), ...WORD_ALL_FONTS].forEach(name => {
       const low = name.toLowerCase();
       if (!seen.has(low) && low.includes(q)) {
         seen.add(low);
         const tf = WORD_THEME_FONTS.find(t => t.name.toLowerCase() === low);
-        matched.push({ name, tag: tf ? tf.tag : '' });
+        const cf = customFontsMap.get(low);
+        matched.push({ name, tag: tf ? tf.tag : '', isCustom: !!cf, altName: cf?.alt_name });
       }
     });
     if (matched.length) {
       html += `<div class="rb-font-sec-hdr">Kết quả tìm kiếm</div>`;
-      html += matched.map(m => makeItemHtml(m.name, m.tag)).join('');
+      html += matched.map(m => makeItemHtml(m.name, m.tag, { isCustom: m.isCustom, altName: m.altName })).join('');
     } else {
       html += `<div class="rb-font-empty">Nhấn <b>Enter</b> để dùng phông "<b>${esc(filterText.trim())}</b>"</div>`;
     }
   } else {
+    if (customList.length) {
+      html += `<div class="rb-font-sec-hdr">Phông đã nhập · Tự nhúng Word (${customList.length})</div>`;
+      html += customList.map(f => makeItemHtml(f.name, '', { isCustom: true, altName: f.alt_name })).join('');
+    }
     html += `<div class="rb-font-sec-hdr">Theme Fonts</div>`;
     html += WORD_THEME_FONTS.map(f => makeItemHtml(f.name, f.tag)).join('');
     const recents = getRecentFonts();
     if (recents.length) {
       html += `<div class="rb-font-sec-hdr">Recently Used Fonts</div>`;
-      html += recents.map(name => makeItemHtml(name)).join('');
+      html += recents.map(name => {
+        const cf = customFontsMap.get(name.toLowerCase());
+        return makeItemHtml(name, '', { isCustom: !!cf, altName: cf?.alt_name });
+      }).join('');
     }
     html += `<div class="rb-font-sec-hdr">All Fonts</div>`;
     html += WORD_ALL_FONTS.map(name => makeItemHtml(name)).join('');
@@ -454,7 +670,9 @@ function renderWordFontMenu(filterText = '') {
 function commitFontFamilyInput(rawFont, refocusCell = true) {
   const f = String(rawFont || '').trim();
   if (!f) return;
-  const canonical = WORD_ALL_FONTS.find(x => x.toLowerCase() === f.toLowerCase())
+  const customRec = customFontsMap.get(f.toLowerCase());
+  const canonical = customRec?.name
+    || WORD_ALL_FONTS.find(x => x.toLowerCase() === f.toLowerCase())
     || WORD_THEME_FONTS.find(x => x.name.toLowerCase() === f.toLowerCase())?.name
     || f;
   const fontInp = document.getElementById('rbFont');
@@ -464,6 +682,63 @@ function commitFontFamilyInput(rawFont, refocusCell = true) {
   applyFormatChange(() => ({ font: canonical }));
   if (refocusCell && activeCursorEl) activeCursorEl.focus();
 }
+
+document.getElementById('btnImportFont')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  document.getElementById('inpImportFontFile')?.click();
+});
+document.getElementById('inpImportFontFile')?.addEventListener('change', async (e) => {
+  const files = [...(e.target.files || [])];
+  e.target.value = '';
+  if (!files.length) return;
+  let importedCount = 0;
+  let lastImportedName = '';
+  for (const file of files) {
+    if (!/\.(ttf|otf)$/i.test(file.name)) {
+      toast(`Bỏ qua "${file.name}" — chỉ hỗ trợ file .ttf hoặc .otf!`);
+      continue;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      toast(`File "${file.name}" quá lớn (>8MB)!`);
+      continue;
+    }
+    try {
+      const ab = await file.arrayBuffer();
+      const familyName = readTtfFamilyName(ab, file.name);
+      const b64 = arrayBufferToBase64(ab);
+      const altInfo = guessAltFontInfo(familyName);
+      const rec = {
+        key: familyName.toLowerCase(),
+        name: familyName,
+        fileName: file.name,
+        b64,
+        sizeBytes: file.size,
+        isGoogleFont: isGoogleDocsFont(familyName),
+        alt_name: altInfo.alt_name,
+        is_sans: altInfo.is_sans,
+        addedAt: Date.now(),
+      };
+      await registerCustomFontFace(familyName, ab);
+      await saveCustomFontToDb(rec);
+      customFontsMap.set(rec.key, rec);
+      importedCount++;
+      lastImportedName = familyName;
+    } catch (err) {
+      toast(`Lỗi nhập phông "${file.name}": ${err.message}`);
+    }
+  }
+  if (importedCount > 0) {
+    renderWordFontMenu('');
+    const compatMsg = isGoogleDocsFont(lastImportedName)
+      ? ' (Tương thích Word + Google Docs)'
+      : ' (Tự nhúng vào Word khi sử dụng)';
+    toast(
+      importedCount === 1
+        ? `✓ Đã nhập phông "${lastImportedName}"${compatMsg}!`
+        : `✓ Đã nhập ${importedCount} phông mới (chỉ nhúng những phông bạn áp dụng khi xuất Word)!`
+    );
+  }
+});
 
 const _rbFontInp = document.getElementById('rbFont');
 if (_rbFontInp) {
@@ -525,7 +800,18 @@ document.getElementById('rbFontToggle')?.addEventListener('click', (e) => {
   }
 });
 document.getElementById('rbFontMenu')?.addEventListener('mousedown', (e) => e.preventDefault());
-document.getElementById('rbFontList')?.addEventListener('click', (e) => {
+document.getElementById('rbFontList')?.addEventListener('click', async (e) => {
+  const delBtn = e.target.closest('.rb-font-del[data-del-font]');
+  if (delBtn) {
+    e.stopPropagation();
+    const key = delBtn.dataset.delFont;
+    const rec = customFontsMap.get(key);
+    customFontsMap.delete(key);
+    await deleteCustomFontFromDb(key);
+    renderWordFontMenu(document.getElementById('rbFont')?.value === rec?.name ? '' : '');
+    toast(`Đã xóa phông "${rec?.name || key}" khỏi danh sách đã nhập`);
+    return;
+  }
   const btn = e.target.closest('.rb-font-item[data-font]');
   if (!btn) return;
   commitFontFamilyInput(btn.dataset.font, true);
@@ -5333,7 +5619,11 @@ document.getElementById('btnExportWord').onclick = async () => {
   payload.filename = resolveExportFilename(payload);
   payload.orientation = getMoldOrientation(currentMold);
   payload.margins_cm = getPageMarginsCm();
-  setExportBusy(true, 'Đang xuất Word...');
+  const usedEmbFonts = collectUsedEmbeddedFonts(payload, currentMold);
+  if (usedEmbFonts.length) {
+    payload._embedded_fonts = usedEmbFonts;
+  }
+  setExportBusy(true, usedEmbFonts.length ? `Đang nhúng ${usedEmbFonts.length} phông...` : 'Đang xuất Word...');
   try {
     const res = await fetch(`/api/render/${currentMold}`, {
       method: 'POST',
@@ -5353,7 +5643,11 @@ document.getElementById('btnExportWord').onclick = async () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    toast(`Đã xuất file Word: ${fname}`);
+    toast(
+      usedEmbFonts.length
+        ? `Đã xuất Word: ${fname} (nhúng ${usedEmbFonts.length} phông đang dùng)`
+        : `Đã xuất file Word: ${fname}`
+    );
   } catch (err) {
     toast('Lỗi xuất Word: ' + err.message);
   } finally {
