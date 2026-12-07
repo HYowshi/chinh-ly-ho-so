@@ -4513,16 +4513,48 @@ function closePageSetupPopover() {
   document.getElementById('pageSetupPopover')?.classList.add('hidden');
 }
 
+const PS_MARGIN_PRESETS = {
+  nd30:   { top: 2.0, bottom: 2.0, left: 2.0, right: 1.4 },
+  medium: { top: 1.5, bottom: 1.5, left: 1.5, right: 1.5 },
+  narrow: { top: 1.0, bottom: 1.0, left: 1.0, right: 1.0 },
+};
+
+function syncPageSetupPresetHighlight(m) {
+  const eq = (a, b) => Math.abs((Number(a) || 0) - b) < 0.05;
+  document.querySelectorAll('#psPresets .ps-preset-btn').forEach(btn => {
+    const p = PS_MARGIN_PRESETS[btn.dataset.preset];
+    const match = p && eq(m.top, p.top) && eq(m.bottom, p.bottom) && eq(m.left, p.left) && eq(m.right, p.right);
+    btn.classList.toggle('active', !!match);
+  });
+}
+
+function savePageMarginsCm(next) {
+  try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(next)); } catch (_) {}
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setV('psMarTop', next.top);
+  setV('psMarBottom', next.bottom);
+  setV('psMarLeft', next.left);
+  setV('psMarRight', next.right);
+  setV('marTop', next.top);
+  setV('marBottom', next.bottom);
+  setV('marLeft', next.left);
+  setV('marRight', next.right);
+  syncPageSetupPresetHighlight(next);
+}
+
 function syncPageSetupPopoverUI() {
   const ori = getMoldOrientation(currentMold);
   document.getElementById('btnPsPortrait')?.classList.toggle('active', ori !== 'landscape');
   document.getElementById('btnPsLandscape')?.classList.toggle('active', ori === 'landscape');
+  const badge = document.getElementById('psDimBadge');
+  if (badge) badge.textContent = ori === 'landscape' ? 'A4 · 29.7×21' : 'A4 · 21×29.7';
   const m = getPageMarginsCm();
   const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
   setV('psMarTop', m.top);
   setV('psMarBottom', m.bottom);
   setV('psMarLeft', m.left);
   setV('psMarRight', m.right);
+  syncPageSetupPresetHighlight(m);
 }
 
 function triggerDirectPrint() {
@@ -4578,12 +4610,16 @@ document.getElementById('btnPageSetup')?.addEventListener('click', (e) => {
       left: g('psMarLeft', 2.0),
       right: g('psMarRight', 1.4),
     };
-    try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(next)); } catch (_) {}
-    const mT = document.getElementById('marTop'); if (mT) mT.value = next.top;
-    const mB = document.getElementById('marBottom'); if (mB) mB.value = next.bottom;
-    const mL = document.getElementById('marLeft'); if (mL) mL.value = next.left;
-    const mR = document.getElementById('marRight'); if (mR) mR.value = next.right;
+    savePageMarginsCm(next);
   });
+});
+
+document.getElementById('psPresets')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.ps-preset-btn[data-preset]');
+  if (!btn) return;
+  const preset = PS_MARGIN_PRESETS[btn.dataset.preset];
+  if (!preset) return;
+  savePageMarginsCm({ ...preset });
 });
 
 document.getElementById('btnPsPrintNow')?.addEventListener('click', triggerDirectPrint);

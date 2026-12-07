@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207t" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207u" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -75,20 +75,67 @@
           </button>
           <button class="btn btn-ghost btn-page-setup" id="btnPageSetup" type="button" title="Cài đặt khổ giấy (Dọc / Ngang) & lề in">⚙</button>
           <div class="page-setup-popover hidden" id="pageSetupPopover">
-            <div class="ps-title">Khổ giấy & Lề in (A4)</div>
-            <div class="ps-lbl">Hướng giấy</div>
-            <div class="ps-ori-row">
-              <button type="button" class="ps-ori-btn" id="btnPsPortrait" data-ori="portrait">📄 Dọc (Portrait)</button>
-              <button type="button" class="ps-ori-btn" id="btnPsLandscape" data-ori="landscape">📃 Ngang (Landscape)</button>
+            <div class="ps-head">
+              <div class="ps-head-left">
+                <svg class="ps-head-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                <span class="ps-title">Cài đặt trang in</span>
+              </div>
+              <span class="ps-dim-badge" id="psDimBadge">A4 · 21×29.7</span>
             </div>
-            <div class="ps-lbl" style="margin-top:6px">Lề giấy (cm)</div>
-            <div class="ps-mar-grid">
-              <label>Trên <input type="number" id="psMarTop" step="0.1" min="0.5" max="4" value="2.0" /></label>
-              <label>Dưới <input type="number" id="psMarBottom" step="0.1" min="0.5" max="4" value="2.0" /></label>
-              <label>Trái <input type="number" id="psMarLeft" step="0.1" min="0.5" max="4" value="2.0" /></label>
-              <label>Phải <input type="number" id="psMarRight" step="0.1" min="0.5" max="4" value="1.4" /></label>
+
+            <div class="ps-sec">
+              <div class="ps-sec-row">
+                <span class="ps-lbl">Hướng giấy</span>
+              </div>
+              <div class="ps-ori-row">
+                <button type="button" class="ps-ori-card" id="btnPsPortrait" data-ori="portrait">
+                  <span class="ps-ori-check">✓</span>
+                  <span class="ps-paper-ico portrait" aria-hidden="true"><span></span><span></span><span></span></span>
+                  <span class="ps-ori-name">Khổ dọc</span>
+                  <span class="ps-ori-sub">Portrait</span>
+                </button>
+                <button type="button" class="ps-ori-card" id="btnPsLandscape" data-ori="landscape">
+                  <span class="ps-ori-check">✓</span>
+                  <span class="ps-paper-ico landscape" aria-hidden="true"><span></span><span></span><span></span></span>
+                  <span class="ps-ori-name">Khổ ngang</span>
+                  <span class="ps-ori-sub">Landscape</span>
+                </button>
+              </div>
             </div>
-            <button type="button" class="btn btn-print btn-xs" id="btnPsPrintNow" style="width:100%;justify-content:center;margin-top:8px">🖨 Áp dụng & In ngay</button>
+
+            <div class="ps-sec">
+              <div class="ps-sec-row">
+                <span class="ps-lbl">Lề giấy</span>
+                <div class="ps-presets" id="psPresets">
+                  <button type="button" class="ps-preset-btn" data-preset="nd30" title="Chuẩn Nghị định 30 (Trên 2, Dưới 2, Trái 2, Phải 1.4 cm)">Chuẩn</button>
+                  <button type="button" class="ps-preset-btn" data-preset="medium" title="Lề vừa 1.5 cm đều 4 cạnh">Vừa</button>
+                  <button type="button" class="ps-preset-btn" data-preset="narrow" title="Lề hẹp 1.0 cm đều 4 cạnh">Hẹp</button>
+                </div>
+              </div>
+              <div class="ps-mar-grid">
+                <label class="ps-mar-field">
+                  <span class="ps-mar-name">Trên</span>
+                  <span class="ps-mar-inp-wrap"><input type="number" id="psMarTop" step="0.1" min="0.5" max="4" value="2.0" /><span class="ps-mar-unit">cm</span></span>
+                </label>
+                <label class="ps-mar-field">
+                  <span class="ps-mar-name">Dưới</span>
+                  <span class="ps-mar-inp-wrap"><input type="number" id="psMarBottom" step="0.1" min="0.5" max="4" value="2.0" /><span class="ps-mar-unit">cm</span></span>
+                </label>
+                <label class="ps-mar-field">
+                  <span class="ps-mar-name">Trái</span>
+                  <span class="ps-mar-inp-wrap"><input type="number" id="psMarLeft" step="0.1" min="0.5" max="4" value="2.0" /><span class="ps-mar-unit">cm</span></span>
+                </label>
+                <label class="ps-mar-field">
+                  <span class="ps-mar-name">Phải</span>
+                  <span class="ps-mar-inp-wrap"><input type="number" id="psMarRight" step="0.1" min="0.5" max="4" value="1.4" /><span class="ps-mar-unit">cm</span></span>
+                </label>
+              </div>
+            </div>
+
+            <button type="button" class="ps-print-cta" id="btnPsPrintNow">
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              <span>Áp dụng &amp; In ngay</span>
+            </button>
           </div>
         </div>
         <div class="export-menu-wrap" id="exportMenuWrap">
@@ -1141,6 +1188,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207t"></script>
+  <script src="/static/app.js?v=20261207u"></script>
 </body>
 </html>
