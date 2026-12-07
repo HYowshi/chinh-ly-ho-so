@@ -729,20 +729,26 @@ body.is-selecting-cells {
 
 /* NHÃN CẶP HỘP (KHUÔN 9 — VIỀN KÉP 2x2 / TRANG A4) */
 .paper-nh2 {
-  padding: 12mm 12mm;
+  padding: 11mm 11mm;
+  box-sizing: border-box;
 }
 .nh2-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10mm 8mm;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8mm 7mm;
+  width: 100%;
+  box-sizing: border-box;
 }
 .nh2-card {
+  min-width: 0;
+  width: 100%;
   border: 3px double #000;
-  padding: 12px 14px 10px;
-  min-height: 124mm;
+  padding: 16px 16px 14px;
+  min-height: 122mm;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 8px;
   position: relative;
   background: #fff;
   font-family: 'Times New Roman', Times, serif;
@@ -750,21 +756,25 @@ body.is-selecting-cells {
   break-inside: avoid;
   page-break-inside: avoid;
   box-sizing: border-box;
+  overflow: hidden;
 }
 .nh2-top {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 .nh2-inp {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px dashed transparent;
   background: transparent;
   font-family: 'Times New Roman', Times, serif;
   color: #000;
   text-align: center;
   padding: 1px 2px;
-  line-height: 1.25;
+  line-height: 1.28;
   resize: none;
   overflow: hidden;
   display: block;
@@ -772,6 +782,7 @@ body.is-selecting-cells {
   height: auto;
   white-space: pre-wrap;
   word-wrap: break-word;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
 }
 .nh2-inp:hover { border-color: #cbd5e1; background: #f8fafc; }
@@ -781,17 +792,18 @@ body.is-selecting-cells {
 .nh2-coquan { font-size: 13.5pt; font-weight: 700; margin-top: 4px; }
 .nh2-khoa { font-size: 12pt; font-weight: 700; }
 .nh2-noidung {
-  font-size: 16pt;
+  font-size: 15.5pt;
   font-weight: 400;
-  line-height: 1.32;
-  margin: 8px 0;
-  min-height: 54px;
+  line-height: 1.35;
+  margin: 10px 0;
+  min-height: 52px;
 }
 .nh2-meta {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 4px 0 6px;
+  margin: 4px 0 8px;
+  min-width: 0;
 }
 .nh2-kv {
   display: flex;
@@ -799,6 +811,8 @@ body.is-selecting-cells {
   gap: 6px;
   font-size: 12pt;
   text-align: left;
+  min-width: 0;
+  width: 100%;
 }
 .nh2-kv-lbl {
   white-space: nowrap;
@@ -806,6 +820,7 @@ body.is-selecting-cells {
 }
 .nh2-inline {
   flex: 1 1 0%;
+  width: 0;
   min-width: 0;
   border: none;
   border-bottom: 1px dashed transparent;
@@ -814,12 +829,13 @@ body.is-selecting-cells {
   color: #000;
   padding: 0 2px;
   line-height: 1.15;
+  box-sizing: border-box;
 }
 .nh2-inline:hover { border-bottom-color: #cbd5e1; background: #f8fafc; }
 .nh2-inline:focus { outline: none; border-bottom-color: #2563eb; background: #eff6ff; }
 .nh2-dvbq { font-size: 15.5pt; font-weight: 700; }
-.nh2-capso { font-size: 25pt; font-weight: 700; }
-.nh2-thbq { font-size: 11.5pt; font-weight: 400; margin-top: 2px; }
+.nh2-capso { font-size: 24pt; font-weight: 700; }
+.nh2-thbq { font-size: 11.5pt; font-weight: 400; margin-top: 4px; }
 
 /* MODAL */
 .modal {
