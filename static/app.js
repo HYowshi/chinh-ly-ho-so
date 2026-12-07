@@ -2828,10 +2828,13 @@ function applyPayload(mold, data) {
   } else if (mold === 'nhanhop2') {
     const g2 = document.getElementById('nhanhop2Grid');
     if (g2) g2.innerHTML = '';
-    const labels = data.labels && data.labels.length ? data.labels : [
-      { cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' },
-    ];
+    const isNh2Land = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
+    const defNh2 = isNh2Land
+      ? [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' }, { cap_so: '05' }, { cap_so: '06' }]
+      : [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' }];
+    const labels = data.labels && data.labels.length ? data.labels : defNh2;
     labels.forEach(l => addNhanHop2Label(l));
+    if (isNh2Land) ensureNh2FilledForLandscape();
   } else if (mold === 'biahoso') {
     const map = {
       bhs_phong_ten: data.phong_ten ?? '',
@@ -4540,10 +4543,38 @@ function getPagePaperSize() {
   return PAPER_SIZES[getPagePaperSizeKey()] || PAPER_SIZES.A4;
 }
 
+function ensureNh2FilledForLandscape() {
+  const grid = document.getElementById('nhanhop2Grid');
+  if (!grid) return;
+  let cards = grid.querySelectorAll('.nh2-card');
+  if (cards.length >= 6) return;
+  let added = 0;
+  while (grid.querySelectorAll('.nh2-card').length < 6) {
+    const refCard = grid.lastElementChild;
+    const refCap = refCard
+      ? (parseInt(String(refCard.querySelector('[data-k="cap_so"]')?.value || '').replace(/\D/g, ''), 10) || grid.children.length)
+      : 0;
+    const nextCap = String(refCap + 1).padStart(2, '0');
+    addNhanHop2Label({
+      phong: refCard?.querySelector('[data-k="phong"]')?.value ?? `PHÔNG ${appSettings.defaultPhong || '24'}`,
+      sub_phong: refCard?.querySelector('[data-k="sub_phong"]')?.value ?? 'PHÔNG LƯU TRỮ',
+      co_quan: refCard?.querySelector('[data-k="co_quan"]')?.value ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP',
+      khoa: refCard?.querySelector('[data-k="khoa"]')?.value ?? 'Khóa III: từ năm 2010 đến năm 2015',
+      noi_dung: refCard?.querySelector('[data-k="noi_dung"]')?.value ?? 'Tài liệu của Tỉnh ủy Đồng Nai ban hành,\nchỉ đạo, hướng dẫn chung',
+      dvbq: refCard?.querySelector('[data-k="dvbq"]')?.value ?? '44 - 45',
+      cap_so: nextCap,
+      thbq: refCard?.querySelector('[data-k="thbq"]')?.value ?? `THBQ: ${appSettings.defaultThoiHan || 'Vĩnh viễn'}`,
+    });
+    added++;
+  }
+  if (added > 0) saveLocal();
+}
+
 function applyOrientationUI(mold = currentMold) {
   const ori = getMoldOrientation(mold);
   const isLand = ori === 'landscape';
   setPrintPageOrientation(isLand);
+  if (mold === 'nhanhop2' && isLand) ensureNh2FilledForLandscape();
 
   const pKey = getPagePaperSizeKey();
   const p = PAPER_SIZES[pKey] || PAPER_SIZES.A4;
