@@ -6398,14 +6398,71 @@ document.getElementById('btnGsLoadTab').onclick = () => {
   const name = document.getElementById('selGsSheet').value;
   gsLoadActiveSheet(name, false);
 };
+let _pendingSyncTabName = '';
+
 document.getElementById('btnGsSyncNow').onclick = () => {
   const name = document.getElementById('selGsSheet').value;
-  if (name && gsState.loadedSheet !== name) {
+  if (!name) return toast('Hãy chọn 1 Tab trên Google Sheets trước!');
+  if (gsState.loadedSheet !== name) {
     return toast(`Hãy bấm "Tải từ Sheet" cho Tab "${name}" trước khi đồng bộ để tránh ghi đè dữ liệu cũ!`);
   }
+  const payload = collectPayload(currentMold);
+  const { dirtyArr, deletedArr } = gsComputeDiff(currentMold, payload);
+  const rows = (currentMold === 'dangay' || currentMold === 'nhanhop' || currentMold === 'nhanhop2')
+    ? (payload?.labels || [])
+    : (payload?.rows || []);
+  const nonEmptyCount = rows.filter(r => r && (
+    r.is_group
+      ? String(r.ten_dvbq || '').trim() !== ''
+      : Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== '')
+  )).length;
+
+  const sheetObj = (gsState.sheets || []).find(s => s.name === name);
+  const hex = gsNormHex(sheetObj?.tab_color);
+  const dotHtml = hex
+    ? `<span class="gs-color-dot" style="background:${hex};vertical-align:middle;margin-right:4px"></span>`
+    : '';
+  const mName = MOLD_LABELS[currentMold] || currentMold;
+
+  const actionsHtml = [];
+  if (dirtyArr.length > 0) {
+    actionsHtml.push(`<li><b>Ghi / cập nhật ${dirtyArr.length} dòng</b> bạn vừa thêm hoặc chỉnh sửa lên Tab này.</li>`);
+  }
+  if (deletedArr.length > 0) {
+    actionsHtml.push(`<li style="color:#b91c1c"><b>Xóa ${deletedArr.length} dòng</b> bạn đã xóa trên bảng khỏi Google Sheets.</li>`);
+  }
+  if (dirtyArr.length === 0 && deletedArr.length === 0) {
+    actionsHtml.push(`<li>Không có thay đổi mới trên máy bạn — chỉ <b>kiểm tra & kéo về cập nhật mới nhất</b> từ đồng nghiệp (nếu có).</li>`);
+  }
+  actionsHtml.push(`<li><b>Giữ nguyên các dòng của đồng nghiệp</b>: hệ thống gộp theo từng dòng (<code>_row_id</code>), không xóa Tab và không đụng sang các Tab khác.</li>`);
+
+  const warnHtml = deletedArr.length > 0
+    ? `<div class="gs-cf-warn">⚠️ Lưu ý: Thao tác này sẽ xóa ${deletedArr.length} dòng khỏi Tab "${esc(name)}" trên Google Sheets. Hãy kiểm tra chắc chắn trước khi xác nhận.</div>`
+    : '';
+
+  const bodyEl = document.getElementById('gsSyncConfirmBody');
+  if (bodyEl) {
+    bodyEl.innerHTML = `
+      <div class="gs-cf-target">
+        <div>Tab đích: ${dotHtml}<b>${esc(name)}</b></div>
+        <div style="font-size:11.5px;color:#475569">Khuôn: <b>${esc(mName)}</b> · Tổng dữ liệu đang mở: <b>${nonEmptyCount} dòng</b></div>
+      </div>
+      <div style="font-weight:700;color:#0f172a;margin-top:2px">Hành động sẽ thực hiện:</div>
+      <ul class="gs-cf-list">${actionsHtml.join('')}</ul>
+      ${warnHtml}
+      <div class="gs-cf-safe">🔒 Chế độ gộp an toàn 2 chiều: dữ liệu ghi trước, tuyệt đối không làm mất Tab gốc.</div>
+    `;
+  }
+  _pendingSyncTabName = name;
+  openModal('modalConfirmGsSync');
+};
+
+document.getElementById('btnConfirmGsSyncGo')?.addEventListener('click', () => {
+  const name = _pendingSyncTabName || document.getElementById('selGsSheet')?.value || '';
+  closeModal('modalConfirmGsSync');
   if (name) gsState.activeSheet = name;
   gsSyncNow(false, false);
-};
+});
 document.getElementById('btnGsCreateTab').onclick = async () => {
   const name = document.getElementById('inpGsNewTab').value.trim();
   if (!name) return toast('Nhập tên Tab mới trước (vd: MLVB_Hop01_HS01)!');
