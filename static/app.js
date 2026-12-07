@@ -538,103 +538,145 @@ function rebalanceColumnWidths(cols) {
 }
 
 /**
- * Smart Auto-Fit Column Widths:
- * Computes crisp, non-breaking column widths from actual header words + row content,
- * always locked to EXACTLY 100.0% so A4 printing & Word export NEVER overflow or break mid-word!
+ * Smart Pixel-Accurate Auto-Fit Column Widths:
+ * Measures real Times New Roman pixel widths via Canvas 2D against the actual A4 table width,
+ * splits multi-line cells per line, shrinks blank optional columns (e.g. Ghi chú),
+ * and gives maximum clean breathing room to the main narrative column (Trích yếu / Tiêu đề HS / Tên ĐVBQ / Nội dung)
+ * while locking total strictly to 100.0% for crisp A4 printing & Word export!
  */
+let _measureCtx = null;
+function measureTextPx(text, fontStr) {
+  if (!_measureCtx) {
+    const c = document.createElement('canvas');
+    _measureCtx = c.getContext('2d');
+  }
+  if (!_measureCtx) return String(text || '').length * 8;
+  _measureCtx.font = fontStr;
+  return _measureCtx.measureText(String(text || '')).width;
+}
+
 function autoFitColumnWidths(mold = currentMold, silent = false) {
   if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(mold)) return;
   const cols = tableColumns[mold];
   if (!cols || !cols.length) return;
 
   const isLand = (typeof getMoldOrientation === 'function') && getMoldOrientation(mold) === 'landscape';
-  const scale = isLand ? 0.72 : 1.0; // Landscape A4 is ~1.4x wider than portrait
-
-  // Minimum readable % per known key so Vietnamese words & dates (29/07/2016) NEVER split awkwardly
-  const MIN_BY_KEY = {
-    stt: 5.5 * scale,
-    so_ky_hieu: 13.0 * scale,
-    ngay_thang: 12.6 * scale,
-    trich_yeu: 26.0,
-    tac_gia: 9.2 * scale,
-    so_trang: 6.8 * scale,
-    ban_chinh_sao: 8.6 * scale,
-    ghi_chu: 6.8 * scale,
-    so_ban: 6.5 * scale,
-    tong_trang: 7.2 * scale,
-    noi_dung: 45.0,
-    so_dvbq: 9.5 * scale,
-    ten_dvbq: 32.0,
-    ngay: 15.0 * scale,
-    so_to: 6.5 * scale,
-    thoi_han: 9.5 * scale,
-    so_hop: 7.0 * scale,
-  };
-
   const tbody = getTbodyForMold(mold);
+  const tableEl = tbody ? tbody.closest('table') : null;
+  // Exact inner A4 table width in CSS px (~660px portrait, ~960px landscape)
+  const rawTableW = tableEl ? (tableEl.getBoundingClientRect().width - 40) : 0;
+  const tablePx = rawTableW > 320 ? rawTableW : (isLand ? 950 : 660);
+  const dense = cols.length >= 9;
+  const hdrFont = `700 ${dense ? 11 : 12}pt "Times New Roman", Times, serif`;
+  const bodyFont = `400 ${dense ? 11.5 : 12.5}pt "Times New Roman", Times, serif`;
+  const padPx = dense ? 10 : 14; // cell padding + border safety buffer
+
+  const FLEX_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
+  const COMPACT_NUM_KEYS = new Set(['stt', 'hop', 'so_hoso', 'so_trang', 'so_ban', 'tong_trang', 'so_tailieu', 'so_to', 'so_hop', 'so_dvbq']);
+  const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
+
   const rows = tbody ? [...tbody.querySelectorAll('tr:not(.group-row)')] : [];
+  const pxToPct = (px) => (px / tablePx) * 100;
 
   const desired = cols.map(c => {
-    const baseMin = MIN_BY_KEY[c.key] || (8.5 * scale);
-    // Longest single word in header (prevents "tra/ng", "Bả/n", "G/hi")
-    const headerWords = String(c.label || '').split(/[\s/\n]+/).filter(Boolean);
-    const maxHWord = headerWords.reduce((m, w) => Math.max(m, w.length), 0);
-    const headerMin = Math.max(5.5, (maxHWord * 1.15 + 2.4) * scale);
+    const isFlex = FLEX_KEYS.has(c.key);
+    const isCompact = c.is_stt || COMPACT_NUM_KEYS.has(c.key);
+    const isDate = DATE_KEYS.has(c.key);
 
-    // Measure actual cell content lengths (median/p85 so 1 huge outlier doesn't crush other cols)
-    let contentNeed = baseMin;
-    if (!c.is_stt && rows.length) {
-      const lens = [];
-      let maxSingleToken = 0;
+    // 1. Exact pixel width of the longest single word in the header (prevents awkward mid-word header breaks!)
+    const headerLines = String(c.label || '').split('\n');
+    let maxHdrWordPx = 0;
+    headerLines.forEach(line => {
+      line.split(/[\s/]+/).filter(Boolean).forEach(w => {
+        const wPx = measureTextPx(w, hdrFont);
+        if (wPx > maxHdrWordPx) maxHdrWordPx = wPx;
+      });
+    });
+    const headerMinPct = Math.max(4.6, pxToPct(maxHdrWordPx + padPx + 4));
+
+    // 2. Measure actual cell content pixel widths (PER LINE so 2-line dates don't inflate width!)
+    const lineWidthsPx = [];
+    let nonEmptyCount = 0;
+    if (c.is_stt) {
+      const maxSttStr = String(Math.max(99, rows.length));
+      lineWidthsPx.push(measureTextPx(maxSttStr, bodyFont));
+      nonEmptyCount = rows.length;
+    } else if (rows.length) {
       rows.forEach(tr => {
         const inp = tr.querySelector(`[data-k="${CSS.escape(c.key)}"]`);
-        const v = inp ? inp.value.trim() : '';
-        if (!v) return;
-        lens.push(v.length);
-        v.split(/\s+/).forEach(tok => {
-          if (tok.length > maxSingleToken && tok.length <= 18) maxSingleToken = tok.length;
+        const raw = inp ? inp.value.trim() : '';
+        if (!raw) return;
+        nonEmptyCount++;
+        raw.split('\n').forEach(ln => {
+          const clean = ln.trim();
+          if (!clean) return;
+          lineWidthsPx.push(measureTextPx(clean, bodyFont));
         });
       });
-      if (lens.length) {
-        lens.sort((a, b) => a - b);
-        const p85 = lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.85))];
-        if (['trich_yeu', 'noi_dung', 'ten_dvbq'].includes(c.key)) {
-          contentNeed = Math.max(baseMin, Math.min(44, p85 * 0.65));
-        } else {
-          // Fit short codes/dates on 1 line cleanly
-          const tokenNeed = (Math.min(16, maxSingleToken) * 0.95 + 2.5) * scale;
-          const p85Need = (Math.min(18, p85) * 0.85 + 2.5) * scale;
-          contentNeed = Math.max(baseMin, Math.min(20 * scale, Math.max(tokenNeed, p85Need)));
-        }
+    }
+
+    // 3. Compute optimal width % per column role
+    let wPct = headerMinPct;
+    const isEmptyCol = !c.is_stt && nonEmptyCount === 0;
+
+    if (isFlex) {
+      wPct = isLand ? 38 : 32;
+    } else if (isEmptyCol) {
+      // Empty optional columns (like blank Ghi chú) stay ultra-tidy & donate width to Trích yếu / Tiêu đề!
+      wPct = Math.max(headerMinPct, isCompact ? 5.2 : 6.4);
+    } else {
+      lineWidthsPx.sort((a, b) => a - b);
+      // P92 fits >90% of real values on 1 crisp line without letting 1 outlier distort the table
+      const p92Px = lineWidthsPx[Math.min(lineWidthsPx.length - 1, Math.floor(lineWidthsPx.length * 0.92))] || 0;
+      const contentPct = pxToPct(p92Px + padPx + 4);
+      if (isCompact) {
+        wPct = Math.max(headerMinPct, Math.min(11.5, contentPct));
+      } else if (isDate) {
+        // Fit dd/mm/yyyy cleanly on 1 line
+        const dateSamplePct = pxToPct(measureTextPx('29/12/2025', bodyFont) + padPx + 4);
+        wPct = Math.max(headerMinPct, dateSamplePct, Math.min(15.5, contentPct));
+      } else if (c.key === 'so_ky_hieu') {
+        wPct = Math.max(headerMinPct, Math.min(18.5, contentPct));
+      } else if (c.key === 'tac_gia' || c.key === 'thoi_han' || c.key === 'ban_chinh_sao') {
+        wPct = Math.max(headerMinPct, Math.min(16.0, contentPct));
+      } else {
+        wPct = Math.max(headerMinPct, Math.min(18.0, contentPct));
       }
     }
-    return {
-      col: c,
-      isFlex: ['trich_yeu', 'noi_dung', 'ten_dvbq'].includes(c.key),
-      w: Math.max(baseMin, headerMin, contentNeed),
-    };
+
+    return { col: c, isFlex, minPct: headerMinPct, w: wPct };
   });
 
-  // Lock total strictly to 100.0%:
-  // First allocate fixed columns; give remaining space to narrative flex column (Trích yếu / Nội dung / Tên ĐVBQ)
+  // 4. Smart redistribution: lock total strictly to 100.0%, giving all spare room to Flex narrative column(s)!
   const flexItems = desired.filter(d => d.isFlex);
   const fixedItems = desired.filter(d => !d.isFlex);
   const fixedSum = fixedItems.reduce((s, d) => s + d.w, 0);
 
   if (flexItems.length) {
-    const minFlexTotal = 25 * flexItems.length;
+    const minFlexTotal = (isLand ? 34 : 28) * flexItems.length;
     if (fixedSum <= 100 - minFlexTotal) {
       const rem = 100 - fixedSum;
       const flexRawSum = flexItems.reduce((s, d) => s + d.w, 0) || 1;
       flexItems.forEach(d => { d.w = rem * (d.w / flexRawSum); });
     } else {
-      // Scale fixed columns slightly so flex column keeps at least 25%
+      // Gently compress only fixed columns that are above their header minimum
       const targetFixed = 100 - minFlexTotal;
-      fixedItems.forEach(d => { d.w = Math.max(4.8, d.w * (targetFixed / fixedSum)); });
+      const minFixedSum = fixedItems.reduce((s, d) => s + d.minPct, 0);
+      if (minFixedSum < targetFixed) {
+        const excessAvail = fixedSum - minFixedSum;
+        const excessAllowed = targetFixed - minFixedSum;
+        const ratio = excessAvail > 0 ? (excessAllowed / excessAvail) : 0;
+        fixedItems.forEach(d => { d.w = d.minPct + (d.w - d.minPct) * ratio; });
+      } else {
+        fixedItems.forEach(d => { d.w = Math.max(4.5, d.w * (targetFixed / fixedSum)); });
+      }
       const actualFixed = fixedItems.reduce((s, d) => s + d.w, 0);
-      const rem = Math.max(20, 100 - actualFixed);
+      const rem = Math.max(22, 100 - actualFixed);
       flexItems.forEach(d => { d.w = rem / flexItems.length; });
     }
+  } else {
+    const total = desired.reduce((s, d) => s + d.w, 0) || 100;
+    desired.forEach(d => { d.w = (d.w / total) * 100; });
   }
 
   recordSnapshot(true);
@@ -644,7 +686,11 @@ function autoFitColumnWidths(mold = currentMold, silent = false) {
   if (tbody) batchAutoResize(tbody);
   saveLocal(true);
   recordSnapshot(true);
-  if (!silent) toast('Đã tự động căn chỉnh độ rộng các cột chuẩn đẹp để in A4!');
+  if (!silent) {
+    const mainFlex = flexItems[0];
+    const extra = mainFlex ? ` (cột chính ${mainFlex.col.width_pct}%)` : '';
+    toast(`Đã tự động căn chỉnh cột chuẩn đẹp cho khổ A4${extra}!`);
+  }
 }
 
 document.getElementById('btnAutoFitCols').onclick = () => autoFitColumnWidths(currentMold, false);
