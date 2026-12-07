@@ -1444,33 +1444,35 @@ body.is-selecting-cells {
 
 /* NHÃN CẶP HỘP (KHUÔN 9 — CHUẨN KÍCH THƯỚC 8cm x 10cm, 2x2 / TRANG A4) */
 .paper-nh2 {
-  padding: 10mm 10mm;
+  padding: 15mm 12mm;
   box-sizing: border-box;
 }
 .paper-nh2.paper-landscape {
-  padding: 9mm 10mm;
+  padding: 3.5mm 12mm;
 }
 .nh2-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  justify-content: stretch;
-  gap: 8mm 8mm;
+  grid-template-columns: 80mm 80mm;
+  justify-content: center;
+  gap: 10mm 10mm;
   width: 100%;
   box-sizing: border-box;
 }
 .paper-nh2.paper-landscape .nh2-grid {
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6mm 7mm;
+  grid-template-columns: 80mm 80mm 80mm;
+  gap: 3mm 10mm;
 }
 .nh2-card {
-  width: 100%;
-  min-height: 132mm;
+  width: 80mm;
+  height: 100mm;
+  min-height: 100mm;
+  max-height: 100mm;
   border: 3px double #000;
-  padding: 12px 13px 10px;
+  padding: 10px 11px 9px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 5px;
+  gap: 4px;
   position: relative;
   background: #fff;
   font-family: 'Times New Roman', Times, serif;
@@ -1479,18 +1481,6 @@ body.is-selecting-cells {
   page-break-inside: avoid;
   box-sizing: border-box;
   overflow: hidden;
-}
-.paper-nh2.paper-landscape .nh2-card {
-  min-height: 91mm;
-  padding: 8px 9px 7px;
-  gap: 3px;
-}
-.paper-nh2.paper-landscape .nh2-title-ta {
-  font-size: 12pt;
-  min-height: 40px;
-}
-.paper-nh2.paper-landscape .nh2-cap-inp {
-  font-size: 19pt;
 }
 .nh2-top {
   display: flex;
@@ -3488,18 +3478,20 @@ body.col-resizing, body.col-resizing * {
     padding: 0 !important;
   }
   .paper-nh2 .nh2-grid {
-    gap: 6mm 7mm !important;
-  }
-  .paper-nh2 .nh2-card {
-    min-height: 120mm !important;
-    padding: 10px 11px 9px !important;
+    grid-template-columns: 80mm 80mm !important;
+    gap: 10mm 10mm !important;
   }
   .paper-nh2.paper-landscape .nh2-grid {
-    gap: 5mm 6mm !important;
+    grid-template-columns: 80mm 80mm 80mm !important;
+    gap: 3mm 10mm !important;
   }
+  .paper-nh2 .nh2-card,
   .paper-nh2.paper-landscape .nh2-card {
-    min-height: 82mm !important;
-    padding: 7px 8px 6px !important;
+    width: 80mm !important;
+    height: 100mm !important;
+    min-height: 100mm !important;
+    max-height: 100mm !important;
+    padding: 10px 11px 9px !important;
   }
 }
 

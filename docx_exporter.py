@@ -1416,9 +1416,8 @@ def render_nhanhop2(data):
     is_land = str(data.get('orientation') or 'portrait').lower() == 'landscape'
     cols_per_row = 3 if is_land else 2
 
-    # Maximize printable A4 space:
-    # - Portrait (2x2 = 4 labels/page): 11906 x 16838, margins 10mm (567 twips)
-    # - Landscape (3x2 = 6 labels/page): 16838 x 11906, margins 9mm/10mm (510/567 twips)
+    # Exact 8cm x 10cm physical label size in BOTH Portrait (2x2=4) and Landscape (3x2=6):
+    # 8cm = 4535 twips, 10cm = 5669 twips.
     if sectPr is not None:
         pgSz = sectPr.find(f'{W}pgSz')
         if pgSz is None:
@@ -1435,7 +1434,8 @@ def render_nhanhop2(data):
         pgMar = sectPr.find(f'{W}pgMar')
         if pgMar is None:
             pgMar = ET.SubElement(sectPr, f'{W}pgMar')
-        v_mar = '510' if is_land else '567'
+        # Landscape: 2*5669 + 170 = 11508 <= 11906 -> 198 twips (~3.5mm) top/bottom margin fits 6 exact 8x10cm cards!
+        v_mar = '198' if is_land else '624'
         pgMar.set(f'{W}top', v_mar)
         pgMar.set(f'{W}bottom', v_mar)
         pgMar.set(f'{W}left', '567')
@@ -1487,20 +1487,12 @@ def render_nhanhop2(data):
                 t_el.text = _clean_xml_text(part)
         return p
 
-    if is_land:
-        # 3x2 = 6 labels/page filling A4 Landscape (3*4960 + 2*396 = 15672 <= 15704 twips)
-        card_w = 4960
-        gap_w = 396
-        card_h = 5160
-        row_gap_h = '320'
-        grid_widths = [card_w, gap_w, card_w, gap_w, card_w]
-    else:
-        # 2x2 = 4 labels/page filling A4 Portrait (2*5160 + 452 = 10772 <= 10772 twips)
-        card_w = 5160
-        gap_w = 452
-        card_h = 7480
-        row_gap_h = '420'
-        grid_widths = [card_w, gap_w, card_w]
+    # Exact 8cm x 10cm (4535 x 5669 twips) in BOTH Portrait and Landscape!
+    card_w = 4535
+    card_h = 5669
+    gap_w = 567
+    row_gap_h = '170' if is_land else '450'
+    grid_widths = [card_w, gap_w, card_w, gap_w, card_w] if is_land else [card_w, gap_w, card_w]
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')

@@ -4699,16 +4699,17 @@ function setPrintPageOrientation(landscape) {
     ? (landscape ? `${p.hCm * 10}mm ${p.wCm * 10}mm` : `${p.wCm * 10}mm ${p.hCm * 10}mm`)
     : `${p.cssSize} ${landscape ? 'landscape' : 'portrait'}`;
   const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'bia', 'biahoso'].includes(currentMold);
+  const isNh2Land = (currentMold === 'nhanhop2' && landscape);
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
   if (showPageNum) {
-    const pTop = isCompactMold ? 0.8 : m.top;
-    const pBot = isCompactMold ? 1.2 : Math.max(1.3, m.bottom);
+    const pTop = isNh2Land ? 0.3 : (isCompactMold ? 0.8 : m.top);
+    const pBot = isNh2Land ? 0.4 : (isCompactMold ? 1.2 : Math.max(1.3, m.bottom));
     const pLeft = isCompactMold ? 0.9 : m.left;
     const pRight = isCompactMold ? 0.9 : m.right;
     st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; } }`;
   } else {
-    const pTop = isCompactMold ? 0.9 : m.top;
-    const pBot = isCompactMold ? 0.9 : m.bottom;
+    const pTop = isNh2Land ? 0.35 : (isCompactMold ? 0.9 : m.top);
+    const pBot = isNh2Land ? 0.35 : (isCompactMold ? 0.9 : m.bottom);
     const pLeft = isCompactMold ? 0.9 : m.left;
     const pRight = isCompactMold ? 0.9 : m.right;
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
