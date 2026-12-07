@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207c" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207e" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -144,7 +144,8 @@
           <svg class="ic-sm" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
           <span id="lblAddGroup">Mục (I, II)</span>
         </button>
-        <button class="tbtn tbtn-caret" id="btnGroupStyleMenu" title="Chọn kiểu đánh số mục (I, II / 1. 2. / A. B. / a) b) / 1.1...)">▾</button>
+        <button class="tbtn tbtn-caret" id="btnGroupStyleMenu" title="Chọn kiểu đánh số mục lớn (I, II / 1. 2. / A. B. / a) b) / 1.1...)">▾</button>
+        <button class="tbtn" id="btnAddSubGroup" title="Thêm mục con (1., 2., 3.) ngay dưới vị trí con trỏ bên trong mục I, II, III">+ Mục con (1, 2)</button>
         <div id="numLibraryPopup" class="num-popup hidden">
           <div class="num-popup-title">Thư viện kiểu đánh số mục (Word)</div>
           <div class="num-grid" id="numGrid">
@@ -1029,6 +1030,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207d"></script>
+  <script src="/static/app.js?v=20261207e"></script>
 </body>
 </html>

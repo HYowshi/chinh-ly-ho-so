@@ -623,6 +623,12 @@ body.is-selecting-cells {
   font-weight: 700;
   background: #f8fafc;
 }
+.group-row.sub-group td {
+  background: #ffffff;
+}
+.group-row.sub-group td[colspan] {
+  padding-left: 16px;
+}
 .group-row .cell-inp, .group-row .cell-area { font-weight: 700; }
 
 .btn-del-row {

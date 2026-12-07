@@ -1640,12 +1640,15 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   const cols = tableColumns.bangke;
   const tr = document.createElement('tr');
   if (data.is_group) {
-    tr.className = 'group-row';
+    const isSub = Number(data.group_level) === 2 || (!data.group_level && /^\s*\d+[.)]\s*/.test(String(data.ten_dvbq || '')));
+    tr.className = isSub ? 'group-row sub-group' : 'group-row';
     tr.dataset.group = '1';
+    tr.dataset.groupLevel = isSub ? '2' : '1';
     const span = Math.max(1, cols.length - 1);
+    const defaultLbl = isSub ? '1. ' : 'I. TÀI LIỆU ĐẠI HỘI ĐẢNG BỘ TỈNH';
     tr.innerHTML = cols.length > 1
-      ? `<td></td><td colspan="${span}"><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`
-      : `<td><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq || 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH')}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
+      ? `<td></td><td colspan="${span}"><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq ?? defaultLbl)}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`
+      : `<td><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq ?? defaultLbl)}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   } else {
     tr.innerHTML = cols.map(c => {
       const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
@@ -1830,7 +1833,12 @@ function collectPayload(mold = currentMold) {
     const rows = [...document.querySelectorAll('#bkBody tr')].map(tr => {
       if (tr.dataset.group === '1') {
         if (!tr.dataset.rowId) tr.dataset.rowId = gsGenRowId();
-        return { is_group: true, _row_id: tr.dataset.rowId, ten_dvbq: tr.querySelector('[data-k="ten_dvbq"]').value.trim() };
+        return {
+          is_group: true,
+          group_level: Number(tr.dataset.groupLevel) || 1,
+          _row_id: tr.dataset.rowId,
+          ten_dvbq: tr.querySelector('[data-k="ten_dvbq"]').value.trim(),
+        };
       }
       return { is_group: false, ...readMlvbRow(tr) };
     });
@@ -2161,7 +2169,7 @@ function saveLocal(immediate = false) {
 window.addEventListener('beforeunload', flushSaveLocal);
 
 // Keep cursor alive when clicking toolbar Add / Delete / Move Row / Undo buttons
-['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo'].forEach(id => {
+['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnAddSubGroup'].forEach(id => {
   const b = document.getElementById(id);
   if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
 });
@@ -2486,11 +2494,21 @@ function stripGroupPrefix(text) {
 
 function renumberAllGroups() {
   const rows = [...document.querySelectorAll('#bkBody tr.group-row')];
-  rows.forEach((tr, i) => {
+  let majorIdx = 0;
+  let subIdx = 0;
+  rows.forEach((tr) => {
     const ta = tr.querySelector('[data-k="ten_dvbq"]');
     if (!ta) return;
+    const isSub = tr.classList.contains('sub-group') || Number(tr.dataset.groupLevel) === 2;
     const bodyText = stripGroupPrefix(ta.value);
-    ta.value = formatGroupPrefix(groupNumStyle, i + 1) + bodyText;
+    if (isSub) {
+      subIdx++;
+      ta.value = `${subIdx}. ${bodyText}`;
+    } else {
+      majorIdx++;
+      subIdx = 0; // Reset sub-group numbering (1., 2., 3.) inside each major section (I., II., III.)!
+      ta.value = formatGroupPrefix(groupNumStyle, majorIdx) + bodyText;
+    }
     autoResize(ta);
   });
 }
@@ -2530,9 +2548,9 @@ document.getElementById('inpSubPrefix').oninput = (e) => {
 
 document.getElementById('btnAddGroup').onclick = () => {
   recordSnapshot(true);
-  const existingCount = document.querySelectorAll('#bkBody tr.group-row').length;
-  const prefix = formatGroupPrefix(groupNumStyle, existingCount + 1);
-  addBkRow({ is_group: true, ten_dvbq: prefix }, true);
+  const existingMajor = document.querySelectorAll('#bkBody tr.group-row:not(.sub-group)').length;
+  const prefix = formatGroupPrefix(groupNumStyle, existingMajor + 1);
+  addBkRow({ is_group: true, group_level: 1, ten_dvbq: prefix }, true);
   // If cursor was in a Bảng kê row, insert right below cursor and renumber!
   const sheet = document.getElementById('sheet-bangke');
   const curTr = (activeCursorEl && sheet && sheet.contains(activeCursorEl)) ? activeCursorEl.closest('#bkBody tr') : null;
@@ -2541,11 +2559,32 @@ document.getElementById('btnAddGroup').onclick = () => {
     const newTr = tbody.lastElementChild;
     curTr.insertAdjacentElement('afterend', newTr);
     renumberAllGroups();
-    newTr.querySelector('[data-k="ten_dvbq"]')?.focus();
+    const ta = newTr.querySelector('[data-k="ten_dvbq"]');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   }
   saveLocal();
   recordSnapshot(true);
 };
+
+document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
+  recordSnapshot(true);
+  addBkRow({ is_group: true, group_level: 2, ten_dvbq: '1. ' }, true);
+  const tbody = document.getElementById('bkBody');
+  const newTr = tbody.lastElementChild;
+  const sheet = document.getElementById('sheet-bangke');
+  const curTr = (activeCursorEl && sheet && sheet.contains(activeCursorEl)) ? activeCursorEl.closest('#bkBody tr') : null;
+  if (curTr && curTr !== newTr) {
+    curTr.insertAdjacentElement('afterend', newTr);
+  }
+  renumberAllGroups();
+  const ta = newTr?.querySelector('[data-k="ten_dvbq"]');
+  if (ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  saveLocal();
+  recordSnapshot(true);
+});
 
 function incrementCodeNumber(raw) {
   const s = String(raw || '').trim();
