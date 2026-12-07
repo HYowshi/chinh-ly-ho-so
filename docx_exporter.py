@@ -1413,22 +1413,33 @@ def render_nhanhop2(data):
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
 
-    # A4 portrait (11906 x 16838 twips) with crisp 11mm margins (~624 twips)
+    is_land = str(data.get('orientation') or 'portrait').lower() == 'landscape'
+    cols_per_row = 3 if is_land else 2
+
+    # Maximize printable A4 space:
+    # - Portrait (2x2 = 4 labels/page): 11906 x 16838, margins 10mm (567 twips)
+    # - Landscape (3x2 = 6 labels/page): 16838 x 11906, margins 9mm/10mm (510/567 twips)
     if sectPr is not None:
         pgSz = sectPr.find(f'{W}pgSz')
         if pgSz is None:
             pgSz = ET.SubElement(sectPr, f'{W}pgSz')
-        pgSz.set(f'{W}w', '11906')
-        pgSz.set(f'{W}h', '16838')
-        if f'{W}orient' in pgSz.attrib:
-            del pgSz.attrib[f'{W}orient']
+        if is_land:
+            pgSz.set(f'{W}w', '16838')
+            pgSz.set(f'{W}h', '11906')
+            pgSz.set(f'{W}orient', 'landscape')
+        else:
+            pgSz.set(f'{W}w', '11906')
+            pgSz.set(f'{W}h', '16838')
+            if f'{W}orient' in pgSz.attrib:
+                del pgSz.attrib[f'{W}orient']
         pgMar = sectPr.find(f'{W}pgMar')
         if pgMar is None:
             pgMar = ET.SubElement(sectPr, f'{W}pgMar')
-        pgMar.set(f'{W}top', '624')
-        pgMar.set(f'{W}bottom', '624')
-        pgMar.set(f'{W}left', '624')
-        pgMar.set(f'{W}right', '624')
+        v_mar = '510' if is_land else '567'
+        pgMar.set(f'{W}top', v_mar)
+        pgMar.set(f'{W}bottom', v_mar)
+        pgMar.set(f'{W}left', '567')
+        pgMar.set(f'{W}right', '567')
         pgMar.set(f'{W}gutter', '0')
         docGrid = sectPr.find(f'{W}docGrid')
         if docGrid is not None:
@@ -1438,11 +1449,11 @@ def render_nhanhop2(data):
         if ch is not sectPr:
             body.remove(ch)
 
-    labels = data.get('labels') or []
+    labels = list(data.get('labels') or [])
     if not labels:
         labels = [{}]
-    if len(labels) % 2 == 1:
-        labels = labels + [None]
+    while len(labels) % cols_per_row != 0:
+        labels.append(None)
 
     def _p_runs(runs, align='center', sp_before=0, sp_after=60, line_mult=260):
         p = ET.Element(f'{W}p')
@@ -1476,15 +1487,25 @@ def render_nhanhop2(data):
                 t_el.text = _clean_xml_text(part)
         return p
 
-    # Exact 8cm x 10cm label size (8cm = 4535 twips, 10cm = 5669 twips; 10mm = 567 twips gap)
-    card_w = 4535
-    gap_w = 567
-    card_h = 5669
+    if is_land:
+        # 3x2 = 6 labels/page filling A4 Landscape (3*4960 + 2*396 = 15672 <= 15704 twips)
+        card_w = 4960
+        gap_w = 396
+        card_h = 5160
+        row_gap_h = '320'
+        grid_widths = [card_w, gap_w, card_w, gap_w, card_w]
+    else:
+        # 2x2 = 4 labels/page filling A4 Portrait (2*5160 + 452 = 10772 <= 10772 twips)
+        card_w = 5160
+        gap_w = 452
+        card_h = 7480
+        row_gap_h = '420'
+        grid_widths = [card_w, gap_w, card_w]
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')
     tblW = ET.SubElement(tblPr, f'{W}tblW')
-    tblW.set(f'{W}w', str(card_w * 2 + gap_w))
+    tblW.set(f'{W}w', str(sum(grid_widths)))
     tblW.set(f'{W}type', 'dxa')
     tblJc = ET.SubElement(tblPr, f'{W}jc')
     tblJc.set(f'{W}val', 'center')
@@ -1496,7 +1517,7 @@ def render_nhanhop2(data):
         b.set(f'{W}val', 'none')
 
     tblGrid = ET.SubElement(tbl, f'{W}tblGrid')
-    for cw in (card_w, gap_w, card_w):
+    for cw in grid_widths:
         gc = ET.SubElement(tblGrid, f'{W}gridCol')
         gc.set(f'{W}w', str(cw))
 
@@ -1517,27 +1538,33 @@ def render_nhanhop2(data):
             b.set(f'{W}space', '0')
             b.set(f'{W}color', '000000')
         tcMar = ET.SubElement(tcPr, f'{W}tcMar')
-        for side, val in (('top', '160'), ('bottom', '140'), ('left', '180'), ('right', '180')):
+        mar_v = '120' if is_land else '180'
+        mar_h = '150' if is_land else '200'
+        for side, val in (('top', mar_v), ('bottom', mar_v), ('left', mar_h), ('right', mar_h)):
             m = ET.SubElement(tcMar, f'{W}{side}')
             m.set(f'{W}w', val)
             m.set(f'{W}type', 'dxa')
         va = ET.SubElement(tcPr, f'{W}vAlign')
         va.set(f'{W}val', 'center')
 
-        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 12, True)], 'center', sp_after=30))
-        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 11, True)], 'center', sp_after=80))
-        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 11.5, True)], 'center', sp_after=30))
-        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 10.5, True)], 'center', sp_after=160))
-        tc.append(_p_runs([(item.get('noi_dung', ''), 13.5, False)], 'center', sp_before=40, sp_after=180, line_mult=270))
-        tc.append(_p_runs([
-            ('Đơn vị bảo quản: ', 11, False),
-            (item.get('dvbq', ''), 14, True),
-        ], 'left', sp_after=100))
-        tc.append(_p_runs([
-            ('Cặp (hộp) số: ', 11, False),
-            (item.get('cap_so', ''), 22, True),
-        ], 'left', sp_after=160))
-        tc.append(_p_runs([(item.get('thbq', ''), 10.5, False)], 'center', sp_after=0))
+        if is_land:
+            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 11.5, True)], 'center', sp_after=20))
+            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 10.5, True)], 'center', sp_after=60))
+            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 11, True)], 'center', sp_after=20))
+            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 10, True)], 'center', sp_after=100))
+            tc.append(_p_runs([(item.get('noi_dung', ''), 12.5, False)], 'center', sp_before=20, sp_after=120, line_mult=250))
+            tc.append(_p_runs([('Đơn vị bảo quản: ', 10.5, False), (item.get('dvbq', ''), 13, True)], 'left', sp_after=70))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 10.5, False), (item.get('cap_so', ''), 19, True)], 'left', sp_after=100))
+            tc.append(_p_runs([(item.get('thbq', ''), 10, False)], 'center', sp_after=0))
+        else:
+            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 13, True)], 'center', sp_after=40))
+            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 12, True)], 'center', sp_after=100))
+            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 12.5, True)], 'center', sp_after=40))
+            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 11.5, True)], 'center', sp_after=200))
+            tc.append(_p_runs([(item.get('noi_dung', ''), 14.5, False)], 'center', sp_before=60, sp_after=220, line_mult=280))
+            tc.append(_p_runs([('Đơn vị bảo quản: ', 12, False), (item.get('dvbq', ''), 15, True)], 'left', sp_after=120))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 12, False), (item.get('cap_so', ''), 24, True)], 'left', sp_after=200))
+            tc.append(_p_runs([(item.get('thbq', ''), 11.5, False)], 'center', sp_after=0))
         return tc
 
     def _build_spacer_cell(w):
@@ -1549,25 +1576,26 @@ def render_nhanhop2(data):
         tc.append(_p_runs([('', 6, False)], sp_after=0))
         return tc
 
-    for i in range(0, len(labels), 2):
+    for i in range(0, len(labels), cols_per_row):
         tr = ET.SubElement(tbl, f'{W}tr')
         trPr = ET.SubElement(tr, f'{W}trPr')
         ET.SubElement(trPr, f'{W}cantSplit')
         trH = ET.SubElement(trPr, f'{W}trHeight')
         trH.set(f'{W}val', str(card_h))
         trH.set(f'{W}hRule', 'atLeast')
-        tr.append(_build_card_cell(labels[i]))
-        tr.append(_build_spacer_cell(gap_w))
-        tr.append(_build_card_cell(labels[i + 1]))
+        for c in range(cols_per_row):
+            if c > 0:
+                tr.append(_build_spacer_cell(gap_w))
+            tr.append(_build_card_cell(labels[i + c]))
         tbl.append(tr)
 
-        if i + 2 < len(labels) and ((i // 2) % 2 == 0):
+        if i + cols_per_row < len(labels) and ((i // cols_per_row) % 2 == 0):
             gap_tr = ET.SubElement(tbl, f'{W}tr')
             gap_trPr = ET.SubElement(gap_tr, f'{W}trPr')
             gap_h = ET.SubElement(gap_trPr, f'{W}trHeight')
-            gap_h.set(f'{W}val', '360')
+            gap_h.set(f'{W}val', row_gap_h)
             gap_h.set(f'{W}hRule', 'exact')
-            for cw in (card_w, gap_w, card_w):
+            for cw in grid_widths:
                 gap_tr.append(_build_spacer_cell(cw))
             tbl.append(gap_tr)
 

@@ -1388,26 +1388,33 @@ body.is-selecting-cells {
 
 /* NHÃN CẶP HỘP (KHUÔN 9 — CHUẨN KÍCH THƯỚC 8cm x 10cm, 2x2 / TRANG A4) */
 .paper-nh2 {
-  padding: 15mm 12mm;
+  padding: 10mm 10mm;
   box-sizing: border-box;
+}
+.paper-nh2.paper-landscape {
+  padding: 9mm 10mm;
 }
 .nh2-grid {
   display: grid;
-  grid-template-columns: 80mm 80mm;
-  justify-content: center;
-  gap: 10mm 10mm;
+  grid-template-columns: repeat(2, 1fr);
+  justify-content: stretch;
+  gap: 8mm 8mm;
   width: 100%;
   box-sizing: border-box;
 }
+.paper-nh2.paper-landscape .nh2-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6mm 7mm;
+}
 .nh2-card {
-  width: 80mm;
-  min-height: 100mm;
+  width: 100%;
+  min-height: 132mm;
   border: 3px double #000;
-  padding: 10px 11px 9px;
+  padding: 12px 13px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
+  gap: 5px;
   position: relative;
   background: #fff;
   font-family: 'Times New Roman', Times, serif;
@@ -1416,6 +1423,18 @@ body.is-selecting-cells {
   page-break-inside: avoid;
   box-sizing: border-box;
   overflow: hidden;
+}
+.paper-nh2.paper-landscape .nh2-card {
+  min-height: 91mm;
+  padding: 8px 9px 7px;
+  gap: 3px;
+}
+.paper-nh2.paper-landscape .nh2-title-ta {
+  font-size: 12pt;
+  min-height: 40px;
+}
+.paper-nh2.paper-landscape .nh2-cap-inp {
+  font-size: 19pt;
 }
 .nh2-top {
   display: flex;
