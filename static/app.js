@@ -179,9 +179,13 @@ function syncRibbonFromEl(el) {
   if (cbar) cbar.style.background = st.color || '#000000';
   const cInp = document.getElementById('rbColorCustom');
   if (cInp) cInp.value = st.color || '#000000';
-  const sz = String(Math.round(st.size));
-  const sel = document.getElementById('rbSize');
-  if ([...sel.options].some(o => o.value === sz)) sel.value = sz;
+  const szVal = Math.round((Number(st.size) || 14) * 10) / 10;
+  const szStr = String(szVal);
+  const sizeInp = document.getElementById('rbSize');
+  if (sizeInp && document.activeElement !== sizeInp) sizeInp.value = szStr;
+  document.querySelectorAll('#rbSizeMenu button').forEach(b => {
+    b.classList.toggle('active', b.dataset.sz === szStr);
+  });
   document.querySelectorAll('#headerRibbon [data-align]').forEach(b => {
     b.classList.toggle('active', b.dataset.align === st.align);
   });
@@ -284,11 +288,57 @@ document.addEventListener('click', (e) => {
     document.getElementById('colorPopup')?.classList.add('hidden');
   }
 });
-document.getElementById('rbSize').onchange = (e) => {
-  const sz = parseFloat(e.target.value);
+function commitFontSizeInput(rawVal, refocusCell = true) {
+  const cleaned = String(rawVal || '').replace(',', '.').replace(/[^\d.]/g, '');
+  let sz = parseFloat(cleaned);
+  if (isNaN(sz) || sz <= 0) return;
+  sz = Math.max(6, Math.min(72, Math.round(sz * 10) / 10));
+  const sizeInp = document.getElementById('rbSize');
+  if (sizeInp) sizeInp.value = String(sz);
+  document.getElementById('rbSizeMenu')?.classList.add('hidden');
   applyFormatChange(() => ({ size: sz }));
-  if (activeCursorEl) activeCursorEl.focus();
-};
+  if (refocusCell && activeCursorEl) activeCursorEl.focus();
+}
+
+const _rbSizeInp = document.getElementById('rbSize');
+if (_rbSizeInp) {
+  _rbSizeInp.addEventListener('focus', () => _rbSizeInp.select());
+  _rbSizeInp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitFontSizeInput(_rbSizeInp.value, true);
+    } else if (e.key === 'Escape') {
+      document.getElementById('rbSizeMenu')?.classList.add('hidden');
+      if (activeCursorEl) activeCursorEl.focus();
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const cur = parseFloat(String(_rbSizeInp.value || '14').replace(',', '.')) || 14;
+      const next = Math.max(6, Math.min(72, Math.round((cur + (e.key === 'ArrowUp' ? 1 : -1)) * 10) / 10));
+      commitFontSizeInput(next, false);
+    }
+  });
+  _rbSizeInp.addEventListener('change', () => commitFontSizeInput(_rbSizeInp.value, false));
+}
+document.getElementById('rbSizeToggle')?.addEventListener('mousedown', (e) => e.preventDefault());
+document.getElementById('rbSizeToggle')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = document.getElementById('rbSizeMenu');
+  if (!menu) return;
+  menu.classList.toggle('hidden');
+  const cur = String(_rbSizeInp?.value || '');
+  menu.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.sz === cur));
+});
+document.getElementById('rbSizeMenu')?.addEventListener('mousedown', (e) => e.preventDefault());
+document.getElementById('rbSizeMenu')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-sz]');
+  if (!btn) return;
+  commitFontSizeInput(btn.dataset.sz, true);
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#rbSizeCombo')) {
+    document.getElementById('rbSizeMenu')?.classList.add('hidden');
+  }
+});
 document.querySelectorAll('#headerRibbon [data-align]').forEach(btn => {
   btn.onclick = () => applyFormatChange(() => ({ align: btn.dataset.align }));
 });

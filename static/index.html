@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207r" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207s" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -287,19 +287,30 @@
           </label>
         </div>
       </div>
-      <select id="rbSize" class="rselect" title="Cỡ chữ">
-        <option value="12">12 pt</option>
-        <option value="13">13 pt</option>
-        <option value="14" selected>14 pt</option>
-        <option value="15">15 pt</option>
-        <option value="16">16 pt</option>
-        <option value="18">18 pt</option>
-        <option value="20">20 pt</option>
-        <option value="22">22 pt</option>
-        <option value="24">24 pt</option>
-        <option value="26">26 pt</option>
-        <option value="28">28 pt</option>
-      </select>
+      <div class="rb-size-combo" id="rbSizeCombo">
+        <input type="text" id="rbSize" class="rb-size-inp" value="14" inputmode="decimal" autocomplete="off" title="Nhập cỡ chữ bất kỳ (6–72 pt) rồi nhấn Enter" />
+        <button type="button" id="rbSizeToggle" class="rb-size-caret" title="Chọn cỡ chữ có sẵn">▾</button>
+        <div id="rbSizeMenu" class="rb-size-menu hidden" role="listbox">
+          <button type="button" data-sz="8">8</button>
+          <button type="button" data-sz="9">9</button>
+          <button type="button" data-sz="10">10</button>
+          <button type="button" data-sz="11">11</button>
+          <button type="button" data-sz="12">12</button>
+          <button type="button" data-sz="12.5">12.5</button>
+          <button type="button" data-sz="13">13</button>
+          <button type="button" data-sz="14">14</button>
+          <button type="button" data-sz="15">15</button>
+          <button type="button" data-sz="16">16</button>
+          <button type="button" data-sz="18">18</button>
+          <button type="button" data-sz="20">20</button>
+          <button type="button" data-sz="22">22</button>
+          <button type="button" data-sz="24">24</button>
+          <button type="button" data-sz="26">26</button>
+          <button type="button" data-sz="28">28</button>
+          <button type="button" data-sz="36">36</button>
+          <button type="button" data-sz="48">48</button>
+        </div>
+      </div>
       <div class="ribbon-group">
         <button type="button" class="rbtn" data-align="left" title="Căn trái">
           <svg class="ic-sm" viewBox="0 0 24 24"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
@@ -1120,6 +1131,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207r"></script>
+  <script src="/static/app.js?v=20261207s"></script>
 </body>
 </html>

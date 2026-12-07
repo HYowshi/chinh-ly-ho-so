@@ -278,6 +278,72 @@ body {
 }
 
 .ribbon-group { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #fff; }
+.rb-size-combo {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.rb-size-combo:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+.rb-size-inp {
+  width: 38px;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  padding: 0 2px 0 4px;
+}
+.rb-size-caret {
+  width: 18px;
+  border: none;
+  border-left: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 10px;
+  cursor: pointer;
+  padding: 0;
+  border-radius: 0 5px 5px 0;
+}
+.rb-size-caret:hover { background: #eff6ff; color: #1d4ed8; }
+.rb-size-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 64px;
+  max-height: 230px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  padding: 3px;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rb-size-menu button {
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  text-align: center;
+  cursor: pointer;
+}
+.rb-size-menu button:hover { background: #eff6ff; color: #1d4ed8; }
+.rb-size-menu button.active { background: #2563eb; color: #ffffff; }
 .ribbon-group .rbtn { border: none; border-right: 1px solid #e2e8f0; border-radius: 0; }
 .ribbon-group .rbtn:last-child { border-right: none; }
 .rbtn {
