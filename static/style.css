@@ -1507,6 +1507,9 @@ body.is-selecting-cells {
 }
 .gs-footer-tip { font-size: 11.5px; color: #64748b; }
 
+.gs-modal-body > * {
+  flex-shrink: 0;
+}
 .gs-connect-card {
   padding: 12px 14px;
   border: 1px solid #e2e8f0;
@@ -1673,14 +1676,16 @@ body.is-selecting-cells {
   line-height: 1.35;
 }
 .gs-status-box {
+  flex-shrink: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   padding: 8px 12px;
+  min-height: 36px;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.45;
   color: #475569;
   width: 100%;
@@ -1689,7 +1694,7 @@ body.is-selecting-cells {
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
-  max-height: 96px;
+  max-height: 110px;
   overflow-y: auto;
 }
 .gs-st-ic { flex-shrink: 0; line-height: 1.4; }
