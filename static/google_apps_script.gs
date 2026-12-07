@@ -1,12 +1,11 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.11 — TOOL CHỈNH LÝ HỒ SƠ (LỌC TRÙNG THÔNG MINH + SIÊU TỐC)
+ * GOOGLE APPS SCRIPT BRIDGE v3.12 — TOOL CHỈNH LÝ HỒ SƠ (TỰ ĐỘNG ĐỌC TIÊU ĐỀ SHEET)
  * ============================================================================
- * CẢI TIẾN BẢN v3.11:
- * - Lọc trùng thông minh phân biệt số thứ tự/phần/tập/đợt/kỳ: các dòng kiểu `(1)`, `(2)`, ..., `(19)`
- *   hoặc `phần 1` vs `phần 2`, `tập 1` vs `tập 2`, `đợt 1` vs `đợt 2`, `tháng 1` vs `tháng 2` KHÔNG còn bị báo trùng oan
- *   (nhưng nếu cùng là `(1)` vs `(1)` thì VẪN bắt trùng chính xác!).
- * - Kế thừa trọn vẹn v3.10 (gộp 200+ Tab siêu tốc 3–4x + đúng số dòng thật ở `Nguồn (Tab)`), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
+ * CẢI TIẾN BẢN v3.12:
+ * - `readSheetData` tự động quét toàn bộ các ô phía trên dòng tiêu đề cột (A1..L2) để lấy chính xác tiêu đề Sheet
+ *   (`sheet_title`, vd: "CÔNG VĂN CỦA ĐUKDN 2016" dù đặt ở ô A1 hay D1) phục vụ tự điền Mục lục Hồ sơ + Nhiệm kỳ.
+ * - Kế thừa trọn vẹn v3.11 (lọc trùng thông minh phân biệt `(1)/(2)`/tập/phần/đợt/tháng/năm), v3.10 (gộp 200+ Tab siêu tốc 3–4x + đúng số dòng thật), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
@@ -756,14 +755,27 @@ function readSheetData(sh) {
     }
   }
 
-  if (!payload.titles && headerRow >= 2 && lastRow >= 1) {
-    var r1Title = String(sh.getRange(1, 1).getDisplayValue() || '').trim();
-    if (r1Title && r1Title.indexOf('MOLD:') !== 0) {
-      payload.titles = [
-        { text: 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
-        { text: r1Title, bold: true, size: 14, align: 'center' }
-      ];
-    }
+  var detectedTitle = '';
+  if (headerRow >= 2 && lastRow >= 1) {
+    try {
+      var topRows = sh.getRange(1, 1, headerRow - 1, Math.min(12, Math.max(lastCol, 1))).getDisplayValues();
+      for (var trI = 0; trI < topRows.length && !detectedTitle; trI++) {
+        for (var tcI = 0; tcI < topRows[trI].length; tcI++) {
+          var tv = String(topRows[trI][tcI] || '').trim();
+          if (tv && tv.indexOf('MOLD:') !== 0 && !/^Bảng_\d+$/i.test(tv)) {
+            detectedTitle = tv;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  if (detectedTitle) payload.sheet_title = detectedTitle;
+  if (!payload.titles && detectedTitle) {
+    payload.titles = [
+      { text: 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
+      { text: detectedTitle, bold: true, size: 14, align: 'center' }
+    ];
   }
 
   if (mold === 'dangay' || mold === 'nhanhop') payload.labels = rows;

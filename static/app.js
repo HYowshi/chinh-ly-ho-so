@@ -2639,7 +2639,7 @@ function extractDatesFromCellText(raw) {
     if (y < 100) y += (y >= 50 ? 1900 : 2000);
     if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
       const ts = new Date(y, mo - 1, d).getTime();
-      if (!isNaN(ts)) found.push({ ts, label: `${d}/${mo}/${y}` });
+      if (!isNaN(ts)) found.push({ ts, year: y, label: `${d}/${mo}/${y}` });
     }
   }
   // Fallback: yyyy-mm-dd
@@ -2650,11 +2650,75 @@ function extractDatesFromCellText(raw) {
       const mo = parseInt(m[2], 10);
       const d = parseInt(m[3], 10);
       if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-        found.push({ ts: new Date(y, mo - 1, d).getTime(), label: `${d}/${mo}/${y}` });
+        found.push({ ts: new Date(y, mo - 1, d).getTime(), year: y, label: `${d}/${mo}/${y}` });
       }
     }
   }
   return found;
+}
+
+function detectTermRange(minYear, maxYear) {
+  if (!minYear || !maxYear) return '';
+  let start, end;
+  if (maxYear % 5 === 0 && minYear < maxYear) {
+    start = maxYear - 5;
+    end = maxYear;
+  } else {
+    start = Math.floor(minYear / 5) * 5;
+    end = start + 5;
+  }
+  return `${start}–${end}`;
+}
+
+function formatArchivalTitle(raw) {
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const letters = s.replace(/[^A-Za-zÀ-ỹ]/g, '');
+  const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
+  if (letters.length > 4 && upperCount / letters.length > 0.65) {
+    s = s.toLowerCase();
+    s = s.charAt(0).toUpperCase() + s.slice(1);
+    const acronyms = [
+      'ĐUKDN', 'ĐUK', 'ĐU', 'BTV', 'BCH', 'UBKT', 'UBND', 'HĐND', 'MTTQ',
+      'TW', 'TƯ', 'TNHH', 'CP', 'VN', 'CNXH', 'XHCN', 'ĐCSVN', 'ĐTN', 'CĐ',
+    ];
+    acronyms.forEach(ac => {
+      const re = new RegExp(`(?<![A-Za-zÀ-ỹ])${ac.toLowerCase()}(?![A-Za-zÀ-ỹ])`, 'g');
+      s = s.replace(re, ac);
+    });
+    const properNouns = [
+      ['đảng ủy khối doanh nghiệp', 'Đảng ủy Khối Doanh nghiệp'],
+      ['đảng ủy khối các cơ quan', 'Đảng ủy Khối các cơ quan'],
+      ['đảng bộ khối các cơ quan', 'Đảng bộ Khối các cơ quan'],
+      ['đảng bộ khối doanh nghiệp', 'Đảng bộ Khối Doanh nghiệp'],
+      ['đảng bộ tỉnh', 'Đảng bộ tỉnh'],
+      ['đảng ủy', 'Đảng ủy'],
+      ['đảng bộ', 'Đảng bộ'],
+      ['tỉnh ủy', 'Tỉnh ủy'],
+      ['thành ủy', 'Thành ủy'],
+      ['huyện ủy', 'Huyện ủy'],
+      ['đại hội', 'Đại hội'],
+      ['đồng nai', 'Đồng Nai'],
+      ['bình phước', 'Bình Phước'],
+      ['việt nam', 'Việt Nam'],
+      ['hồ chí minh', 'Hồ Chí Minh'],
+      ['đảng', 'Đảng'],
+    ];
+    properNouns.forEach(([low, prop]) => {
+      const re = new RegExp(`(?<![A-Za-zÀ-ỹ])${low}(?![A-Za-zÀ-ỹ])`, 'g');
+      s = s.replace(re, prop);
+    });
+  }
+  return s;
+}
+
+function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) {
+  let title = formatArchivalTitle(rawTitle);
+  const term = detectTermRange(minYear, maxYear);
+  if (term && !/nhiệm\s*kỳ/i.test(title)) {
+    title = title ? `${title} nhiệm kỳ ${term}` : `Nhiệm kỳ ${term}`;
+  }
+  return title;
 }
 
 function renderDateSheetPickerList() {
@@ -2711,18 +2775,50 @@ async function applyDatesFromSheet(tabName) {
     allDates.sort((a, b) => a.ts - b.ts);
     const minD = allDates[0];
     const maxD = allDates[allDates.length - 1];
-    const formatted = (minD.label === maxD.label) ? minD.label : `${minD.label}\n${maxD.label}`;
+    const formattedDate = (minD.label === maxD.label) ? minD.label : `${minD.label}\n${maxD.label}`;
+
+    // Extract sheet title from Row 1 (payload.sheet_title / titles[1] / fallback tabName without person tag)
+    const p = data.payload || {};
+    let rawSheetTitle = String(p.sheet_title || '').trim();
+    if (!rawSheetTitle && Array.isArray(p.titles)) {
+      const nonGeneric = p.titles
+        .map(t => String(t?.text || '').trim())
+        .filter(t => t && !/^MỤC LỤC TÀI LIỆU VĂN BẢN$/i.test(t));
+      if (nonGeneric.length) rawSheetTitle = nonGeneric[0];
+    }
+    if (!rawSheetTitle) {
+      rawSheetTitle = String(tabName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    }
 
     if (_datePickTargetEl) {
       recordSnapshot(true);
-      _datePickTargetEl.value = formatted;
+      _datePickTargetEl.value = formattedDate;
       autoResize(_datePickTargetEl);
+
+      // On Mục lục HS: also auto-fill "Nhiệm kỳ và tiêu đề hồ sơ" (tieu_de) with formatted title + detected term!
+      let filledTitle = '';
+      if (currentMold === 'mlhs') {
+        const tr = _datePickTargetEl.closest('tr');
+        const titleEl = tr?.querySelector('[data-k="tieu_de"]');
+        if (titleEl && rawSheetTitle) {
+          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minD.year, maxD.year);
+          titleEl.value = filledTitle;
+          autoResize(titleEl);
+        }
+      }
+
       _datePickTargetEl.focus();
       saveLocal(true);
       recordSnapshot(true);
+      closeModal('modalPickSheetDate');
+      toast(
+        filledTitle
+          ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} → ${maxD.label}!`
+          : `Đã điền ngày từ "${tabName}": ${minD.label} → ${maxD.label} (${allDates.length} mốc ngày)!`
+      );
+    } else {
+      closeModal('modalPickSheetDate');
     }
-    closeModal('modalPickSheetDate');
-    toast(`Đã điền ngày từ "${tabName}": ${minD.label} → ${maxD.label} (${allDates.length} mốc ngày)!`);
   } catch (err) {
     if (statusEl) statusEl.innerHTML = `⚠️ Lỗi đọc Tab: ${esc(err.message || err)}`;
     toast('Lỗi lấy ngày từ Sheet: ' + (err.message || err));
