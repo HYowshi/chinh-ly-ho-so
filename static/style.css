@@ -3452,8 +3452,15 @@ body.col-resizing, body.col-resizing * {
     min-height: 20px !important;
   }
   .title-input, .bia-input, .bia-inline { border-color: transparent !important; background: transparent !important; }
-  .word-table { width: 100% !important; table-layout: fixed !important; border-collapse: collapse !important; }
+  .word-table {
+    width: calc(100% - 2px) !important;
+    margin: 0 auto !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    border: 1pt solid #000 !important;
+  }
   .word-table th, .word-table td {
+    border: 0.75pt solid #000 !important;
     word-break: normal !important;
     overflow-wrap: break-word !important;
     hyphens: none !important;
