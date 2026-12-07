@@ -4836,6 +4836,116 @@ document.addEventListener('keydown', (e) => {
 
 document.getElementById('btnRefreshPreview').onclick = loadPrintPreviewAndInfo;
 
+function optimizePrintTableColumns(clone, mold) {
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(mold)) return;
+  const tbl = clone.querySelector('.word-table');
+  if (!tbl) return;
+  const ths = [...tbl.querySelectorAll('thead tr:first-child th')];
+  if (ths.length < 3) return;
+
+  const p = (typeof getPagePaperSize === 'function') ? getPagePaperSize() : { wCm: 21.0, hCm: 29.7 };
+  const isLand = getMoldOrientation(mold) === 'landscape';
+  const m = getPageMarginsCm();
+  const availCm = Math.max(10, (isLand ? p.hCm : p.wCm) - m.left - m.right);
+  const tablePx = availCm * 37.79527559;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const measurePx = (txt, pt = 13, bold = false) => {
+    if (!ctx || !txt) return 0;
+    ctx.font = `${bold ? '700' : '400'} ${pt}pt "Times New Roman", Times, serif`;
+    return ctx.measureText(String(txt)).width;
+  };
+
+  const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
+  const SHORT_WORD_KEYS = new Set(['tac_gia', 'ghi_chu', 'so_trang', 'so_ban', 'tong_trang', 'ban_chinh_sao', 'stt', 'hop', 'so_hoso', 'so_to', 'so_hop', 'so_dvbq']);
+  const FLEX_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
+
+  const tbodyRows = [...tbl.querySelectorAll('tbody tr:not(.group-row)')];
+  const colInfos = ths.map((th, idx) => {
+    const wMatch = (th.style.width || '').match(/([\d.]+)%/);
+    const curPct = wMatch ? parseFloat(wMatch[1]) : (100 / ths.length);
+    let key = th.dataset.colKey || th.dataset.k || '';
+    if (!key) {
+      for (const tr of tbodyRows) {
+        const td = tr.children[idx];
+        const el = td?.querySelector('[data-k]');
+        if (el?.dataset?.k) { key = el.dataset.k; break; }
+      }
+    }
+    return { th, idx, key, curPct, needPct: curPct };
+  });
+
+  // Compute minimum safe % for date & short-token columns so dates stay 1 line and words like ĐUKDN / MẬT never split
+  colInfos.forEach(ci => {
+    if (!DATE_KEYS.has(ci.key) && !SHORT_WORD_KEYS.has(ci.key)) return;
+    let maxNeedPx = 0;
+    // Measure header longest word so column header doesn't break awkwardly either
+    const hdrTxt = (ci.th.textContent || '').trim();
+    hdrTxt.split(/\s+/).forEach(w => {
+      if (w.length <= 10) maxNeedPx = Math.max(maxNeedPx, measurePx(w, 12.5, true));
+    });
+    tbodyRows.forEach(tr => {
+      const td = tr.children[ci.idx];
+      if (!td) return;
+      const cellEl = td.querySelector('.print-static-text') || td;
+      const val = (cellEl.textContent || '').trim();
+      if (!val) return;
+      const pt = parseFloat(cellEl.style?.fontSize) || 13;
+      const isBold = cellEl.style?.fontWeight === '700' || cellEl.style?.fontWeight === 'bold';
+      if (DATE_KEYS.has(ci.key)) {
+        val.split('\n').forEach(line => {
+          const ln = line.trim();
+          if (ln && ln.length <= 16) {
+            maxNeedPx = Math.max(maxNeedPx, measurePx(ln, pt, isBold));
+          }
+        });
+      } else {
+        val.split(/\s+/).forEach(tok => {
+          if (tok && tok.length <= 12) {
+            maxNeedPx = Math.max(maxNeedPx, measurePx(tok, pt, isBold));
+          }
+        });
+      }
+    });
+    if (maxNeedPx > 0) {
+      const padPx = DATE_KEYS.has(ci.key) ? 16 : 13;
+      const capPct = DATE_KEYS.has(ci.key) ? 17.5 : 13.5;
+      const reqPct = Math.min(capPct, ((maxNeedPx + padPx) / tablePx) * 100);
+      if (reqPct > ci.curPct) ci.needPct = reqPct;
+    }
+  });
+
+  // Normalize total % and borrow needed delta cleanly from the widest descriptive column
+  const flexCol = colInfos.find(c => FLEX_KEYS.has(c.key)) || colInfos.slice().sort((a, b) => b.curPct - a.curPct)[0];
+  let totalDelta = 0;
+  colInfos.forEach(ci => {
+    if (ci !== flexCol && ci.needPct > ci.curPct) {
+      totalDelta += (ci.needPct - ci.curPct);
+    }
+  });
+  if (totalDelta > 0.1 && flexCol) {
+    const maxBorrow = Math.max(0, flexCol.curPct - 24);
+    const scale = totalDelta > maxBorrow ? (maxBorrow / totalDelta) : 1;
+    let borrowed = 0;
+    colInfos.forEach(ci => {
+      if (ci !== flexCol && ci.needPct > ci.curPct) {
+        const add = (ci.needPct - ci.curPct) * scale;
+        ci.curPct += add;
+        borrowed += add;
+      }
+    });
+    flexCol.curPct -= borrowed;
+    const sumPct = colInfos.reduce((a, c) => a + c.curPct, 0) || 100;
+    const cols = [...tbl.querySelectorAll('colgroup col')];
+    colInfos.forEach((ci, i) => {
+      const pctStr = `${((ci.curPct / sumPct) * 100).toFixed(2)}%`;
+      ci.th.style.width = pctStr;
+      if (cols[i]) cols[i].style.width = pctStr;
+    });
+  }
+}
+
 function buildCleanPrintClone(mold = currentMold) {
   const src = document.getElementById(`sheet-${mold}`);
   if (!src) return null;
@@ -4860,16 +4970,27 @@ function buildCleanPrintClone(mold = currentMold) {
   }
 
   // Convert all <textarea>/<input> to crisp static <div> so Chrome/Edge USB printing NEVER clips text
+  const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
   clone.querySelectorAll('textarea, input').forEach(el => {
     const div = document.createElement('div');
-    div.textContent = el.value || '';
+    const rawVal = el.value || '';
+    const k = el.dataset?.k || '';
+    if (DATE_KEYS.has(k) && rawVal.includes('/')) {
+      // Soft break opportunity after "/" as fallback if column is ever squeezed
+      div.innerHTML = esc(rawVal).replace(/\//g, '/<wbr>');
+    } else {
+      div.textContent = rawVal;
+    }
     div.className = (el.className || '') + ' print-static-text';
-    if (el.dataset && el.dataset.k) div.dataset.k = el.dataset.k;
+    if (k) div.dataset.k = k;
     div.style.cssText = el.style.cssText;
     div.style.height = 'auto';
     div.style.minHeight = '0';
     el.replaceWith(div);
   });
+
+  // Solution 3: Auto-balance narrow date/code columns for print so dates stay 1 line & short words never split
+  optimizePrintTableColumns(clone, mold);
   return clone;
 }
 

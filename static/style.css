@@ -3293,12 +3293,12 @@ body.col-resizing, body.col-resizing * {
     word-break: normal !important;
     overflow-wrap: break-word !important;
     hyphens: none !important;
+    overflow: hidden !important;
   }
   .word-table th .print-static-text {
     word-break: normal !important;
     overflow-wrap: break-word !important;
   }
-  .word-table td .print-static-text[data-k="ngay_thang"],
   .word-table td .print-static-text[data-k="so_trang"],
   .word-table td .print-static-text[data-k="so_ban"],
   .word-table td .print-static-text[data-k="tong_trang"],
