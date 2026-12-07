@@ -372,9 +372,10 @@ def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True):
     tblPr = tbl.find(f'{W}tblPr')
     if tblPr is not None:
         tblW = tblPr.find(f'{W}tblW')
-        if tblW is not None:
-            tblW.set(f'{W}w', str(total_w))
-            tblW.set(f'{W}type', 'dxa')
+        if tblW is None:
+            tblW = ET.SubElement(tblPr, f'{W}tblW')
+        tblW.set(f'{W}w', str(total_w))
+        tblW.set(f'{W}type', 'dxa')
         if center_tbl:
             jc = tblPr.find(f'{W}jc')
             if jc is None:
@@ -849,20 +850,27 @@ def render_bia(data):
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
 
-    # Symmetrical inner padding inside the double page border (matches Web .bia-frame 18mm 16mm)
-    pg_w, pg_h = 15840, 12240
-    mar_top, mar_bot, mar_lr = 1150, 1050, 1200
+    # Lock TRUE A4 Landscape (297mm x 210mm = 16838 x 11906 twips) with symmetrical inner padding
+    pg_w, pg_h = 16838, 11906
+    mar_top, mar_bot, mar_lr = 1100, 1020, 1240
     if sectPr is not None:
         pgSz = sectPr.find(f'{W}pgSz')
-        if pgSz is not None:
-            pg_w = int(pgSz.get(f'{W}w') or pg_w)
-            pg_h = int(pgSz.get(f'{W}h') or pg_h)
+        if pgSz is None:
+            pgSz = ET.SubElement(sectPr, f'{W}pgSz')
+        pgSz.set(f'{W}w', str(pg_w))
+        pgSz.set(f'{W}h', str(pg_h))
+        pgSz.set(f'{W}orient', 'landscape')
         pgMar = sectPr.find(f'{W}pgMar')
-        if pgMar is not None:
-            pgMar.set(f'{W}top', str(mar_top))
-            pgMar.set(f'{W}bottom', str(mar_bot))
-            pgMar.set(f'{W}left', str(mar_lr))
-            pgMar.set(f'{W}right', str(mar_lr))
+        if pgMar is None:
+            pgMar = ET.SubElement(sectPr, f'{W}pgMar')
+        pgMar.set(f'{W}top', str(mar_top))
+        pgMar.set(f'{W}bottom', str(mar_bot))
+        pgMar.set(f'{W}left', str(mar_lr))
+        pgMar.set(f'{W}right', str(mar_lr))
+        pgMar.set(f'{W}gutter', '0')
+        docGrid = sectPr.find(f'{W}docGrid')
+        if docGrid is not None:
+            sectPr.remove(docGrid)
 
     usable_w = pg_w - mar_lr * 2          # 13440 twips
     usable_h = pg_h - mar_top - mar_bot   # 10040 twips
@@ -1073,6 +1081,12 @@ def render_dangay(data):
 
     for i in range(0, len(labels), 2):
         row = copy.deepcopy(proto_row)
+        trPr = row.find(f'{W}trPr')
+        if trPr is None:
+            trPr = ET.Element(f'{W}trPr')
+            row.insert(0, trPr)
+        if trPr.find(f'{W}cantSplit') is None:
+            ET.SubElement(trPr, f'{W}cantSplit')
         tcs = row.findall(f'{W}tc')
         row.remove(tcs[0])
         row.remove(tcs[1])
@@ -1083,6 +1097,9 @@ def render_dangay(data):
         row.append(c0)
         row.append(c1)
         tbl.append(row)
+
+    _set_page_setup(body, landscape=False, top=680, bottom=680, left=680, right=680)
+    _rebuild_tbl_grid(tbl, [5273, 5273], tbl_ind=0, center_tbl=True)
 
     return _save_cloned_docx(entries, root)
 
@@ -1123,6 +1140,12 @@ def render_nhanhop(data):
 
     for i in range(0, len(labels), 2):
         row = copy.deepcopy(proto_row)
+        trPr = row.find(f'{W}trPr')
+        if trPr is None:
+            trPr = ET.Element(f'{W}trPr')
+            row.insert(0, trPr)
+        if trPr.find(f'{W}cantSplit') is None:
+            ET.SubElement(trPr, f'{W}cantSplit')
         tcs = row.findall(f'{W}tc')
         row.remove(tcs[0])
         row.remove(tcs[1])
@@ -1133,6 +1156,9 @@ def render_nhanhop(data):
         row.append(c0)
         row.append(c1)
         tbl.append(row)
+
+    _set_page_setup(body, landscape=False, top=680, bottom=680, left=680, right=680)
+    _rebuild_tbl_grid(tbl, [5273, 5273], tbl_ind=0, center_tbl=True)
 
     return _save_cloned_docx(entries, root)
 
@@ -1388,6 +1414,10 @@ def render_nhanhop2(data):
         pgMar.set(f'{W}bottom', '624')
         pgMar.set(f'{W}left', '624')
         pgMar.set(f'{W}right', '624')
+        pgMar.set(f'{W}gutter', '0')
+        docGrid = sectPr.find(f'{W}docGrid')
+        if docGrid is not None:
+            sectPr.remove(docGrid)
 
     for ch in list(body):
         if ch is not sectPr:
@@ -1433,7 +1463,7 @@ def render_nhanhop2(data):
 
     card_w = 5060
     gap_w = 538
-    card_h = 7200
+    card_h = 6850  # ~121mm -> 2 rows + gap = 14060 < 15590 usable A4 height, guarantees exact 2x2 per page!
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')
