@@ -4298,24 +4298,33 @@ document.getElementById('btnClearSheet').onclick = () => {
 };
 
 // ---- Print Support (1-sided, Manual 2-sided Odd/Even, Auto-Duplex, Portrait/Landscape) ----
+const ORIENT_STORE_KEY = 'chinhly_orientations_v2';
 const DEFAULT_ORIENTATIONS = {
   mlvb: 'portrait',
+  mlhs: 'portrait',
   hop: 'portrait',
   bangke: 'landscape',
-  bia: 'portrait',
+  bia: 'landscape',
   biahoso: 'portrait',
   dangay: 'portrait',
   nhanhop: 'portrait',
   nhanhop2: 'portrait',
 };
-let moldOrientations = { ...DEFAULT_ORIENTATIONS };
+let moldOrientations = {};
 try {
-  const savedOri = JSON.parse(localStorage.getItem('chinhly_orientations') || '{}');
-  moldOrientations = { ...DEFAULT_ORIENTATIONS, ...savedOri };
+  const savedOri = JSON.parse(localStorage.getItem(ORIENT_STORE_KEY) || '{}');
+  if (savedOri && typeof savedOri === 'object') moldOrientations = savedOri;
 } catch (_) {}
 
+function detectNaturalMoldOrientation(mold = currentMold) {
+  if (DEFAULT_ORIENTATIONS[mold]) return DEFAULT_ORIENTATIONS[mold];
+  const sheet = document.getElementById(`sheet-${mold}`);
+  if (sheet && sheet.classList.contains('paper-landscape')) return 'landscape';
+  return 'portrait';
+}
+
 function getMoldOrientation(mold = currentMold) {
-  return moldOrientations[mold] || DEFAULT_ORIENTATIONS[mold] || 'portrait';
+  return moldOrientations[mold] || detectNaturalMoldOrientation(mold);
 }
 
 const ORIENT_ICONS = {
@@ -4375,6 +4384,7 @@ function applyOrientationUI(mold = currentMold) {
   document.querySelectorAll('#orientMenu .orient-opt').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.orient === ori);
   });
+  if (typeof syncPageSetupPopoverUI === 'function') syncPageSetupPopoverUI();
 }
 
 document.getElementById('btnOrientTrigger').onclick = (e) => {
@@ -5014,12 +5024,27 @@ function savePageMarginsCm(next) {
 
 function syncPageSetupPopoverUI() {
   const ori = getMoldOrientation(currentMold);
+  const naturalOri = detectNaturalMoldOrientation(currentMold);
+  const isManualOverride = Boolean(moldOrientations[currentMold] && moldOrientations[currentMold] !== naturalOri);
   const pKey = getPagePaperSizeKey();
   const p = PAPER_SIZES[pKey] || PAPER_SIZES.A4;
   const selPaper = document.getElementById('selPsPaperSize');
   if (selPaper) selPaper.value = pKey;
   document.getElementById('btnPsPortrait')?.classList.toggle('active', ori !== 'landscape');
   document.getElementById('btnPsLandscape')?.classList.toggle('active', ori === 'landscape');
+
+  const autoBadge = document.getElementById('psOriAutoBadge');
+  const resetBtn = document.getElementById('btnPsOriReset');
+  if (autoBadge) {
+    const oriTxt = naturalOri === 'landscape' ? 'Ngang' : 'Dọc';
+    const moldShort = (typeof MOLD_LABELS !== 'undefined' && MOLD_LABELS[currentMold]) ? MOLD_LABELS[currentMold] : currentMold;
+    autoBadge.classList.toggle('custom', isManualOverride);
+    autoBadge.textContent = isManualOverride
+      ? `Tùy chỉnh · Mặc định: ${oriTxt}`
+      : `Theo khuôn (${moldShort}): ${oriTxt}`;
+  }
+  if (resetBtn) resetBtn.classList.toggle('hidden', !isManualOverride);
+
   const badge = document.getElementById('psDimBadge');
   if (badge) {
     const dim = ori === 'landscape' ? `${p.hCm}×${p.wCm}` : `${p.wCm}×${p.hCm}`;
@@ -5076,7 +5101,9 @@ document.getElementById('selPsPaperSize')?.addEventListener('change', (e) => {
 ['btnPsPortrait', 'btnPsLandscape'].forEach(id => {
   document.getElementById(id)?.addEventListener('click', () => {
     const ori = id === 'btnPsLandscape' ? 'landscape' : 'portrait';
-    moldOrientations[currentMold] = ori;
+    const nat = detectNaturalMoldOrientation(currentMold);
+    if (ori === nat) delete moldOrientations[currentMold];
+    else moldOrientations[currentMold] = ori;
     try { localStorage.setItem(ORIENT_STORE_KEY, JSON.stringify(moldOrientations)); } catch (_) {}
     applyOrientationUI(currentMold);
     if (['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
@@ -5085,6 +5112,18 @@ document.getElementById('selPsPaperSize')?.addEventListener('change', (e) => {
     syncPageSetupPopoverUI();
     toast(ori === 'landscape' ? 'Đã chuyển khổ giấy Ngang (Landscape)' : 'Đã chuyển khổ giấy Dọc (Portrait)');
   });
+});
+
+document.getElementById('btnPsOriReset')?.addEventListener('click', () => {
+  delete moldOrientations[currentMold];
+  try { localStorage.setItem(ORIENT_STORE_KEY, JSON.stringify(moldOrientations)); } catch (_) {}
+  applyOrientationUI(currentMold);
+  if (['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
+    autoFitColumnWidths(currentMold, true);
+  }
+  syncPageSetupPopoverUI();
+  const nat = detectNaturalMoldOrientation(currentMold);
+  toast(`Đã khôi phục hướng giấy tự động theo khuôn (${nat === 'landscape' ? 'Ngang' : 'Dọc'})`);
 });
 
 ['psMarTop', 'psMarBottom', 'psMarLeft', 'psMarRight'].forEach(id => {

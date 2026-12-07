@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207ac" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207ad" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -104,6 +104,10 @@
             <div class="ps-sec">
               <div class="ps-sec-row">
                 <span class="ps-lbl">Hướng giấy</span>
+                <span class="ps-ori-auto-wrap">
+                  <span id="psOriAutoBadge" class="ps-ori-auto-badge">Tự động: Dọc</span>
+                  <button type="button" id="btnPsOriReset" class="ps-ori-reset hidden" title="Khôi phục hướng giấy mặc định theo khuôn đang mở">↺ Theo khuôn</button>
+                </span>
               </div>
               <div class="ps-ori-row">
                 <button type="button" class="ps-ori-card" id="btnPsPortrait" data-ori="portrait">
@@ -1255,6 +1259,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207ac"></script>
+  <script src="/static/app.js?v=20261207ad"></script>
 </body>
 </html>
