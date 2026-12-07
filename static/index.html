@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207x" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207y" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -81,6 +81,21 @@
                 <span class="ps-title">Cài đặt trang in</span>
               </div>
               <span class="ps-dim-badge" id="psDimBadge">A4 · 21×29.7</span>
+            </div>
+
+            <div class="ps-sec">
+              <div class="ps-sec-row">
+                <span class="ps-lbl">Loại giấy</span>
+              </div>
+              <select id="selPsPaperSize" class="ps-select" title="Chọn khổ giấy in (A4, A3, A5, Letter, Legal, B4, B5)">
+                <option value="A4">A4 (21 × 29.7 cm) — Chuẩn</option>
+                <option value="A3">A3 (29.7 × 42 cm) — Khổ lớn</option>
+                <option value="A5">A5 (14.8 × 21 cm) — Khổ nhỏ</option>
+                <option value="Letter">Letter (21.6 × 27.9 cm)</option>
+                <option value="Legal">Legal (21.6 × 35.6 cm)</option>
+                <option value="B4">B4 (25 × 35.3 cm)</option>
+                <option value="B5">B5 (17.6 × 25 cm)</option>
+              </select>
             </div>
 
             <div class="ps-sec">
@@ -1231,6 +1246,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207x"></script>
+  <script src="/static/app.js?v=20261207y"></script>
 </body>
 </html>

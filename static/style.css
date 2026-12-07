@@ -718,6 +718,25 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+.ps-select {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.ps-select:hover { border-color: #94a3b8; background: #ffffff; }
+.ps-select:focus {
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
 .ps-ori-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

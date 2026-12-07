@@ -4037,14 +4037,48 @@ const ORIENT_ICONS = {
   landscape: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6h20v8l-4 4H2z"/><polyline points="18 18 18 14 22 14"/></svg>',
 };
 
+const PAPER_SIZES = {
+  A4:     { label: 'A4',     wCm: 21.0, hCm: 29.7, cssSize: 'A4' },
+  A3:     { label: 'A3',     wCm: 29.7, hCm: 42.0, cssSize: 'A3' },
+  A5:     { label: 'A5',     wCm: 14.8, hCm: 21.0, cssSize: 'A5' },
+  Letter: { label: 'Letter', wCm: 21.6, hCm: 27.9, cssSize: 'letter' },
+  Legal:  { label: 'Legal',  wCm: 21.6, hCm: 35.6, cssSize: 'legal' },
+  B4:     { label: 'B4',     wCm: 25.0, hCm: 35.3, cssSize: '250mm 353mm' },
+  B5:     { label: 'B5',     wCm: 17.6, hCm: 25.0, cssSize: '176mm 250mm' },
+};
+const PAPER_SIZE_STORE_KEY = 'chinhly_paper_size';
+
+function getPagePaperSizeKey() {
+  try {
+    const saved = localStorage.getItem(PAPER_SIZE_STORE_KEY);
+    if (saved && PAPER_SIZES[saved]) return saved;
+  } catch (_) {}
+  return 'A4';
+}
+
+function getPagePaperSize() {
+  return PAPER_SIZES[getPagePaperSizeKey()] || PAPER_SIZES.A4;
+}
+
 function applyOrientationUI(mold = currentMold) {
   const ori = getMoldOrientation(mold);
   const isLand = ori === 'landscape';
   setPrintPageOrientation(isLand);
 
+  const pKey = getPagePaperSizeKey();
+  const p = PAPER_SIZES[pKey] || PAPER_SIZES.A4;
   const sheet = document.getElementById(`sheet-${mold}`);
   if (sheet) {
     sheet.classList.toggle('paper-landscape', isLand);
+    if (pKey === 'A4') {
+      sheet.style.width = '';
+      sheet.style.minHeight = '';
+    } else {
+      const wCm = isLand ? p.hCm : p.wCm;
+      const hCm = isLand ? p.wCm : p.hCm;
+      sheet.style.width = `${wCm}cm`;
+      sheet.style.minHeight = `${hCm}cm`;
+    }
   }
 
   const trigIcon = document.getElementById('orientTriggerIcon');
@@ -4147,7 +4181,10 @@ function setPrintPageOrientation(landscape) {
     document.head.appendChild(st);
   }
   const m = getPageMarginsCm();
-  const sz = landscape ? 'A4 landscape' : 'A4 portrait';
+  const p = getPagePaperSize();
+  const sz = p.cssSize.includes(' ')
+    ? (landscape ? `${p.hCm * 10}mm ${p.wCm * 10}mm` : `${p.wCm * 10}mm ${p.hCm * 10}mm`)
+    : `${p.cssSize} ${landscape ? 'landscape' : 'portrait'}`;
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
   // margin: 0 on @page completely hides Chrome's URL, "Khuôn Nhập Liệu Hồ Sơ" title, and "1/1" footer.
   st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm !important; } }`;
@@ -4691,10 +4728,17 @@ function savePageMarginsCm(next) {
 
 function syncPageSetupPopoverUI() {
   const ori = getMoldOrientation(currentMold);
+  const pKey = getPagePaperSizeKey();
+  const p = PAPER_SIZES[pKey] || PAPER_SIZES.A4;
+  const selPaper = document.getElementById('selPsPaperSize');
+  if (selPaper) selPaper.value = pKey;
   document.getElementById('btnPsPortrait')?.classList.toggle('active', ori !== 'landscape');
   document.getElementById('btnPsLandscape')?.classList.toggle('active', ori === 'landscape');
   const badge = document.getElementById('psDimBadge');
-  if (badge) badge.textContent = ori === 'landscape' ? 'A4 · 29.7×21' : 'A4 · 21×29.7';
+  if (badge) {
+    const dim = ori === 'landscape' ? `${p.hCm}×${p.wCm}` : `${p.wCm}×${p.hCm}`;
+    badge.textContent = `${p.label} · ${dim}`;
+  }
   const m = getPageMarginsCm();
   const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
   setV('psMarTop', m.top);
@@ -4729,6 +4773,18 @@ document.getElementById('btnPageSetup')?.addEventListener('click', (e) => {
   const opening = pop.classList.contains('hidden');
   if (opening) syncPageSetupPopoverUI();
   pop.classList.toggle('hidden', !opening);
+});
+
+document.getElementById('selPsPaperSize')?.addEventListener('change', (e) => {
+  const key = PAPER_SIZES[e.target.value] ? e.target.value : 'A4';
+  try { localStorage.setItem(PAPER_SIZE_STORE_KEY, key); } catch (_) {}
+  applyOrientationUI(currentMold);
+  if (['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
+    autoFitColumnWidths(currentMold, true);
+  }
+  syncPageSetupPopoverUI();
+  const p = PAPER_SIZES[key];
+  toast(`Đã chuyển khổ giấy sang ${p.label} (${p.wCm} × ${p.hCm} cm)`);
 });
 
 ['btnPsPortrait', 'btnPsLandscape'].forEach(id => {
