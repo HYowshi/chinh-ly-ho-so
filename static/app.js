@@ -435,7 +435,16 @@ function switchMold(mold) {
     checkDuplicates(mold);
   }
   if (typeof updateSheetStats === 'function') updateSheetStats(mold);
-  document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
+  document.getElementById('groupNumWrap').style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
+  const showBkGroupBtns = (mold === 'bangke');
+  const btnAG = document.getElementById('btnAddGroup');
+  const btnGSM = document.getElementById('btnGroupStyleMenu');
+  const btnASG = document.getElementById('btnAddSubGroup');
+  const btnPDS = document.getElementById('btnPickDateFromSheet');
+  if (btnAG) btnAG.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
+  if (btnGSM) btnGSM.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
+  if (btnASG) btnASG.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
+  if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
   document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay' || mold === 'nhanhop' || mold === 'nhanhop2') ? 'inline-flex' : 'none';
@@ -2169,7 +2178,7 @@ function saveLocal(immediate = false) {
 window.addEventListener('beforeunload', flushSaveLocal);
 
 // Keep cursor alive when clicking toolbar Add / Delete / Move Row / Undo buttons
-['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnAddSubGroup'].forEach(id => {
+['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnAddSubGroup', 'btnPickDateFromSheet'].forEach(id => {
   const b = document.getElementById(id);
   if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
 });
@@ -2584,6 +2593,156 @@ document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
   }
   saveLocal();
   recordSnapshot(true);
+});
+
+// ---- Auto-fill Start & End Dates from any Google Sheets Tab ----
+let _datePickTargetEl = null;
+
+function extractDatesFromCellText(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  const found = [];
+  // Match dd/mm/yyyy or d/m/yyyy (with / . - \)
+  const reDmy = /(\d{1,2})\s*[/.\-\\]\s*(\d{1,2})\s*[/.\-\\]\s*(\d{2,4})/g;
+  let m;
+  while ((m = reDmy.exec(s)) !== null) {
+    const d = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    let y = parseInt(m[3], 10);
+    if (y < 100) y += (y >= 50 ? 1900 : 2000);
+    if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      const ts = new Date(y, mo - 1, d).getTime();
+      if (!isNaN(ts)) found.push({ ts, label: `${d}/${mo}/${y}` });
+    }
+  }
+  // Fallback: yyyy-mm-dd
+  if (!found.length) {
+    const reYmd = /(\d{4})-(\d{1,2})-(\d{1,2})/g;
+    while ((m = reYmd.exec(s)) !== null) {
+      const y = parseInt(m[1], 10);
+      const mo = parseInt(m[2], 10);
+      const d = parseInt(m[3], 10);
+      if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+        found.push({ ts: new Date(y, mo - 1, d).getTime(), label: `${d}/${mo}/${y}` });
+      }
+    }
+  }
+  return found;
+}
+
+function renderDateSheetPickerList() {
+  const listEl = document.getElementById('dateSheetList');
+  if (!listEl) return;
+  const rawQ = (document.getElementById('inpDateSheetSearch')?.value || '').trim();
+  const qLower = rawQ.toLowerCase();
+  const qNorm = gsNormSearch(rawQ);
+  const allSheets = gsState.sheets || [];
+  const filtered = allSheets.filter(s => {
+    const name = s.name || '';
+    if (!rawQ) return true;
+    return name.toLowerCase().includes(qLower) || gsNormSearch(name).includes(qNorm);
+  });
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="gs-tab-empty">Không tìm thấy Tab nào${rawQ ? ` khớp "${esc(rawQ)}"` : ''}</div>`;
+    return;
+  }
+  listEl.innerHTML = filtered.map(s => {
+    const hex = gsNormHex(s.tab_color);
+    const borderStyle = hex ? `border-left-color:${hex}` : '';
+    const dotHtml = hex
+      ? `<span class="gs-color-dot" style="background:${hex}"></span>`
+      : `<span class="gs-color-dot none"></span>`;
+    const mName = MOLD_LABELS[s.mold] || s.mold;
+    return `<div class="gs-tab-item" data-tab="${esc(s.name)}" style="${borderStyle}" title="Bấm để lấy ngày bắt đầu & kết thúc từ Tab này">
+      ${dotHtml}
+      <span class="gs-tab-name">${esc(s.name)}</span>
+      <span class="gs-tab-meta">${esc(mName)}</span>
+    </div>`;
+  }).join('');
+}
+
+async function applyDatesFromSheet(tabName) {
+  const statusEl = document.getElementById('dateSheetStatus');
+  if (statusEl) statusEl.innerHTML = `⏳ Đang đọc ngày tháng từ Tab <b>${esc(tabName)}</b>...`;
+  try {
+    const data = await gsCallApi({
+      action: 'load_sheet',
+      sheet_name: tabName,
+      sheet_id: gsGetSheetId(tabName),
+    });
+    const rows = (data.payload && Array.isArray(data.payload.rows)) ? data.payload.rows : [];
+    const allDates = [];
+    rows.forEach(r => {
+      if (!r || r.is_group) return;
+      const raw = r.ngay_thang || r.ngay || r.thoi_gian || '';
+      extractDatesFromCellText(raw).forEach(d => allDates.push(d));
+    });
+    if (!allDates.length) {
+      if (statusEl) statusEl.innerHTML = `⚠️ Tab <b>${esc(tabName)}</b> không có ngày tháng hợp lệ nào!`;
+      return toast(`Tab "${tabName}" không tìm thấy ngày tháng hợp lệ!`);
+    }
+    allDates.sort((a, b) => a.ts - b.ts);
+    const minD = allDates[0];
+    const maxD = allDates[allDates.length - 1];
+    const formatted = (minD.label === maxD.label) ? minD.label : `${minD.label}\n${maxD.label}`;
+
+    if (_datePickTargetEl) {
+      recordSnapshot(true);
+      _datePickTargetEl.value = formatted;
+      autoResize(_datePickTargetEl);
+      _datePickTargetEl.focus();
+      saveLocal(true);
+      recordSnapshot(true);
+    }
+    closeModal('modalPickSheetDate');
+    toast(`Đã điền ngày từ "${tabName}": ${minD.label} → ${maxD.label} (${allDates.length} mốc ngày)!`);
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = `⚠️ Lỗi đọc Tab: ${esc(err.message || err)}`;
+    toast('Lỗi lấy ngày từ Sheet: ' + (err.message || err));
+  }
+}
+
+document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async () => {
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  const dateKey = currentMold === 'mlhs' ? 'thoi_gian' : 'ngay';
+  let target = null;
+  if (activeCursorEl && sheet && sheet.contains(activeCursorEl)) {
+    if (activeCursorEl.dataset?.k === dateKey) {
+      target = activeCursorEl;
+    } else {
+      const tr = activeCursorEl.closest('tbody tr');
+      if (tr) target = tr.querySelector(`[data-k="${dateKey}"]`);
+    }
+  }
+  if (!target) {
+    return toast('Hãy bấm đặt con trỏ vào ô "Ngày bắt đầu, ngày kết thúc" (hoặc 1 dòng trong bảng) trước!');
+  }
+  if (!gsState.connected) {
+    if (gsState.url) {
+      toast('Đang kết nối Google Sheets...');
+      const ok = await gsConnect(true);
+      if (!ok) return toast('Chưa kết nối được Google Sheets — hãy mở mục Google Sheets để kiểm tra!');
+    } else {
+      openModal('modalGSheets');
+      return toast('Hãy kết nối Google Sheets trước rồi bấm "📅 Lấy ngày Sheet"!');
+    }
+  }
+  _datePickTargetEl = target;
+  const searchInp = document.getElementById('inpDateSheetSearch');
+  if (searchInp) searchInp.value = '';
+  const statusEl = document.getElementById('dateSheetStatus');
+  if (statusEl) statusEl.innerHTML = 'Bấm chọn 1 Tab bên dưới — hệ thống tự quét ngày sớm nhất & muộn nhất rồi điền dạng <b>ngày/tháng/năm</b> (2 dòng).';
+  renderDateSheetPickerList();
+  openModal('modalPickSheetDate');
+  setTimeout(() => searchInp?.focus(), 40);
+});
+
+document.getElementById('inpDateSheetSearch')?.addEventListener('input', renderDateSheetPickerList);
+document.getElementById('dateSheetList')?.addEventListener('click', (e) => {
+  const item = e.target.closest('.gs-tab-item');
+  if (!item) return;
+  const tabName = item.dataset.tab || '';
+  if (tabName) applyDatesFromSheet(tabName);
 });
 
 function incrementCodeNumber(raw) {

@@ -146,6 +146,7 @@
         </button>
         <button class="tbtn tbtn-caret" id="btnGroupStyleMenu" title="Chọn kiểu đánh số mục lớn (I, II / 1. 2. / A. B. / a) b) / 1.1...)">▾</button>
         <button class="tbtn" id="btnAddSubGroup" title="Thêm mục con (1., 2., 3.) ngay dưới vị trí con trỏ bên trong mục I, II, III">+ Mục con (1, 2)</button>
+        <button class="tbtn" id="btnPickDateFromSheet" style="display:none" title="Chọn 1 Tab Google Sheets để tự lấy Ngày bắt đầu & Ngày kết thúc điền vào ô đang chọn">📅 Lấy ngày Sheet</button>
         <div id="numLibraryPopup" class="num-popup hidden">
           <div class="num-popup-title">Thư viện kiểu đánh số mục (Word)</div>
           <div class="num-grid" id="numGrid">
@@ -1029,7 +1030,32 @@
     </div>
   </div>
 
+  <!-- MODAL: PICK SHEET TO AUTO-FILL START & END DATES -->
+  <div id="modalPickSheetDate" class="modal hidden">
+    <div class="modal-box" style="max-width:540px;padding:16px 18px">
+      <div class="modal-head-row">
+        <h3 class="modal-title" style="margin:0;font-size:15px">
+          <span class="modal-icon-circle green">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </span>
+          Chọn Tab để lấy Ngày bắt đầu & kết thúc
+        </h3>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalPickSheetDate')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="dateSheetStatus" style="margin-top:8px;font-size:12px;color:#475569">
+        Bấm chọn 1 Tab bên dưới — hệ thống tự quét ngày sớm nhất & muộn nhất rồi điền dạng <b>ngày/tháng/năm</b> (2 dòng).
+      </div>
+      <input type="text" id="inpDateSheetSearch" class="modal-input gs-search-inp" style="margin-top:10px" placeholder="🔍 Gõ tên Tab để tìm nhanh (không cần gõ dấu)..." />
+      <div id="dateSheetList" class="gs-tab-list" style="margin-top:8px;max-height:280px"></div>
+      <div class="modal-actions" style="margin-top:12px">
+        <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('modalPickSheetDate')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207e"></script>
+  <script src="/static/app.js?v=20261207f"></script>
 </body>
 </html>
