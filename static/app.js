@@ -981,13 +981,11 @@ function switchMold(mold) {
   if (typeof updateSheetStats === 'function') updateSheetStats(mold);
   document.getElementById('groupNumWrap').style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   const showBkGroupBtns = (mold === 'bangke');
-  const btnAG = document.getElementById('btnAddGroup');
-  const btnGSM = document.getElementById('btnGroupStyleMenu');
-  const btnASG = document.getElementById('btnAddSubGroup');
+  const majorSplit = document.getElementById('majorGroupSplit');
+  const subSplit = document.getElementById('subGroupSplit');
   const btnPDS = document.getElementById('btnPickDateFromSheet');
-  if (btnAG) btnAG.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
-  if (btnGSM) btnGSM.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
-  if (btnASG) btnASG.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
+  if (majorSplit) majorSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
+  if (subSplit) subSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
@@ -2814,7 +2812,7 @@ function saveLocal(immediate = false) {
 window.addEventListener('beforeunload', flushSaveLocal);
 
 // Keep cursor alive when clicking toolbar Add / Delete / Move Row / Undo buttons
-['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnAddSubGroup', 'btnPickDateFromSheet'].forEach(id => {
+['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnGroupStyleMenu', 'btnAddSubGroup', 'btnSubGroupStyleMenu', 'btnPickDateFromSheet'].forEach(id => {
   const b = document.getElementById(id);
   if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
 });
@@ -3120,7 +3118,28 @@ function toAlpha(n) {
   return s;
 }
 
-function formatGroupPrefix(style, idx) {
+let subGroupNumStyle = 'num_dot';
+try {
+  const savedSubSt = localStorage.getItem('chinhly_sub_group_style');
+  if (savedSubSt) subGroupNumStyle = savedSubSt;
+} catch (_) {}
+const SUB_STYLE_LABELS = {
+  none: '+ Mục con',
+  roman_upper: '+ Mục con (I, II)',
+  roman_lower: '+ Mục con (i, ii)',
+  num_dot: '+ Mục con (1, 2)',
+  num_paren: '+ Mục con (1), 2))',
+  alpha_upper: '+ Mục con (A, B)',
+  alpha_dot: '+ Mục con (a., b.)',
+  alpha_paren: '+ Mục con (a), b))',
+  sub_dot: '+ Mục con (1.1, 1.2)',
+};
+let _numPopupMode = 'major'; // 'major' | 'sub'
+
+const _lblSubInit = document.getElementById('lblAddSubGroup');
+if (_lblSubInit) _lblSubInit.textContent = SUB_STYLE_LABELS[subGroupNumStyle] || '+ Mục con (1, 2)';
+
+function formatGroupPrefix(style, idx, parentMajorIdx = 0) {
   if (style === 'none') return '';
   if (style === 'roman_upper') return `${toRoman(idx)}. `;
   if (style === 'roman_lower') return `${toRoman(idx).toLowerCase()}. `;
@@ -3129,7 +3148,10 @@ function formatGroupPrefix(style, idx) {
   if (style === 'alpha_upper') return `${toAlpha(idx)}. `;
   if (style === 'alpha_dot') return `${toAlpha(idx).toLowerCase()}. `;
   if (style === 'alpha_paren') return `${toAlpha(idx).toLowerCase()}) `;
-  if (style === 'sub_dot') return `${groupSubPrefix || '1'}.${idx} `;
+  if (style === 'sub_dot') {
+    const pfx = parentMajorIdx > 0 ? String(parentMajorIdx) : (groupSubPrefix || '1');
+    return `${pfx}.${idx} `;
+  }
   return '';
 }
 
@@ -3148,20 +3170,47 @@ function renumberAllGroups() {
     const bodyText = stripGroupPrefix(ta.value);
     if (isSub) {
       subIdx++;
-      ta.value = `${subIdx}. ${bodyText}`;
+      ta.value = formatGroupPrefix(subGroupNumStyle, subIdx, majorIdx) + bodyText;
     } else {
       majorIdx++;
-      subIdx = 0; // Reset sub-group numbering (1., 2., 3.) inside each major section (I., II., III.)!
+      subIdx = 0; // Reset sub-group numbering inside each major section!
       ta.value = formatGroupPrefix(groupNumStyle, majorIdx) + bodyText;
     }
     autoResize(ta);
   });
 }
 
+function openNumberingLibraryPopup(mode) {
+  const popup = document.getElementById('numLibraryPopup');
+  if (!popup) return;
+  const wasOpenSame = !popup.classList.contains('hidden') && _numPopupMode === mode;
+  if (wasOpenSame) {
+    popup.classList.add('hidden');
+    return;
+  }
+  _numPopupMode = mode;
+  const activeStyle = mode === 'sub' ? subGroupNumStyle : groupNumStyle;
+  const titleEl = document.getElementById('numPopupTitle');
+  if (titleEl) {
+    titleEl.textContent = mode === 'sub'
+      ? 'Thư viện kiểu đánh số Mục con (Word)'
+      : 'Thư viện kiểu đánh số Mục cha (Word)';
+  }
+  document.querySelectorAll('#numGrid .num-card').forEach(c => {
+    c.classList.toggle('active', c.dataset.style === activeStyle);
+  });
+  popup.classList.remove('hidden');
+}
+
 document.getElementById('btnGroupStyleMenu').onclick = (e) => {
   e.stopPropagation();
-  document.getElementById('numLibraryPopup').classList.toggle('hidden');
+  openNumberingLibraryPopup('major');
 };
+
+document.getElementById('btnSubGroupStyleMenu')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openNumberingLibraryPopup('sub');
+});
 
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#groupNumWrap')) {
@@ -3172,40 +3221,67 @@ document.addEventListener('click', (e) => {
 document.querySelectorAll('#numGrid .num-card').forEach(card => {
   card.onclick = () => {
     recordSnapshot(true);
-    groupNumStyle = card.dataset.style;
+    const chosen = card.dataset.style;
+    if (_numPopupMode === 'sub') {
+      subGroupNumStyle = chosen;
+      try { localStorage.setItem('chinhly_sub_group_style', subGroupNumStyle); } catch (_) {}
+      const lblSub = document.getElementById('lblAddSubGroup');
+      if (lblSub) lblSub.textContent = SUB_STYLE_LABELS[subGroupNumStyle] || '+ Mục con';
+      renumberAllGroups();
+      document.getElementById('numLibraryPopup').classList.add('hidden');
+      saveLocal();
+      recordSnapshot(true);
+      toast(`Đã đổi kiểu đánh số Mục con: ${SUB_STYLE_LABELS[subGroupNumStyle] || chosen}`);
+    } else {
+      groupNumStyle = chosen;
+      document.getElementById('lblAddGroup').textContent = STYLE_LABELS[groupNumStyle] || 'Mục';
+      renumberAllGroups();
+      document.getElementById('numLibraryPopup').classList.add('hidden');
+      saveLocal();
+      recordSnapshot(true);
+      toast(`Đã đổi kiểu đánh số Mục cha: ${STYLE_LABELS[groupNumStyle]}`);
+    }
     document.querySelectorAll('#numGrid .num-card').forEach(c => c.classList.toggle('active', c === card));
-    document.getElementById('lblAddGroup').textContent = STYLE_LABELS[groupNumStyle] || 'Mục';
-    renumberAllGroups();
-    document.getElementById('numLibraryPopup').classList.add('hidden');
-    saveLocal();
-    recordSnapshot(true);
-    toast(`Đã đổi kiểu đánh số: ${STYLE_LABELS[groupNumStyle]}`);
   };
 });
 
 document.getElementById('inpSubPrefix').oninput = (e) => {
   groupSubPrefix = e.target.value.trim() || '1';
-  if (groupNumStyle === 'sub_dot') {
+  if (groupNumStyle === 'sub_dot' || subGroupNumStyle === 'sub_dot') {
     renumberAllGroups();
     saveLocal();
   }
 };
 
+function getActiveBangKeRow() {
+  const sheet = document.getElementById('sheet-bangke');
+  if (!sheet) return null;
+  if (activeCursorEl && sheet.contains(activeCursorEl)) {
+    return activeCursorEl.closest('#bkBody tr');
+  }
+  if (document.activeElement && sheet.contains(document.activeElement)) {
+    return document.activeElement.closest('#bkBody tr');
+  }
+  return null;
+}
+
 document.getElementById('btnAddGroup').onclick = () => {
   recordSnapshot(true);
+  // Capture the user's current row BEFORE addBkRow modifies focus/activeCursorEl!
+  const curTr = getActiveBangKeRow();
+  const tbody = document.getElementById('bkBody');
   const existingMajor = document.querySelectorAll('#bkBody tr.group-row:not(.sub-group)').length;
   const prefix = formatGroupPrefix(groupNumStyle, existingMajor + 1);
-  addBkRow({ is_group: true, group_level: 1, ten_dvbq: prefix }, true);
-  // If cursor was in a Bảng kê row, insert right below cursor and renumber!
-  const sheet = document.getElementById('sheet-bangke');
-  const curTr = (activeCursorEl && sheet && sheet.contains(activeCursorEl)) ? activeCursorEl.closest('#bkBody tr') : null;
-  if (curTr) {
-    const tbody = document.getElementById('bkBody');
-    const newTr = tbody.lastElementChild;
+  addBkRow({ is_group: true, group_level: 1, ten_dvbq: prefix }, false);
+  const newTr = tbody?.lastElementChild;
+  if (curTr && newTr && curTr !== newTr) {
     curTr.insertAdjacentElement('afterend', newTr);
-    renumberAllGroups();
-    const ta = newTr.querySelector('[data-k="ten_dvbq"]');
-    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+  renumberAllGroups();
+  const ta = newTr?.querySelector('[data-k="ten_dvbq"]');
+  if (ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
   }
   saveLocal();
   recordSnapshot(true);
@@ -3213,12 +3289,12 @@ document.getElementById('btnAddGroup').onclick = () => {
 
 document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
   recordSnapshot(true);
-  addBkRow({ is_group: true, group_level: 2, ten_dvbq: '1. ' }, true);
+  // Capture the user's current row BEFORE addBkRow modifies focus/activeCursorEl!
+  const curTr = getActiveBangKeRow();
   const tbody = document.getElementById('bkBody');
-  const newTr = tbody.lastElementChild;
-  const sheet = document.getElementById('sheet-bangke');
-  const curTr = (activeCursorEl && sheet && sheet.contains(activeCursorEl)) ? activeCursorEl.closest('#bkBody tr') : null;
-  if (curTr && curTr !== newTr) {
+  addBkRow({ is_group: true, group_level: 2, ten_dvbq: formatGroupPrefix(subGroupNumStyle, 1) }, false);
+  const newTr = tbody?.lastElementChild;
+  if (curTr && newTr && curTr !== newTr) {
     curTr.insertAdjacentElement('afterend', newTr);
   }
   renumberAllGroups();

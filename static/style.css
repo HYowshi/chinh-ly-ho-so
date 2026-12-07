@@ -228,8 +228,9 @@ body {
 .strip-find:hover { background: #eef2ff; color: #3730a3; }
 
 /* WORD-STYLE NUMBERING LIBRARY POPUP */
-.num-picker-wrap { position: relative; display: inline-flex; align-items: center; }
-.num-picker-wrap #btnAddGroup { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+.num-picker-wrap { position: relative; display: inline-flex; align-items: center; gap: 5px; }
+.num-split-btn { display: inline-flex; align-items: center; }
+.num-split-btn .tbtn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
 .tbtn-caret { border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 6px; }
 .num-popup {
   position: absolute;

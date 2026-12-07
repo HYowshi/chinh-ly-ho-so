@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207af" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207ag" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -261,15 +261,22 @@
         </button>
       </div>
       <div class="num-picker-wrap" id="groupNumWrap" style="display:none">
-        <button class="tbtn" id="btnAddGroup" title="Thêm dòng mục mới theo kiểu đánh số đang chọn">
-          <svg class="ic-sm" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-          <span id="lblAddGroup">Mục (I, II)</span>
-        </button>
-        <button class="tbtn tbtn-caret" id="btnGroupStyleMenu" title="Chọn kiểu đánh số mục lớn (I, II / 1. 2. / A. B. / a) b) / 1.1...)">▾</button>
-        <button class="tbtn" id="btnAddSubGroup" title="Thêm mục con (1., 2., 3.) ngay dưới vị trí con trỏ bên trong mục I, II, III">+ Mục con (1, 2)</button>
+        <span class="num-split-btn" id="majorGroupSplit">
+          <button class="tbtn" id="btnAddGroup" title="Thêm mục cha ngay tại hàng đang chọn (hoặc cuối bảng nếu chưa chọn hàng)">
+            <svg class="ic-sm" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span id="lblAddGroup">Mục (I, II)</span>
+          </button>
+          <button class="tbtn tbtn-caret" id="btnGroupStyleMenu" title="Chọn kiểu đánh số mục cha (I, II / 1. 2. / A. B. / a) b) / 1.1...)">▾</button>
+        </span>
+        <span class="num-split-btn" id="subGroupSplit">
+          <button class="tbtn" id="btnAddSubGroup" title="Thêm mục con ngay tại hàng đang chọn (hoặc cuối bảng nếu chưa chọn hàng)">
+            <span id="lblAddSubGroup">+ Mục con (1, 2)</span>
+          </button>
+          <button class="tbtn tbtn-caret" id="btnSubGroupStyleMenu" title="Chọn kiểu đánh số mục con (1. 2. / 1) 2) / a) b) / a. b. / 1.1 1.2...)">▾</button>
+        </span>
         <button class="tbtn" id="btnPickDateFromSheet" style="display:none" title="Chọn 1 Tab Google Sheets để tự lấy Ngày bắt đầu & kết thúc (và tự điền Tiêu đề + Nhiệm kỳ trên Mục lục HS)">📅 Lấy từ Sheet</button>
         <div id="numLibraryPopup" class="num-popup hidden">
-          <div class="num-popup-title">Thư viện kiểu đánh số mục (Word)</div>
+          <div class="num-popup-title" id="numPopupTitle">Thư viện kiểu đánh số mục (Word)</div>
           <div class="num-grid" id="numGrid">
             <button type="button" class="num-card" data-style="none"><div class="num-none">None</div></button>
             <button type="button" class="num-card active" data-style="roman_upper"><div>I. <span>───</span></div><div>II. <span>───</span></div><div>III. <span>───</span></div></button>
@@ -1269,6 +1276,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207af"></script>
+  <script src="/static/app.js?v=20261207ag"></script>
 </body>
 </html>
