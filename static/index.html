@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207ae" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207af" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -152,6 +152,16 @@
                   <span class="ps-mar-inp-wrap"><input type="number" id="psMarRight" step="0.1" min="0.5" max="4" value="1.4" /><span class="ps-mar-unit">cm</span></span>
                 </label>
               </div>
+            </div>
+
+            <div class="ps-toggle-row" id="psPageNumRow">
+              <div class="ps-toggle-info">
+                <span class="ps-toggle-title">Đánh số trang (1, 2, 3...)</span>
+                <span class="ps-toggle-sub" id="psPageNumSub">Tự động theo khuôn</span>
+              </div>
+              <button type="button" id="btnPsPageNumToggle" class="ps-switch" role="switch" aria-checked="true" title="Bật / Tắt đánh số trang khi in & xuất Word">
+                <span class="ps-switch-thumb"></span>
+              </button>
             </div>
 
             <button type="button" class="ps-print-cta" id="btnPsPrintNow">
@@ -1259,6 +1269,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207ad"></script>
+  <script src="/static/app.js?v=20261207af"></script>
 </body>
 </html>

@@ -1775,3 +1775,33 @@ def embed_custom_fonts_in_docx_bytes(docx_bytes, embedded_fonts):
         for fname, fdata in entries.items():
             zout.writestr(fname, fdata)
     return buf.getvalue()
+
+
+def apply_page_number_option_to_docx_bytes(docx_bytes, enable_page_numbers):
+    """
+    Enable or strip centered page numbers in any rendered .docx archive so all 9 molds
+    respect the user's Page Setup 'Đánh số trang' toggle cleanly.
+    """
+    if enable_page_numbers is None:
+        return docx_bytes
+
+    with zipfile.ZipFile(io.BytesIO(docx_bytes), 'r') as zin:
+        entries = {name: zin.read(name) for name in zin.namelist()}
+
+    if 'word/document.xml' not in entries:
+        return docx_bytes
+
+    for _p, _u in NAMESPACES.items():
+        ET.register_namespace(_p, _u)
+    root = ET.fromstring(entries['word/document.xml'])
+
+    if enable_page_numbers:
+        _add_page_number_footer(entries, root)
+    else:
+        body = root.find(f'{W}body')
+        sectPr = body.find(f'{W}sectPr') if body is not None else None
+        if sectPr is not None:
+            for fref in list(sectPr.findall(f'{W}footerReference')):
+                sectPr.remove(fref)
+
+    return _save_cloned_docx(entries, root)

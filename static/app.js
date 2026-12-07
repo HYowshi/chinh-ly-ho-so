@@ -4327,6 +4327,29 @@ function getMoldOrientation(mold = currentMold) {
   return moldOrientations[mold] || detectNaturalMoldOrientation(mold);
 }
 
+const PAGE_NUM_STORE_KEY = 'chinhly_page_numbers_v1';
+const DEFAULT_PAGE_NUMBERS = {
+  mlvb: true,
+  mlhs: true,
+  hop: true,
+  bangke: true,
+  bia: false,
+  biahoso: false,
+  dangay: false,
+  nhanhop: false,
+  nhanhop2: false,
+};
+let moldPageNumbers = {};
+try {
+  const savedPn = JSON.parse(localStorage.getItem(PAGE_NUM_STORE_KEY) || '{}');
+  if (savedPn && typeof savedPn === 'object') moldPageNumbers = savedPn;
+} catch (_) {}
+
+function getMoldPageNumbers(mold = currentMold) {
+  if (typeof moldPageNumbers[mold] === 'boolean') return moldPageNumbers[mold];
+  return Boolean(DEFAULT_PAGE_NUMBERS[mold]);
+}
+
 const ORIENT_ICONS = {
   portrait: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2h8l4 4v16H6z"/><polyline points="14 2 14 6 18 6"/></svg>',
   landscape: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6h20v8l-4 4H2z"/><polyline points="18 18 18 14 22 14"/></svg>',
@@ -4478,12 +4501,16 @@ function setPrintPageOrientation(landscape) {
   }
   const m = getPageMarginsCm();
   const p = getPagePaperSize();
+  const showPageNum = getMoldPageNumbers(currentMold);
   const sz = p.cssSize.includes(' ')
     ? (landscape ? `${p.hCm * 10}mm ${p.wCm * 10}mm` : `${p.wCm * 10}mm ${p.hCm * 10}mm`)
     : `${p.cssSize} ${landscape ? 'landscape' : 'portrait'}`;
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
-  // margin: 0 on @page completely hides Chrome's URL, "Khuôn Nhập Liệu Hồ Sơ" title, and "1/1" footer.
-  st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm !important; } }`;
+  if (showPageNum) {
+    st.textContent = `@page { size: ${sz}; margin: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm; @top-left { content: none; } @top-right { content: none; } @bottom-left { content: none; } @bottom-right { content: none; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 2mm; } } @media print { #printStageRoot { padding: 0 !important; } }`;
+  } else {
+    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm !important; } }`;
+  }
 }
 
 let currentTotalPages = 1;
@@ -5057,6 +5084,18 @@ function syncPageSetupPopoverUI() {
   setV('psMarLeft', m.left);
   setV('psMarRight', m.right);
   syncPageSetupPresetHighlight(m);
+
+  const pnOn = getMoldPageNumbers(currentMold);
+  const pnDef = Boolean(DEFAULT_PAGE_NUMBERS[currentMold]);
+  const sw = document.getElementById('btnPsPageNumToggle');
+  if (sw) sw.setAttribute('aria-checked', pnOn ? 'true' : 'false');
+  const pnSub = document.getElementById('psPageNumSub');
+  if (pnSub) {
+    const moldShort = (typeof MOLD_LABELS !== 'undefined' && MOLD_LABELS[currentMold]) ? MOLD_LABELS[currentMold] : currentMold;
+    pnSub.textContent = (pnOn === pnDef)
+      ? `Tự động theo ${moldShort}: ${pnOn ? 'Bật' : 'Tắt'}`
+      : `${pnOn ? 'Đang bật' : 'Đang tắt'} (tùy chỉnh cho ${moldShort})`;
+  }
 }
 
 function triggerDirectPrint() {
@@ -5148,6 +5187,17 @@ document.getElementById('psPresets')?.addEventListener('click', (e) => {
   const preset = PS_MARGIN_PRESETS[btn.dataset.preset];
   if (!preset) return;
   savePageMarginsCm({ ...preset });
+});
+
+document.getElementById('btnPsPageNumToggle')?.addEventListener('click', () => {
+  const next = !getMoldPageNumbers(currentMold);
+  const def = Boolean(DEFAULT_PAGE_NUMBERS[currentMold]);
+  if (next === def) delete moldPageNumbers[currentMold];
+  else moldPageNumbers[currentMold] = next;
+  try { localStorage.setItem(PAGE_NUM_STORE_KEY, JSON.stringify(moldPageNumbers)); } catch (_) {}
+  setPrintPageOrientation(getMoldOrientation(currentMold) === 'landscape');
+  syncPageSetupPopoverUI();
+  toast(next ? 'Đã bật đánh số trang (1, 2, 3...) khi in & xuất Word' : 'Đã tắt đánh số trang cho khuôn này');
 });
 
 document.getElementById('btnPsPrintNow')?.addEventListener('click', triggerDirectPrint);
@@ -5658,6 +5708,7 @@ document.getElementById('btnExportWord').onclick = async () => {
   payload.filename = resolveExportFilename(payload);
   payload.orientation = getMoldOrientation(currentMold);
   payload.margins_cm = getPageMarginsCm();
+  payload.page_numbers = getMoldPageNumbers(currentMold);
   const usedEmbFonts = collectUsedEmbeddedFonts(payload, currentMold);
   if (usedEmbFonts.length) {
     payload._embedded_fonts = usedEmbFonts;

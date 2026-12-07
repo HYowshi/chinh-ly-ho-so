@@ -77,6 +77,8 @@ class handler(BaseHTTPRequestHandler):
         if path in renderers:
             fn, default_name = renderers[path]
             docx_bytes = fn(data)
+            if 'page_numbers' in data:
+                docx_bytes = exp.apply_page_number_option_to_docx_bytes(docx_bytes, bool(data.get('page_numbers')))
             if data.get('_embedded_fonts'):
                 docx_bytes = exp.embed_custom_fonts_in_docx_bytes(docx_bytes, data.get('_embedded_fonts'))
             fname = safe_filename(data.get('filename') or default_name) + '.docx'
