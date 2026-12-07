@@ -848,136 +848,190 @@ def render_bia(data):
     entries, root = _load_template('tpl_bia.docx')
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
-    kept = []
-    seen_tbl = False
+
+    # Symmetrical inner padding inside the double page border (matches Web .bia-frame 18mm 16mm)
+    pg_w, pg_h = 15840, 12240
+    mar_top, mar_bot, mar_lr = 1150, 1050, 1200
+    if sectPr is not None:
+        pgSz = sectPr.find(f'{W}pgSz')
+        if pgSz is not None:
+            pg_w = int(pgSz.get(f'{W}w') or pg_w)
+            pg_h = int(pgSz.get(f'{W}h') or pg_h)
+        pgMar = sectPr.find(f'{W}pgMar')
+        if pgMar is not None:
+            pgMar.set(f'{W}top', str(mar_top))
+            pgMar.set(f'{W}bottom', str(mar_bot))
+            pgMar.set(f'{W}left', str(mar_lr))
+            pgMar.set(f'{W}right', str(mar_lr))
+
+    usable_w = pg_w - mar_lr * 2          # 13440 twips
+    usable_h = pg_h - mar_top - mar_bot   # 10040 twips
+
+    # Remove all body children except sectPr
     for ch in list(body):
-        if ch is sectPr:
-            continue
-        if not seen_tbl:
-            kept.append(ch)
-            if ch.tag == f'{W}tbl':
-                seen_tbl = True
-        else:
+        if ch is not sectPr:
             body.remove(ch)
 
-    if data.get('top_lines') or data.get('mid_lines'):
-        # Cleanly rebuild paragraphs before the bottom metadata table so cover ALWAYS fits on 1 page!
-        tbl = body.find(f'{W}tbl')
-        all_p_before_tbl = [ch for ch in list(body) if ch.tag == f'{W}p' and (tbl is None or list(body).index(ch) < list(body).index(tbl))]
-        proto_p = copy.deepcopy(all_p_before_tbl[0]) if all_p_before_tbl else ET.Element(f'{W}p')
-        for p in all_p_before_tbl:
-            body.remove(p)
+    # Collect top & mid lines (supports both rich top_lines/mid_lines and legacy line1..line6)
+    top_lines = [x for x in (data.get('top_lines') or []) if str(x.get('text', '')).strip()]
+    mid_lines = [x for x in (data.get('mid_lines') or []) if str(x.get('text', '')).strip()]
+    if not top_lines and not mid_lines:
+        for k, sz, bld in [('line1', 18, False), ('line2', 18, True), ('line3', 18, True)]:
+            t = str(data.get(k, '') or '').strip()
+            if t:
+                top_lines.append({'text': t, 'size': sz, 'bold': bld, 'align': 'center'})
+        for k, sz, bld in [('line4', 26, True), ('line5', 20, False), ('line6', 20, False)]:
+            t = str(data.get(k, '') or '').strip()
+            if t:
+                mid_lines.append({'text': t, 'size': sz, 'bold': bld, 'align': 'center'})
 
-        def _make_bia_p(item):
-            p_el = copy.deepcopy(proto_p)
-            txt = str(item.get('text', ''))
-            _set_para_text(p_el, txt)
-            pPr = p_el.find(f'{W}pPr')
-            if pPr is None:
-                pPr = ET.Element(f'{W}pPr')
-                p_el.insert(0, pPr)
-            jc = pPr.find(f'{W}jc')
-            if jc is None:
-                jc = ET.SubElement(pPr, f'{W}jc')
-            jc.set(f'{W}val', item.get('align', 'center'))
-            sz_val = str(int(round(float(item.get('size', 18)) * 2)))
-            for r_el in p_el.findall(f'{W}r'):
-                rPr = r_el.find(f'{W}rPr')
-                if rPr is None:
-                    rPr = ET.Element(f'{W}rPr')
-                    r_el.insert(0, rPr)
-                for b_tag in (f'{W}b', f'{W}bCs'):
-                    b_el = rPr.find(b_tag)
-                    if item.get('bold', False):
-                        if b_el is None:
-                            ET.SubElement(rPr, b_tag)
-                        elif f'{W}val' in b_el.attrib:
-                            del b_el.attrib[f'{W}val']
-                    else:
-                        if b_el is None:
-                            b_el = ET.SubElement(rPr, b_tag)
-                        b_el.set(f'{W}val', '0')
-                for i_tag in (f'{W}i', f'{W}iCs'):
-                    i_el = rPr.find(i_tag)
-                    if item.get('italic', False):
-                        if i_el is None:
-                            ET.SubElement(rPr, i_tag)
-                    elif i_el is not None:
-                        rPr.remove(i_el)
-                u_el = rPr.find(f'{W}u')
-                if item.get('underline', False):
-                    if u_el is None:
-                        u_el = ET.SubElement(rPr, f'{W}u')
-                    u_el.set(f'{W}val', 'single')
-                elif u_el is not None:
-                    rPr.remove(u_el)
-                for s_tag in (f'{W}sz', f'{W}szCs'):
-                    s_el = rPr.find(s_tag)
-                    if s_el is None:
-                        s_el = ET.SubElement(rPr, s_tag)
-                    s_el.set(f'{W}val', sz_val)
-                col_hex = str(item.get('color') or '').lstrip('#').upper()
-                if len(col_hex) == 6:
-                    c_el = rPr.find(f'{W}color')
-                    if c_el is None:
-                        c_el = ET.SubElement(rPr, f'{W}color')
-                    c_el.set(f'{W}val', col_hex)
-            return p_el
+    def _build_bia_para(text, size_pt=18, bold=False, italic=False, underline=False, align='center', color='', sp_after=80):
+        p = ET.Element(f'{W}p')
+        pPr = ET.SubElement(p, f'{W}pPr')
+        jc = ET.SubElement(pPr, f'{W}jc')
+        jc.set(f'{W}val', align or 'center')
+        sp = ET.SubElement(pPr, f'{W}spacing')
+        sp.set(f'{W}before', '0')
+        sp.set(f'{W}after', str(sp_after))
+        sp.set(f'{W}line', '276')
+        sp.set(f'{W}lineRule', 'auto')
 
-        def _make_blank_p(sz_pt=14):
-            p_el = copy.deepcopy(proto_p)
-            _set_para_text(p_el, '')
-            return p_el
+        r = ET.SubElement(p, f'{W}r')
+        rPr = ET.SubElement(r, f'{W}rPr')
+        rFonts = ET.SubElement(rPr, f'{W}rFonts')
+        for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+            rFonts.set(f'{W}{a}', 'Times New Roman')
+        if bold:
+            ET.SubElement(rPr, f'{W}b')
+            ET.SubElement(rPr, f'{W}bCs')
+        if italic:
+            ET.SubElement(rPr, f'{W}i')
+            ET.SubElement(rPr, f'{W}iCs')
+        if underline:
+            u = ET.SubElement(rPr, f'{W}u')
+            u.set(f'{W}val', 'single')
+        sz_val = str(int(round(float(size_pt or 18) * 2)))
+        for s_tag in (f'{W}sz', f'{W}szCs'):
+            s_el = ET.SubElement(rPr, s_tag)
+            s_el.set(f'{W}val', sz_val)
+        col_hex = str(color or '').lstrip('#').upper()
+        if len(col_hex) == 6:
+            c_el = ET.SubElement(rPr, f'{W}color')
+            c_el.set(f'{W}val', col_hex)
 
-        new_ps = []
-        for item in (data.get('top_lines') or []):
-            if str(item.get('text', '')).strip():
-                new_ps.append(_make_bia_p(item))
-        new_ps.extend([_make_blank_p(), _make_blank_p()])
-        for item in (data.get('mid_lines') or []):
-            if str(item.get('text', '')).strip():
-                new_ps.append(_make_bia_p(item))
-        # Balanced spacer so bottom metadata table sits neatly on Page 1 (never overflows to Page 2!)
-        used_lines = len(new_ps)
-        spacer_count = max(2, 11 - used_lines)
-        for _ in range(spacer_count):
-            new_ps.append(_make_blank_p())
+        lines = str(text or '').split('\n')
+        for idx_l, part in enumerate(lines):
+            if idx_l > 0:
+                ET.SubElement(r, f'{W}br')
+            t_el = ET.SubElement(r, f'{W}t')
+            t_el.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+            t_el.text = _clean_xml_text(part)
+        return p
 
-        for idx, p_el in enumerate(new_ps):
-            body.insert(idx, p_el)
-    else:
-        # Trim excess empty paragraphs so legacy mode also fits cleanly on 1 page
-        tbl = body.find(f'{W}tbl')
-        empty_before_tbl = [
-            ch for ch in kept
-            if ch.tag == f'{W}p' and not ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
-        ]
-        for extra_p in empty_before_tbl[5:]:
-            if extra_p in list(body):
-                body.remove(extra_p)
-        non_empty_p = [
-            ch for ch in kept
-            if ch.tag == f'{W}p' and ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
-        ]
-        for idx, key in enumerate(['line1', 'line2', 'line3', 'line4', 'line5', 'line6']):
-            if idx < len(non_empty_p) and key in data:
-                _set_para_text(non_empty_p[idx], data.get(key, ''))
+    # Build a full-page borderless 3-row layout table (Top | Center | Bottom) so Word ALWAYS matches Web 1:1 on 1 page!
+    left_w = int(usable_w * 0.56)
+    right_w = usable_w - left_w
+    row1_h = int(usable_h * 0.25)   # Top org titles
+    row2_h = int(usable_h * 0.47)   # Center main title
+    row3_h = usable_h - row1_h - row2_h - 420  # Bottom metadata (leaves small buffer so Word NEVER spills to page 2)
 
-    tbl = body.find(f'{W}tbl')
-    if tbl is not None:
-        tcs = tbl.findall(f'.//{W}tc')
-        if tcs:
-            paras = tcs[0].findall(f'{W}p')
-            if len(paras) >= 1:
-                _set_para_text(paras[0], f"Phông số: {data.get('phong_so', '')}")
-            if len(paras) >= 2:
-                _set_para_text(paras[1], f"MLHS: {data.get('mlhs', '')}")
-            if len(paras) >= 3:
-                _set_para_text(paras[2], f"Số trang: {data.get('so_trang', '')}")
-        if len(tcs) >= 3:
-            paras_r = tcs[2].findall(f'{W}p')
-            if len(paras_r) >= 2:
-                _set_para_text(paras_r[1], data.get('thoi_han', ''))
+    tbl = ET.Element(f'{W}tbl')
+    tblPr = ET.SubElement(tbl, f'{W}tblPr')
+    tblW = ET.SubElement(tblPr, f'{W}tblW')
+    tblW.set(f'{W}w', str(usable_w))
+    tblW.set(f'{W}type', 'dxa')
+    tblJc = ET.SubElement(tblPr, f'{W}jc')
+    tblJc.set(f'{W}val', 'center')
+    tblLayout = ET.SubElement(tblPr, f'{W}tblLayout')
+    tblLayout.set(f'{W}type', 'fixed')
+    tblBorders = ET.SubElement(tblPr, f'{W}tblBorders')
+    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        b = ET.SubElement(tblBorders, f'{W}{side}')
+        b.set(f'{W}val', 'none')
+        b.set(f'{W}sz', '0')
+        b.set(f'{W}space', '0')
+        b.set(f'{W}color', 'auto')
+
+    tblGrid = ET.SubElement(tbl, f'{W}tblGrid')
+    for cw in (left_w, right_w):
+        gc = ET.SubElement(tblGrid, f'{W}gridCol')
+        gc.set(f'{W}w', str(cw))
+
+    def _add_full_row(height_twips, valign, items):
+        tr = ET.SubElement(tbl, f'{W}tr')
+        trPr = ET.SubElement(tr, f'{W}trPr')
+        trH = ET.SubElement(trPr, f'{W}trHeight')
+        trH.set(f'{W}val', str(height_twips))
+        trH.set(f'{W}hRule', 'atLeast')
+        tc = ET.SubElement(tr, f'{W}tc')
+        tcPr = ET.SubElement(tc, f'{W}tcPr')
+        tcW = ET.SubElement(tcPr, f'{W}tcW')
+        tcW.set(f'{W}w', str(usable_w))
+        tcW.set(f'{W}type', 'dxa')
+        gs = ET.SubElement(tcPr, f'{W}gridSpan')
+        gs.set(f'{W}val', '2')
+        va = ET.SubElement(tcPr, f'{W}vAlign')
+        va.set(f'{W}val', valign)
+        if not items:
+            tc.append(_build_bia_para('', size_pt=14))
+        else:
+            for it in items:
+                tc.append(_build_bia_para(
+                    it.get('text', ''),
+                    size_pt=it.get('size', 18),
+                    bold=bool(it.get('bold', False)),
+                    italic=bool(it.get('italic', False)),
+                    underline=bool(it.get('underline', False)),
+                    align=it.get('align', 'center'),
+                    color=it.get('color', ''),
+                    sp_after=80,
+                ))
+
+    _add_full_row(row1_h, 'top', top_lines)
+    _add_full_row(row2_h, 'center', mid_lines)
+
+    # Row 3: Bottom 2-column metadata (Left: Phông số / MLHS / Số trang; Right: Thời hạn bảo quản) — 15pt Bold!
+    tr3 = ET.SubElement(tbl, f'{W}tr')
+    tr3Pr = ET.SubElement(tr3, f'{W}trPr')
+    tr3H = ET.SubElement(tr3Pr, f'{W}trHeight')
+    tr3H.set(f'{W}val', str(row3_h))
+    tr3H.set(f'{W}hRule', 'atLeast')
+
+    tc_l = ET.SubElement(tr3, f'{W}tc')
+    tc_l_pr = ET.SubElement(tc_l, f'{W}tcPr')
+    tc_l_w = ET.SubElement(tc_l_pr, f'{W}tcW')
+    tc_l_w.set(f'{W}w', str(left_w))
+    tc_l_w.set(f'{W}type', 'dxa')
+    tc_l_va = ET.SubElement(tc_l_pr, f'{W}vAlign')
+    tc_l_va.set(f'{W}val', 'bottom')
+    tc_l.append(_build_bia_para(f"Phông số: {data.get('phong_so', '')}", size_pt=15, bold=True, align='left', sp_after=80))
+    tc_l.append(_build_bia_para(f"MLHS: {data.get('mlhs', '')}", size_pt=15, bold=True, align='left', sp_after=80))
+    tc_l.append(_build_bia_para(f"Số trang: {data.get('so_trang', '')}", size_pt=15, bold=True, align='left', sp_after=0))
+
+    tc_r = ET.SubElement(tr3, f'{W}tc')
+    tc_r_pr = ET.SubElement(tc_r, f'{W}tcPr')
+    tc_r_w = ET.SubElement(tc_r_pr, f'{W}tcW')
+    tc_r_w.set(f'{W}w', str(right_w))
+    tc_r_w.set(f'{W}type', 'dxa')
+    tc_r_va = ET.SubElement(tc_r_pr, f'{W}vAlign')
+    tc_r_va.set(f'{W}val', 'bottom')
+    tc_r.append(_build_bia_para('Thời hạn bảo quản', size_pt=15, bold=True, align='center', sp_after=80))
+    tc_r.append(_build_bia_para(str(data.get('thoi_han', '') or ''), size_pt=15, bold=True, align='center', sp_after=0))
+
+    body.insert(0, tbl)
+    # Word requires a trailing paragraph after a table at end of body; keep it 1pt tiny so it NEVER creates page 2!
+    tail_p = ET.Element(f'{W}p')
+    tail_pPr = ET.SubElement(tail_p, f'{W}pPr')
+    tail_sp = ET.SubElement(tail_pPr, f'{W}spacing')
+    tail_sp.set(f'{W}before', '0')
+    tail_sp.set(f'{W}after', '0')
+    tail_sp.set(f'{W}line', '20')
+    tail_sp.set(f'{W}lineRule', 'exact')
+    tail_rPr = ET.SubElement(tail_pPr, f'{W}rPr')
+    for s_tag in (f'{W}sz', f'{W}szCs'):
+        s_el = ET.SubElement(tail_rPr, s_tag)
+        s_el.set(f'{W}val', '2')
+    body.insert(1, tail_p)
 
     return _save_cloned_docx(entries, root)
 
