@@ -1359,7 +1359,7 @@ document.addEventListener('input', (e) => {
 });
 
 // ---- KHUÔN 1: MLVB ----
-const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang', 'hop', 'so_hoso', 'so_tailieu']);
+const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang', 'hop', 'so_hoso', 'so_tailieu', 'so_to', 'so_hop', 'so_dvbq']);
 function padTwoDigit(v) {
   const s = String(v ?? '').trim();
   const m = s.match(/^([1-9])([a-zA-ZđĐ]?)$/);
@@ -1617,7 +1617,9 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
   tr.innerHTML = cols.map(c => {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
-    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+    const rawVal = data[c.key] || '';
+    const dispVal = c.key === 'so_dvbq' ? padTwoDigit(rawVal) : rawVal;
+    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
   applyRowStyles(tr, data);
@@ -1626,6 +1628,16 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
   textareas.forEach(ta => {
     if (!targetParent) autoResize(ta);
     ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+    if (ta.dataset.k === 'so_dvbq') {
+      ta.addEventListener('blur', () => {
+        const fmt = padTwoDigit(ta.value);
+        if (fmt !== ta.value) {
+          ta.value = fmt;
+          autoResize(ta);
+          saveLocal();
+        }
+      });
+    }
   });
   const lastHopCell = textareas[textareas.length - 1];
   if (lastHopCell) {
@@ -1648,6 +1660,7 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   const tbody = document.getElementById('bkBody');
   const cols = tableColumns.bangke;
   const tr = document.createElement('tr');
+  const BK_PAD_KEYS = new Set(['so_dvbq', 'so_to', 'so_hop']);
   if (data.is_group) {
     const isSub = Number(data.group_level) === 2 || (!data.group_level && /^\s*\d+[.)]\s*/.test(String(data.ten_dvbq || '')));
     tr.className = isSub ? 'group-row sub-group' : 'group-row';
@@ -1661,7 +1674,9 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   } else {
     tr.innerHTML = cols.map(c => {
       const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
-      return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+      const rawVal = data[c.key] || '';
+      const dispVal = BK_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+      return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
     }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   }
   (targetParent || tbody).appendChild(tr);
@@ -1670,6 +1685,18 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   textareas.forEach(ta => {
     if (!targetParent) autoResize(ta);
     ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+    const k = ta.dataset.k;
+    if (BK_PAD_KEYS.has(k)) {
+      ta.addEventListener('blur', () => {
+        const fmt = padTwoDigit(ta.value);
+        if (fmt !== ta.value) {
+          ta.value = fmt;
+          autoResize(ta);
+          saveLocal();
+        }
+        if (k === 'so_dvbq') scheduleDupCheck('bangke');
+      });
+    }
   });
   const lastBkCell = textareas[textareas.length - 1];
   if (lastBkCell) {
