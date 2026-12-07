@@ -1583,6 +1583,15 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
         }
         if (k === 'hop' || k === 'so_hoso') scheduleDupCheck('mlhs');
       });
+    } else if (k === 'thoi_gian') {
+      ta.addEventListener('blur', () => {
+        const fmt = formatMultiLineDates(ta.value);
+        if (fmt !== ta.value) {
+          ta.value = fmt;
+          autoResize(ta);
+          saveLocal();
+        }
+      });
     }
   });
   const lastCell = textareas[textareas.length - 1];
@@ -1695,6 +1704,15 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
           saveLocal();
         }
         if (k === 'so_dvbq') scheduleDupCheck('bangke');
+      });
+    } else if (k === 'ngay') {
+      ta.addEventListener('blur', () => {
+        const fmt = formatMultiLineDates(ta.value);
+        if (fmt !== ta.value) {
+          ta.value = fmt;
+          autoResize(ta);
+          saveLocal();
+        }
       });
     }
   });
@@ -2625,10 +2643,20 @@ document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
 // ---- Auto-fill Start & End Dates from any Google Sheets Tab ----
 let _datePickTargetEl = null;
 
+function formatMultiLineDates(raw) {
+  const s = String(raw || '');
+  if (!s.trim()) return s.trim();
+  return s
+    .split('\n')
+    .map(line => normalizeDateInput(line))
+    .join('\n');
+}
+
 function extractDatesFromCellText(raw) {
   const s = String(raw || '').trim();
   if (!s) return [];
   const found = [];
+  const pad2 = (n) => String(n).padStart(2, '0');
   // Match dd/mm/yyyy or d/m/yyyy (with / . - \)
   const reDmy = /(\d{1,2})\s*[/.\-\\]\s*(\d{1,2})\s*[/.\-\\]\s*(\d{2,4})/g;
   let m;
@@ -2639,7 +2667,7 @@ function extractDatesFromCellText(raw) {
     if (y < 100) y += (y >= 50 ? 1900 : 2000);
     if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
       const ts = new Date(y, mo - 1, d).getTime();
-      if (!isNaN(ts)) found.push({ ts, year: y, label: `${d}/${mo}/${y}` });
+      if (!isNaN(ts)) found.push({ ts, year: y, label: `${pad2(d)}/${pad2(mo)}/${y}` });
     }
   }
   // Fallback: yyyy-mm-dd
@@ -2650,7 +2678,7 @@ function extractDatesFromCellText(raw) {
       const mo = parseInt(m[2], 10);
       const d = parseInt(m[3], 10);
       if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-        found.push({ ts: new Date(y, mo - 1, d).getTime(), year: y, label: `${d}/${mo}/${y}` });
+        found.push({ ts: new Date(y, mo - 1, d).getTime(), year: y, label: `${pad2(d)}/${pad2(mo)}/${y}` });
       }
     }
   }
