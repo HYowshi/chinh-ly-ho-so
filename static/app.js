@@ -1350,7 +1350,7 @@ document.addEventListener('input', (e) => {
 });
 
 // ---- KHUÔN 1: MLVB ----
-const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang', 'hop', 'so_hoso']);
+const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang', 'hop', 'so_hoso', 'so_tailieu']);
 function padTwoDigit(v) {
   const s = String(v ?? '').trim();
   const m = s.match(/^([1-9])([a-zA-ZđĐ]?)$/);
@@ -1549,11 +1549,12 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
   const tbody = document.getElementById('mlhsBody');
   const cols = tableColumns.mlhs;
   const tr = document.createElement('tr');
+  const MLHS_PAD_KEYS = new Set(['hop', 'so_hoso', 'so_trang', 'so_tailieu']);
   tr.innerHTML = cols.map(c => {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     const rawVal = data[c.key] || '';
-    const dispVal = (c.key === 'hop' || c.key === 'so_hoso') ? padTwoDigit(rawVal) : rawVal;
+    const dispVal = MLHS_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
@@ -1563,7 +1564,7 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
     if (!targetParent) autoResize(ta);
     ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
     const k = ta.dataset.k;
-    if (k === 'hop' || k === 'so_hoso') {
+    if (MLHS_PAD_KEYS.has(k)) {
       ta.addEventListener('blur', () => {
         const fmt = padTwoDigit(ta.value);
         if (fmt !== ta.value) {
@@ -1571,7 +1572,7 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
           autoResize(ta);
           saveLocal();
         }
-        scheduleDupCheck('mlhs');
+        if (k === 'hop' || k === 'so_hoso') scheduleDupCheck('mlhs');
       });
     }
   });
