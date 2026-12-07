@@ -1461,9 +1461,10 @@ def render_nhanhop2(data):
                 t_el.text = _clean_xml_text(part)
         return p
 
-    card_w = 5060
-    gap_w = 538
-    card_h = 6850  # ~121mm -> 2 rows + gap = 14060 < 15590 usable A4 height, guarantees exact 2x2 per page!
+    # Exact 8cm x 10cm label size (8cm = 4535 twips, 10cm = 5669 twips; 10mm = 567 twips gap)
+    card_w = 4535
+    gap_w = 567
+    card_h = 5669
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')
@@ -1501,27 +1502,27 @@ def render_nhanhop2(data):
             b.set(f'{W}space', '0')
             b.set(f'{W}color', '000000')
         tcMar = ET.SubElement(tcPr, f'{W}tcMar')
-        for side, val in (('top', '220'), ('bottom', '180'), ('left', '240'), ('right', '240')):
+        for side, val in (('top', '160'), ('bottom', '140'), ('left', '180'), ('right', '180')):
             m = ET.SubElement(tcMar, f'{W}{side}')
             m.set(f'{W}w', val)
             m.set(f'{W}type', 'dxa')
         va = ET.SubElement(tcPr, f'{W}vAlign')
         va.set(f'{W}val', 'center')
 
-        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 13.5, True)], 'center', sp_after=40))
-        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 12.5, True)], 'center', sp_after=100))
-        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 13.5, True)], 'center', sp_after=40))
-        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 12, True)], 'center', sp_after=240))
-        tc.append(_p_runs([(item.get('noi_dung', ''), 16, False)], 'center', sp_before=60, sp_after=260, line_mult=290))
+        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 12, True)], 'center', sp_after=30))
+        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 11, True)], 'center', sp_after=80))
+        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 11.5, True)], 'center', sp_after=30))
+        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 10.5, True)], 'center', sp_after=160))
+        tc.append(_p_runs([(item.get('noi_dung', ''), 13.5, False)], 'center', sp_before=40, sp_after=180, line_mult=270))
         tc.append(_p_runs([
-            ('Đơn vị bảo quản: ', 12, False),
-            (item.get('dvbq', ''), 15.5, True),
-        ], 'left', sp_after=140))
+            ('Đơn vị bảo quản: ', 11, False),
+            (item.get('dvbq', ''), 14, True),
+        ], 'left', sp_after=100))
         tc.append(_p_runs([
-            ('Cặp (hộp) số: ', 12, False),
-            (item.get('cap_so', ''), 25, True),
-        ], 'left', sp_after=220))
-        tc.append(_p_runs([(item.get('thbq', ''), 11.5, False)], 'center', sp_after=0))
+            ('Cặp (hộp) số: ', 11, False),
+            (item.get('cap_so', ''), 22, True),
+        ], 'left', sp_after=160))
+        tc.append(_p_runs([(item.get('thbq', ''), 10.5, False)], 'center', sp_after=0))
         return tc
 
     def _build_spacer_cell(w):
