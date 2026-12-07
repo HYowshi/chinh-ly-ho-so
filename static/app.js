@@ -4462,12 +4462,89 @@ document.getElementById('btnConfirmImportXlsx').onclick = () => {
   applyImportedXlsx(_pendingXlsxState.result, mode);
 };
 
+// ---- Unified Export Menu (PDF / Word / Excel) ----
+let _exportBusy = false;
+
+function closeExportDropdown() {
+  document.getElementById('exportDropdown')?.classList.add('hidden');
+  document.getElementById('btnExportMenu')?.setAttribute('aria-expanded', 'false');
+}
+
+function updateExportDropdownUI() {
+  const moldLbl = document.getElementById('exportDdMoldName');
+  if (moldLbl) moldLbl.textContent = MOLD_LABELS[currentMold] || currentMold;
+  const btnXls = document.getElementById('btnExportExcel');
+  const xlsHint = document.getElementById('exportExcelHint');
+  if (btnXls) {
+    const unsupported = currentMold === 'biahoso';
+    btnXls.disabled = unsupported;
+    if (xlsHint) {
+      xlsHint.textContent = unsupported
+        ? 'Bìa Hồ Sơ 4 mặt chỉ hỗ trợ PDF & Word'
+        : 'Bảng tính có đóng băng tiêu đề & căn cột sẵn';
+    }
+  }
+}
+
+document.getElementById('btnExportMenu')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const dd = document.getElementById('exportDropdown');
+  if (!dd) return;
+  const opening = dd.classList.contains('hidden');
+  if (opening) updateExportDropdownUI();
+  dd.classList.toggle('hidden', !opening);
+  document.getElementById('btnExportMenu')?.setAttribute('aria-expanded', opening ? 'true' : 'false');
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#exportMenuWrap')) closeExportDropdown();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeExportDropdown();
+});
+
+function setExportBusy(busy, label = 'Xuất File') {
+  _exportBusy = busy;
+  const btn = document.getElementById('btnExportMenu');
+  const lbl = document.getElementById('lblExportMenu');
+  if (btn) btn.disabled = busy;
+  if (lbl) lbl.textContent = busy ? label : 'Xuất File';
+}
+
+function resolveExportFilename(payload) {
+  const base = (currentDraftName || '').trim()
+    || (gsState?.connected && gsState?.activeSheet ? gsState.activeSheet : '')
+    || (payload && payload.filename)
+    || currentMold;
+  return String(base).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 90) || currentMold;
+}
+
+// ---- Export PDF (.pdf via high-fidelity A4 Print Engine) ----
+document.getElementById('btnExportPdf')?.addEventListener('click', () => {
+  closeExportDropdown();
+  const payload = collectPayload(currentMold);
+  const pdfName = resolveExportFilename(payload);
+  const prevTitle = document.title;
+  document.title = pdfName;
+  const restoreTitle = () => {
+    document.title = prevTitle;
+    window.removeEventListener('afterprint', restoreTitle);
+  };
+  window.addEventListener('afterprint', restoreTitle);
+  setTimeout(restoreTitle, 15000);
+  toast(`Đang mở hộp thoại lưu PDF ("${pdfName}.pdf") — chọn "Lưu dưới dạng PDF"!`);
+  triggerBrowserPrint();
+});
+
 // ---- Export Excel (.xlsx) ----
 document.getElementById('btnExportExcel').onclick = async () => {
+  closeExportDropdown();
+  if (_exportBusy) return;
   if (currentMold === 'biahoso') {
-    return toast('Bìa Hồ Sơ 4 mặt chỉ hỗ trợ Xuất Word (.docx) và In PDF!');
+    return toast('Bìa Hồ Sơ 4 mặt chỉ hỗ trợ Xuất Word (.docx) và Xuất PDF!');
   }
   const payload = collectPayload(currentMold);
+  payload.filename = resolveExportFilename(payload);
+  setExportBusy(true, 'Đang xuất Excel...');
   try {
     const res = await fetch(`/api/render_xlsx/${currentMold}`, {
       method: 'POST',
@@ -4478,24 +4555,32 @@ document.getElementById('btnExportExcel').onclick = async () => {
     const blob = await res.blob();
     const disp = res.headers.get('Content-Disposition') || '';
     const m = disp.match(/filename\*=UTF-8''(.+)/);
-    const fname = m ? decodeURIComponent(m[1]) : `${currentMold}.xlsx`;
+    const fname = m ? decodeURIComponent(m[1]) : `${payload.filename}.xlsx`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = fname;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
     toast(`Đã xuất file Excel: ${fname}`);
   } catch (err) {
     toast('Lỗi xuất Excel: ' + err.message);
+  } finally {
+    setExportBusy(false);
   }
 };
 
 // ---- Export Word (.docx) ----
 document.getElementById('btnExportWord').onclick = async () => {
+  closeExportDropdown();
+  if (_exportBusy) return;
   const payload = collectPayload(currentMold);
+  payload.filename = resolveExportFilename(payload);
   payload.orientation = getMoldOrientation(currentMold);
   payload.margins_cm = getPageMarginsCm();
+  setExportBusy(true, 'Đang xuất Word...');
   try {
     const res = await fetch(`/api/render/${currentMold}`, {
       method: 'POST',
@@ -4506,16 +4591,20 @@ document.getElementById('btnExportWord').onclick = async () => {
     const blob = await res.blob();
     const disp = res.headers.get('Content-Disposition') || '';
     const m = disp.match(/filename\*=UTF-8''(.+)/);
-    const fname = m ? decodeURIComponent(m[1]) : `${currentMold}.docx`;
+    const fname = m ? decodeURIComponent(m[1]) : `${payload.filename}.docx`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = fname;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    toast(`Đã xuất file ${fname}`);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(`Đã xuất file Word: ${fname}`);
   } catch (err) {
     toast('Lỗi xuất Word: ' + err.message);
+  } finally {
+    setExportBusy(false);
   }
 };
 

@@ -130,7 +130,9 @@ def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False):
         r_idx += 1
 
     # Header row
+    hdr_row = None
     if headers:
+        hdr_row = r_idx
         h_cells = [_cell_xml(r_idx, c_i, h, style_id=2) for c_i, h in enumerate(headers, start=1)]
         rows_xml.append(f'<row r="{r_idx}" ht="32" customHeight="1">{"".join(h_cells)}</row>')
         r_idx += 1
@@ -149,10 +151,17 @@ def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False):
         f'<mergeCells count="{len(merges)}">' + ''.join(f'<mergeCell ref="{m}"/>' for m in merges) + '</mergeCells>'
         if merges else ''
     )
+    freeze_xml = (
+        '<sheetViews><sheetView workbookViewId="0">'
+        f'<pane ySplit="{hdr_row}" topLeftCell="A{hdr_row + 1}" activePane="bottomLeft" state="frozen"/>'
+        '</sheetView></sheetViews>'
+        if hdr_row else ''
+    )
     ori = 'landscape' if landscape else 'portrait'
     sheet_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'{freeze_xml}'
         f'<cols>{cols_xml}</cols>'
         f'<sheetData>{"".join(rows_xml)}</sheetData>'
         f'{merge_xml}'

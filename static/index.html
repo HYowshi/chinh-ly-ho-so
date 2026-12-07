@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207i" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207n" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -75,14 +75,40 @@
           <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
           In
         </button>
-        <button class="btn btn-excel" id="btnExportExcel" title="Xuất file Excel (.xlsx)">
-          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
-          Excel
-        </button>
-        <button class="btn btn-export" id="btnExportWord" title="Xuất file Word chuẩn in (.docx)">
-          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Xuất Word
-        </button>
+        <div class="export-menu-wrap" id="exportMenuWrap">
+          <button class="btn btn-export" id="btnExportMenu" type="button" aria-haspopup="true" aria-expanded="false" title="Xuất file PDF, Word (.docx) hoặc Excel (.xlsx)">
+            <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span id="lblExportMenu">Xuất File</span>
+            <svg class="ic-xs" viewBox="0 0 24 24" style="width:13px;height:13px;margin-left:1px"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="export-dropdown hidden" id="exportDropdown" role="menu">
+            <div class="export-dd-head">
+              <span>Xuất khuôn:</span>
+              <b id="exportDdMoldName">Mục lục VB</b>
+            </div>
+            <button type="button" class="export-dd-item" id="btnExportPdf" role="menuitem">
+              <span class="export-dd-ic pdf">PDF</span>
+              <span class="export-dd-body">
+                <b>Xuất PDF (.pdf)</b>
+                <small>Chuẩn khổ giấy A4, giữ nguyên 100% bố cục</small>
+              </span>
+            </button>
+            <button type="button" class="export-dd-item" id="btnExportWord" role="menuitem">
+              <span class="export-dd-ic word">DOC</span>
+              <span class="export-dd-body">
+                <b>Xuất Word (.docx)</b>
+                <small>Sửa tiếp được trên Microsoft Word, khóa chuẩn A4</small>
+              </span>
+            </button>
+            <button type="button" class="export-dd-item" id="btnExportExcel" role="menuitem">
+              <span class="export-dd-ic excel">XLS</span>
+              <span class="export-dd-body">
+                <b>Xuất Excel (.xlsx)</b>
+                <small id="exportExcelHint">Bảng tính có đóng băng tiêu đề & căn cột sẵn</small>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </header>
@@ -1056,6 +1082,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207m"></script>
+  <script src="/static/app.js?v=20261207n"></script>
 </body>
 </html>
