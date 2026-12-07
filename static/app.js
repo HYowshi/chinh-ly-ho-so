@@ -4250,20 +4250,91 @@ async function loadPrintPreviewAndInfo() {
   }
 }
 
-document.getElementById('btnOpenPrint').onclick = () => {
-  openModal('modalPrint');
-  syncMarginInputsUI();
-  applyOrientationUI(currentMold);
-  try {
-    const savedMode = localStorage.getItem('chinhly_print_mode');
-    if (savedMode) {
-      const r = document.querySelector(`input[name="printMode"][value="${savedMode}"]`);
-      if (r) r.checked = true;
+function closePageSetupPopover() {
+  document.getElementById('pageSetupPopover')?.classList.add('hidden');
+}
+
+function syncPageSetupPopoverUI() {
+  const ori = getMoldOrientation(currentMold);
+  document.getElementById('btnPsPortrait')?.classList.toggle('active', ori !== 'landscape');
+  document.getElementById('btnPsLandscape')?.classList.toggle('active', ori === 'landscape');
+  const m = getPageMarginsCm();
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setV('psMarTop', m.top);
+  setV('psMarBottom', m.bottom);
+  setV('psMarLeft', m.left);
+  setV('psMarRight', m.right);
+}
+
+function triggerDirectPrint() {
+  closePageSetupPopover();
+  const payload = collectPayload(currentMold);
+  const pdfName = resolveExportFilename(payload);
+  const prevTitle = document.title;
+  document.title = pdfName;
+  const restoreTitle = () => {
+    document.title = prevTitle;
+    window.removeEventListener('afterprint', restoreTitle);
+  };
+  window.addEventListener('afterprint', restoreTitle);
+  setTimeout(restoreTitle, 15000);
+  triggerBrowserPrint();
+}
+
+// Phương án 1: Bấm "In" là mở thẳng hộp thoại In của trình duyệt (1 click!)
+document.getElementById('btnOpenPrint').onclick = triggerDirectPrint;
+
+document.getElementById('btnPageSetup')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById('pageSetupPopover');
+  if (!pop) return;
+  const opening = pop.classList.contains('hidden');
+  if (opening) syncPageSetupPopoverUI();
+  pop.classList.toggle('hidden', !opening);
+});
+
+['btnPsPortrait', 'btnPsLandscape'].forEach(id => {
+  document.getElementById(id)?.addEventListener('click', () => {
+    const ori = id === 'btnPsLandscape' ? 'landscape' : 'portrait';
+    moldOrientations[currentMold] = ori;
+    try { localStorage.setItem(ORIENT_STORE_KEY, JSON.stringify(moldOrientations)); } catch (_) {}
+    applyOrientationUI(currentMold);
+    if (['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
+      autoFitColumnWidths(currentMold, true);
     }
-  } catch (_) {}
-  updatePrintModeUI();
-  loadPrintPreviewAndInfo();
-};
+    syncPageSetupPopoverUI();
+    toast(ori === 'landscape' ? 'Đã chuyển khổ giấy Ngang (Landscape)' : 'Đã chuyển khổ giấy Dọc (Portrait)');
+  });
+});
+
+['psMarTop', 'psMarBottom', 'psMarLeft', 'psMarRight'].forEach(id => {
+  document.getElementById(id)?.addEventListener('change', () => {
+    const g = (elId, def) => {
+      const v = parseFloat(document.getElementById(elId)?.value);
+      return (!isNaN(v) && v >= 0.3 && v <= 5) ? v : def;
+    };
+    const next = {
+      top: g('psMarTop', 2.0),
+      bottom: g('psMarBottom', 2.0),
+      left: g('psMarLeft', 2.0),
+      right: g('psMarRight', 1.4),
+    };
+    try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(next)); } catch (_) {}
+    const mT = document.getElementById('marTop'); if (mT) mT.value = next.top;
+    const mB = document.getElementById('marBottom'); if (mB) mB.value = next.bottom;
+    const mL = document.getElementById('marLeft'); if (mL) mL.value = next.left;
+    const mR = document.getElementById('marRight'); if (mR) mR.value = next.right;
+  });
+});
+
+document.getElementById('btnPsPrintNow')?.addEventListener('click', triggerDirectPrint);
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#pageSetupWrap')) closePageSetupPopover();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePageSetupPopover();
+});
 
 document.getElementById('btnRefreshPreview').onclick = loadPrintPreviewAndInfo;
 
@@ -4295,6 +4366,7 @@ function buildCleanPrintClone(mold = currentMold) {
     const div = document.createElement('div');
     div.textContent = el.value || '';
     div.className = (el.className || '') + ' print-static-text';
+    if (el.dataset && el.dataset.k) div.dataset.k = el.dataset.k;
     div.style.cssText = el.style.cssText;
     div.style.height = 'auto';
     div.style.minHeight = '0';

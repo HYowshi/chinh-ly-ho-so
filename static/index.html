@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207q" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207r" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -68,10 +68,29 @@
       </div>
       <div class="v-sep"></div>
       <div class="action-cluster">
-        <button class="btn btn-print" id="btnOpenPrint" title="Xem trước & Xuất máy in (1 tờ / 2 mặt thủ công / Duplex)">
-          <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          In
-        </button>
+        <div class="page-setup-wrap" id="pageSetupWrap">
+          <button class="btn btn-print" id="btnOpenPrint" title="In trực tiếp trên trình duyệt (1 bấm in ngay)">
+            <svg class="ic-sm" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            In
+          </button>
+          <button class="btn btn-ghost btn-page-setup" id="btnPageSetup" type="button" title="Cài đặt khổ giấy (Dọc / Ngang) & lề in">⚙</button>
+          <div class="page-setup-popover hidden" id="pageSetupPopover">
+            <div class="ps-title">Khổ giấy & Lề in (A4)</div>
+            <div class="ps-lbl">Hướng giấy</div>
+            <div class="ps-ori-row">
+              <button type="button" class="ps-ori-btn" id="btnPsPortrait" data-ori="portrait">📄 Dọc (Portrait)</button>
+              <button type="button" class="ps-ori-btn" id="btnPsLandscape" data-ori="landscape">📃 Ngang (Landscape)</button>
+            </div>
+            <div class="ps-lbl" style="margin-top:6px">Lề giấy (cm)</div>
+            <div class="ps-mar-grid">
+              <label>Trên <input type="number" id="psMarTop" step="0.1" min="0.5" max="4" value="2.0" /></label>
+              <label>Dưới <input type="number" id="psMarBottom" step="0.1" min="0.5" max="4" value="2.0" /></label>
+              <label>Trái <input type="number" id="psMarLeft" step="0.1" min="0.5" max="4" value="2.0" /></label>
+              <label>Phải <input type="number" id="psMarRight" step="0.1" min="0.5" max="4" value="1.4" /></label>
+            </div>
+            <button type="button" class="btn btn-print btn-xs" id="btnPsPrintNow" style="width:100%;justify-content:center;margin-top:8px">🖨 Áp dụng & In ngay</button>
+          </div>
+        </div>
         <div class="export-menu-wrap" id="exportMenuWrap">
           <button class="btn btn-export" id="btnExportMenu" type="button" aria-haspopup="true" aria-expanded="false" title="Xuất file PDF, Word (.docx) hoặc Excel (.xlsx)">
             <svg class="ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -1101,6 +1120,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207q"></script>
+  <script src="/static/app.js?v=20261207r"></script>
 </body>
 </html>

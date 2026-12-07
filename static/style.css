@@ -422,6 +422,78 @@ body {
 .btn-export { background: #2563eb; color: #fff; padding: 7px 14px; }
 .btn-export:hover { background: #1d4ed8; }
 .export-menu-wrap { position: relative; display: inline-flex; }
+.page-setup-wrap { position: relative; display: inline-flex; align-items: center; gap: 3px; }
+.btn-page-setup {
+  padding: 6px 8px !important;
+  font-size: 13.5px !important;
+  line-height: 1;
+  color: #475569;
+  border: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+}
+.btn-page-setup:hover { background: #f1f5f9 !important; color: #0f172a; }
+.page-setup-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 256px;
+  padding: 12px 13px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 11px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ps-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.ps-lbl { font-size: 11px; font-weight: 700; color: #64748b; }
+.ps-ori-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ps-ori-btn {
+  padding: 6px 7px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ps-ori-btn:hover { background: #eff6ff; border-color: #93c5fd; }
+.ps-ori-btn.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.ps-mar-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ps-mar-grid label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #334155;
+  font-weight: 600;
+}
+.ps-mar-grid input {
+  width: 58px;
+  padding: 4px 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: center;
+}
 .export-dropdown {
   position: absolute;
   top: calc(100% + 6px);
@@ -2690,6 +2762,26 @@ body.col-resizing, body.col-resizing * {
   }
   .title-input, .bia-input, .bia-inline { border-color: transparent !important; background: transparent !important; }
   .word-table { width: 100% !important; table-layout: fixed !important; border-collapse: collapse !important; }
+  .word-table th, .word-table td {
+    word-break: normal !important;
+    overflow-wrap: break-word !important;
+    hyphens: none !important;
+  }
+  .word-table th .print-static-text {
+    word-break: normal !important;
+    overflow-wrap: break-word !important;
+  }
+  .word-table td .print-static-text[data-k="ngay_thang"],
+  .word-table td .print-static-text[data-k="so_trang"],
+  .word-table td .print-static-text[data-k="so_ban"],
+  .word-table td .print-static-text[data-k="tong_trang"],
+  .word-table td .print-static-text[data-k="ban_chinh_sao"],
+  .word-table td .print-static-text[data-k="hop"],
+  .word-table td .print-static-text[data-k="so_hoso"],
+  .word-table td .print-static-text[data-k="so_to"],
+  .word-table td .print-static-text[data-k="so_hop"] {
+    white-space: nowrap !important;
+  }
   .word-table thead { display: table-header-group; }
   .word-table tr { break-inside: avoid; page-break-inside: avoid; }
   .bia-frame { min-height: 175mm; }
