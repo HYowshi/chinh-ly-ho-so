@@ -1098,7 +1098,7 @@ def render_dangay(data):
         row.append(c1)
         tbl.append(row)
 
-    _set_page_setup(body, landscape=False, top=680, bottom=680, left=680, right=680)
+    _enforce_a4_margins(root, landscape=False, top=680, bottom=680, left=680, right=680)
     _rebuild_tbl_grid(tbl, [5273, 5273], tbl_ind=0, center_tbl=True)
 
     return _save_cloned_docx(entries, root)
@@ -1157,7 +1157,7 @@ def render_nhanhop(data):
         row.append(c1)
         tbl.append(row)
 
-    _set_page_setup(body, landscape=False, top=680, bottom=680, left=680, right=680)
+    _enforce_a4_margins(root, landscape=False, top=680, bottom=680, left=680, right=680)
     _rebuild_tbl_grid(tbl, [5273, 5273], tbl_ind=0, center_tbl=True)
 
     return _save_cloned_docx(entries, root)
