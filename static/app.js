@@ -1744,7 +1744,7 @@ function addNhanHopLabel(data = {}) {
   div.innerHTML = `
     <button class="btn-del-row dangay-del" title="Xóa nhãn">✕</button>
     <textarea rows="1" class="title-input" data-k="l1">${esc(data.l1 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH')}</textarea>
-    <textarea rows="1" class="title-input" data-k="l2">${esc(data.l2 ?? 'Phông số: 01')}</textarea>
+    <textarea rows="1" class="title-input" data-k="l2">${esc(data.l2 ?? 'Phông số: 24')}</textarea>
     <textarea rows="1" class="title-input" data-k="l3">${esc(data.l3 ?? 'ĐVBQ: 01-10')}</textarea>
     <textarea rows="1" class="title-input" data-k="l4">${esc(data.l4 ?? 'Hộp số: 01')}</textarea>
   `;
@@ -2117,7 +2117,7 @@ function applyPayload(mold, data) {
     };
     fillBiaBlock('#sheet-bia .bia-top', data.top_lines, defTop);
     fillBiaBlock('#sheet-bia .bia-mid', data.mid_lines, defMid);
-    if (data.phong_so !== undefined) document.getElementById('bia_phong').value = data.phong_so;
+    document.getElementById('bia_phong').value = (data.phong_so && String(data.phong_so).trim() && String(data.phong_so).trim() !== '01') ? data.phong_so : '24';
     if (data.mlhs !== undefined) document.getElementById('bia_mlhs').value = data.mlhs;
     if (data.so_trang !== undefined) document.getElementById('bia_trang').value = data.so_trang;
     if (data.thoi_han !== undefined) document.getElementById('bia_thoihan').value = data.thoi_han;
@@ -2149,7 +2149,7 @@ function applyPayload(mold, data) {
       bhs_td3: data.td3 ?? '',
       bhs_td4: data.td4 ?? '',
       bhs_td5: data.td5 ?? '',
-      bhs_phong_so: data.phong_so ?? '',
+      bhs_phong_so: (data.phong_so !== undefined && String(data.phong_so).trim() !== '') ? data.phong_so : '24',
       bhs_muc_luc_so: data.muc_luc_so ?? '',
       bhs_ho_so_so: data.ho_so_so ?? '',
       bhs_so_tai_lieu: data.so_tai_lieu ?? '',
@@ -2401,7 +2401,7 @@ document.getElementById('btnAddRow').onclick = () => {
     if (isNhanHop) {
       addNhanHopLabel({
         l1: dgCell.querySelector('[data-k="l1"]')?.value || 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH',
-        l2: dgCell.querySelector('[data-k="l2"]')?.value || 'Phông số: 01',
+        l2: dgCell.querySelector('[data-k="l2"]')?.value || 'Phông số: 24',
         l3: dgCell.querySelector('[data-k="l3"]')?.value || 'ĐVBQ: ...',
         l4: `Hộp số: ${nextNum}`,
       });
