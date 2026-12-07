@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207ag" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207ah" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -67,6 +67,10 @@
         <button class="btn btn-save" id="btnSaveDraft" title="Lưu bản hiện tại (Ctrl+S)">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
           Lưu
+        </button>
+        <button class="btn btn-ghost btn-app-settings" id="btnOpenAppSettings" type="button" title="Cài đặt quy tắc viết tắt (0=BC, 1=BS...), giá trị mặc định & tự động chuẩn hóa">
+          <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Cài đặt</span>
         </button>
       </div>
       <div class="v-sep"></div>
@@ -1275,7 +1279,118 @@
     </div>
   </div>
 
+  <!-- MODAL: APP SETTINGS (SHORTHAND RULES, DEFAULTS, AUTO-FORMAT) -->
+  <div id="modalAppSettings" class="modal hidden">
+    <div class="modal-box set-modal-box">
+      <div class="set-head">
+        <div class="set-head-left">
+          <span class="modal-icon-circle blue">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </span>
+          <div>
+            <h3 class="modal-title" style="margin:0;font-size:15.5px">Cài đặt hệ thống &amp; Quy tắc nhập liệu</h3>
+            <div class="set-sub">Tùy chỉnh các thông số mặc định và quy tắc viết tắt tự động</div>
+          </div>
+        </div>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalAppSettings')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="set-body">
+        <!-- Section 1: Shorthand Rules -->
+        <div class="set-section">
+          <div class="set-sec-head">
+            <div>
+              <div class="set-sec-title">1. Quy tắc viết tắt tự động (vd: 0 → BC, 1 → BS)</div>
+              <div class="set-sec-desc">Gõ mã ngắn trong ô sẽ tự đổi sang giá trị đầy đủ theo phạm vi chọn</div>
+            </div>
+            <button type="button" id="btnAddShorthandRule" class="btn btn-outline btn-xs">+ Thêm quy tắc</button>
+          </div>
+          <div class="set-rules-head">
+            <span>Gõ mã</span>
+            <span></span>
+            <span>Đổi thành</span>
+            <span>Áp dụng cho</span>
+            <span></span>
+          </div>
+          <div id="setRulesList" class="set-rules-list"></div>
+        </div>
+
+        <!-- Section 2: Hardcoded Defaults -->
+        <div class="set-section">
+          <div class="set-sec-title">2. Giá trị mặc định cho hồ sơ &amp; dòng mới</div>
+          <div class="set-grid-2">
+            <label class="set-field">
+              <span>Phông số mặc định</span>
+              <input type="text" id="setDefPhong" class="modal-input" placeholder="24" />
+            </label>
+            <label class="set-field">
+              <span>Thời hạn bảo quản mặc định</span>
+              <input type="text" id="setDefThoiHan" class="modal-input" placeholder="Vĩnh viễn" />
+            </label>
+            <label class="set-field">
+              <span>Bản chính/Bản sao mặc định</span>
+              <input type="text" id="setDefBcBs" class="modal-input" placeholder="BC" />
+            </label>
+            <label class="set-field">
+              <span>Tác giả mặc định (Mục lục VB)</span>
+              <input type="text" id="setDefTacGia" class="modal-input" placeholder="(Để trống nếu không tự điền)" />
+            </label>
+            <label class="set-field">
+              <span>Chu kỳ nhiệm kỳ tự động (năm)</span>
+              <input type="number" id="setTermYears" class="modal-input" min="1" max="20" step="1" value="5" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Section 3: Auto-normalization toggles -->
+        <div class="set-section">
+          <div class="set-sec-title">3. Tự động chuẩn hóa khi nhập liệu</div>
+          <div class="set-toggles-grid">
+            <label class="set-chk-card">
+              <input type="checkbox" id="setAutoZeroPad" checked />
+              <div>
+                <b>Tự thêm số 0 cho số 1–9 (1 → 01)</b>
+                <small>Áp dụng cho Số trang, Số bản, Hộp, Số HS, Số tờ...</small>
+              </div>
+            </label>
+            <label class="set-chk-card">
+              <input type="checkbox" id="setAutoFormatDate" checked />
+              <div>
+                <b>Tự chuẩn hóa ngày (dd/mm/yyyy)</b>
+                <small>Tự chuyển 5/1/24, 05012024 → 05/01/2024 khi rời ô</small>
+              </div>
+            </label>
+            <label class="set-chk-card">
+              <input type="checkbox" id="setAutoCalcTotal" checked />
+              <div>
+                <b>Tự tính Tổng số trang</b>
+                <small>Tự động nhân Số trang × Số bản trên Mục lục VB</small>
+              </div>
+            </label>
+            <label class="set-chk-card">
+              <input type="checkbox" id="setAutoUpperTitle" checked />
+              <div>
+                <b>Tự viết hoa tiêu đề chính</b>
+                <small>Tự động viết HOA các dòng tiêu đề lớn khi rời ô</small>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-foot">
+        <button type="button" id="btnResetAppSettings" class="set-reset-btn" title="Đặt lại toàn bộ quy tắc & thông số về mặc định ban đầu">↺ Khôi phục cài đặt gốc</button>
+        <div class="set-foot-right">
+          <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('modalAppSettings')">Đóng</button>
+          <button type="button" id="btnSaveAppSettings" class="btn btn-primary btn-xs">✓ Lưu cài đặt</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207ag"></script>
+  <script src="/static/app.js?v=20261207ah"></script>
 </body>
 </html>

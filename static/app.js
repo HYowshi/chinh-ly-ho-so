@@ -100,7 +100,91 @@ document.addEventListener('mousedown', (e) => {
 });
 
 // ---- Word-Style Formatting Helpers (Works on BOTH Header lines AND Table cells!) ----
+// ================= APP SETTINGS (SHORTHAND RULES, DEFAULTS, AUTO-FORMAT) =================
+const APP_SETTINGS_KEY = 'clhs_app_settings_v1';
+const DEFAULT_APP_SETTINGS = {
+  shorthandRules: [
+    { from: '0', to: 'BC', scope: 'ban_chinh_sao' },
+    { from: '1', to: 'BS', scope: 'ban_chinh_sao' },
+    { from: 'bc', to: 'BC', scope: 'ban_chinh_sao' },
+    { from: 'bs', to: 'BS', scope: 'ban_chinh_sao' },
+  ],
+  defaultPhong: '24',
+  defaultThoiHan: 'Vĩnh viễn',
+  defaultBcBs: 'BC',
+  defaultTacGia: '',
+  termYears: 5,
+  autoZeroPad: true,
+  autoFormatDate: true,
+  autoCalcTotalPages: true,
+  autoUpperTitle: true,
+};
+
+function loadAppSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(APP_SETTINGS_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return {
+        ...DEFAULT_APP_SETTINGS,
+        ...raw,
+        shorthandRules: Array.isArray(raw.shorthandRules)
+          ? raw.shorthandRules.map(r => ({
+              from: String(r?.from ?? '').trim(),
+              to: String(r?.to ?? '').trim(),
+              scope: String(r?.scope || 'ban_chinh_sao'),
+            })).filter(r => r.from !== '' && r.to !== '')
+          : DEFAULT_APP_SETTINGS.shorthandRules.map(r => ({ ...r })),
+      };
+    }
+  } catch (_) {}
+  return {
+    ...DEFAULT_APP_SETTINGS,
+    shorthandRules: DEFAULT_APP_SETTINGS.shorthandRules.map(r => ({ ...r })),
+  };
+}
+
+let appSettings = loadAppSettings();
+
+function saveAppSettingsToStorage() {
+  try { localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(appSettings)); } catch (_) {}
+}
+
+function applyShorthandRules(val, colKey, isBlur = false) {
+  const raw = String(val ?? '');
+  const trimmed = raw.trim();
+  if (!trimmed) return raw;
+  const low = trimmed.toLowerCase();
+  for (const rule of (appSettings.shorthandRules || [])) {
+    if (!rule.from) continue;
+    const scopeMatch = rule.scope === 'all' || rule.scope === colKey;
+    if (!scopeMatch) continue;
+    // On live typing (not blur), only trigger exact single-char/numeric shorthands on ban_chinh_sao;
+    // on blur, trigger all matching shorthands cleanly (case-insensitive)
+    if (!isBlur) {
+      if (colKey === 'ban_chinh_sao' && trimmed === rule.from) return rule.to;
+    } else {
+      if (low === rule.from.toLowerCase()) return rule.to;
+    }
+  }
+  return raw;
+}
+
+// Global delegated shorthand expansion on blur for all table cells (tac_gia, ghi_chu, thoi_han, all)
+document.addEventListener('focusout', (e) => {
+  const el = e.target;
+  if (!el || (el.tagName !== 'TEXTAREA' && el.tagName !== 'INPUT')) return;
+  const k = el.dataset?.k;
+  if (!k || k === 'ban_chinh_sao') return;
+  const next = applyShorthandRules(el.value, k, true);
+  if (next !== el.value) {
+    el.value = next;
+    if (el.tagName === 'TEXTAREA') autoResize(el);
+    saveLocal();
+  }
+});
+
 function isAutoUpperTitle(el) {
+  if (!appSettings.autoUpperTitle) return false;
   return Boolean(el) && !el.classList.contains('no-upper') &&
     (Boolean(el.closest('.paper-titles')) || el.classList.contains('bia-input'));
 }
@@ -874,6 +958,7 @@ function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 function normalizeDate(raw) {
   let s = String(raw || '').trim();
   if (!s) return '';
+  if (typeof appSettings !== 'undefined' && !appSettings.autoFormatDate) return s;
   // Strip accidental leading/trailing slashes, dots, dashes, commas
   const trimmed = s.replace(/^[/.\-\\,\s]+|[/.\-\\,\s]+$/g, '');
   if (!trimmed) return '';
@@ -1950,6 +2035,7 @@ document.addEventListener('input', (e) => {
 const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang', 'hop', 'so_hoso', 'so_tailieu', 'so_to', 'so_hop', 'so_dvbq']);
 function padTwoDigit(v) {
   const s = String(v ?? '').trim();
+  if (typeof appSettings !== 'undefined' && !appSettings.autoZeroPad) return s;
   const m = s.match(/^([1-9])([a-zA-ZđĐ]?)$/);
   return m ? ('0' + m[1] + m[2]) : s;
 }
@@ -1995,6 +2081,7 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     }
     if (ta.dataset.k === 'so_trang' || ta.dataset.k === 'so_ban') {
       const recalcTongTrang = () => {
+        if (!appSettings.autoCalcTotalPages) return;
         const totEl = tr.querySelector('[data-k="tong_trang"]');
         if (!totEl) return;
         const stRaw = String(tr.querySelector('[data-k="so_trang"]')?.value || '').trim();
@@ -2026,10 +2113,8 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     }
     if (ta.dataset.k === 'ban_chinh_sao') {
       const normBcBs = (el, onBlur = false) => {
-        const v = el.value.trim();
-        if (v === '0') el.value = 'BC';
-        else if (v === '1') el.value = 'BS';
-        else if (onBlur && (v.toLowerCase() === 'bc' || v.toLowerCase() === 'bs')) el.value = v.toUpperCase();
+        const next = applyShorthandRules(el.value, 'ban_chinh_sao', onBlur);
+        if (next !== el.value) el.value = next;
       };
       ta.addEventListener('input', () => { normBcBs(ta, false); autoResize(ta); });
       ta.addEventListener('blur', () => { normBcBs(ta, true); autoResize(ta); saveLocal(); });
@@ -2048,9 +2133,9 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
           so_ky_hieu: '',
           ngay_thang: cur.ngay_thang || '',
           trich_yeu: '',
-          tac_gia: cur.tac_gia || '',
+          tac_gia: cur.tac_gia || appSettings.defaultTacGia || '',
           so_trang: cur.so_trang || '',
-          ban_chinh_sao: cur.ban_chinh_sao || 'BC',
+          ban_chinh_sao: cur.ban_chinh_sao || appSettings.defaultBcBs || 'BC',
           so_ban: cur.so_ban || '',
           tong_trang: '',
           ghi_chu: '',
@@ -2272,7 +2357,7 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   } else {
     tr.innerHTML = cols.map(c => {
       const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
-      const rawVal = (c.key === 'thoi_han' && data[c.key] === undefined) ? 'Vĩnh viễn' : (data[c.key] || '');
+      const rawVal = (c.key === 'thoi_han' && data[c.key] === undefined) ? (appSettings.defaultThoiHan || 'Vĩnh viễn') : (data[c.key] || '');
       const dispVal = BK_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
       return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
     }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
@@ -2389,7 +2474,7 @@ function addNhanHop2Label(data = {}) {
         <input class="nh2-inline nh2-capso" data-k="cap_so" value="${esc(capVal)}" />
       </div>
     </div>
-    <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? 'THBQ: Vĩnh viễn')}</textarea>
+    <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? `THBQ: ${appSettings.defaultThoiHan || 'Vĩnh viễn'}`)}</textarea>
   `;
   grid.appendChild(div);
   div.querySelectorAll('textarea').forEach(ta => {
@@ -3354,13 +3439,14 @@ function extractDatesFromCellText(raw) {
 
 function detectTermRange(minYear, maxYear) {
   if (!minYear || !maxYear) return '';
+  const span = Math.max(1, Math.min(20, parseInt(appSettings.termYears, 10) || 5));
   let start, end;
-  if (maxYear % 5 === 0 && minYear < maxYear) {
-    start = maxYear - 5;
+  if (maxYear % span === 0 && minYear < maxYear) {
+    start = maxYear - span;
     end = maxYear;
   } else {
-    start = Math.floor(minYear / 5) * 5;
-    end = start + 5;
+    start = Math.floor(minYear / span) * span;
+    end = start + span;
   }
   return `${start}–${end}`;
 }
@@ -8333,3 +8419,107 @@ async function initGoogleSheets() {
   });
   initGoogleSheets();
 })();
+
+
+// ================= APP SETTINGS MODAL UI CONTROLLER =================
+const SHORTHAND_SCOPES = [
+  { val: 'ban_chinh_sao', label: 'Bản chính / Bản sao' },
+  { val: 'tac_gia', label: 'Tác giả' },
+  { val: 'ghi_chu', label: 'Ghi chú' },
+  { val: 'thoi_han', label: 'Thời hạn bảo quản' },
+  { val: 'all', label: 'Mọi ô trong bảng' },
+];
+
+function createSettingsRuleRowHtml(rule = { from: '', to: '', scope: 'ban_chinh_sao' }) {
+  const opts = SHORTHAND_SCOPES.map(sc =>
+    `<option value="${sc.val}" ${sc.val === rule.scope ? 'selected' : ''}>${esc(sc.label)}</option>`
+  ).join('');
+  return `<div class="set-rule-row">
+    <input type="text" class="set-rule-from" value="${esc(rule.from || '')}" placeholder="vd: 0" />
+    <span class="set-rule-arrow">→</span>
+    <input type="text" class="set-rule-to" value="${esc(rule.to || '')}" placeholder="vd: BC" />
+    <select class="set-rule-scope">${opts}</select>
+    <button type="button" class="set-rule-del" title="Xóa quy tắc này">×</button>
+  </div>`;
+}
+
+function renderAppSettingsModalUI() {
+  const listEl = document.getElementById('setRulesList');
+  if (listEl) {
+    const rules = (appSettings.shorthandRules && appSettings.shorthandRules.length)
+      ? appSettings.shorthandRules
+      : [{ from: '', to: '', scope: 'ban_chinh_sao' }];
+    listEl.innerHTML = rules.map(createSettingsRuleRowHtml).join('');
+  }
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+  const setC = (id, b) => { const el = document.getElementById(id); if (el) el.checked = Boolean(b); };
+  setV('setDefPhong', appSettings.defaultPhong);
+  setV('setDefThoiHan', appSettings.defaultThoiHan);
+  setV('setDefBcBs', appSettings.defaultBcBs);
+  setV('setDefTacGia', appSettings.defaultTacGia);
+  setV('setTermYears', appSettings.termYears);
+  setC('setAutoZeroPad', appSettings.autoZeroPad);
+  setC('setAutoFormatDate', appSettings.autoFormatDate);
+  setC('setAutoCalcTotal', appSettings.autoCalcTotalPages);
+  setC('setAutoUpperTitle', appSettings.autoUpperTitle);
+}
+
+document.getElementById('btnOpenAppSettings')?.addEventListener('click', () => {
+  renderAppSettingsModalUI();
+  openModal('modalAppSettings');
+});
+
+document.getElementById('btnAddShorthandRule')?.addEventListener('click', () => {
+  const listEl = document.getElementById('setRulesList');
+  if (!listEl) return;
+  listEl.insertAdjacentHTML('beforeend', createSettingsRuleRowHtml({ from: '', to: '', scope: 'ban_chinh_sao' }));
+  listEl.lastElementChild?.querySelector('.set-rule-from')?.focus();
+});
+
+document.getElementById('setRulesList')?.addEventListener('click', (e) => {
+  const del = e.target.closest('.set-rule-del');
+  if (!del) return;
+  del.closest('.set-rule-row')?.remove();
+});
+
+document.getElementById('btnSaveAppSettings')?.addEventListener('click', () => {
+  const rules = [];
+  document.querySelectorAll('#setRulesList .set-rule-row').forEach(row => {
+    const from = (row.querySelector('.set-rule-from')?.value || '').trim();
+    const to = (row.querySelector('.set-rule-to')?.value || '').trim();
+    const scope = row.querySelector('.set-rule-scope')?.value || 'ban_chinh_sao';
+    if (from && to) rules.push({ from, to, scope });
+  });
+  const getV = (id, def) => {
+    const v = (document.getElementById(id)?.value || '').trim();
+    return v !== '' ? v : def;
+  };
+  const getC = (id) => Boolean(document.getElementById(id)?.checked);
+
+  appSettings = {
+    shorthandRules: rules,
+    defaultPhong: getV('setDefPhong', '24'),
+    defaultThoiHan: getV('setDefThoiHan', 'Vĩnh viễn'),
+    defaultBcBs: getV('setDefBcBs', 'BC'),
+    defaultTacGia: (document.getElementById('setDefTacGia')?.value || '').trim(),
+    termYears: Math.max(1, Math.min(20, parseInt(document.getElementById('setTermYears')?.value || '5', 10) || 5)),
+    autoZeroPad: getC('setAutoZeroPad'),
+    autoFormatDate: getC('setAutoFormatDate'),
+    autoCalcTotalPages: getC('setAutoCalcTotal'),
+    autoUpperTitle: getC('setAutoUpperTitle'),
+  };
+  saveAppSettingsToStorage();
+  closeModal('modalAppSettings');
+  toast(`✓ Đã lưu cài đặt (${rules.length} quy tắc viết tắt)!`);
+});
+
+document.getElementById('btnResetAppSettings')?.addEventListener('click', () => {
+  if (!confirm('Khôi phục toàn bộ quy tắc viết tắt, giá trị mặc định và tự động chuẩn hóa về cài đặt gốc ban đầu?')) return;
+  appSettings = {
+    ...DEFAULT_APP_SETTINGS,
+    shorthandRules: DEFAULT_APP_SETTINGS.shorthandRules.map(r => ({ ...r })),
+  };
+  try { localStorage.removeItem(APP_SETTINGS_KEY); } catch (_) {}
+  renderAppSettingsModalUI();
+  toast('↺ Đã khôi phục toàn bộ cài đặt về mặc định gốc!');
+});
