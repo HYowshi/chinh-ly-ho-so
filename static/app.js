@@ -6000,12 +6000,21 @@ function gsUpdateTopbarUI() {
   btn.classList.toggle('connected', gsState.connected && !!gsState.activeSheet);
   btn.classList.toggle('syncing', gsState.syncing);
   if (gsState.connected && gsState.activeSheet) {
-    const shortName = gsState.activeSheet.length > 16 ? gsState.activeSheet.slice(0, 15) + '…' : gsState.activeSheet;
-    lbl.textContent = gsState.syncing ? `Đang đồng bộ…` : `Sheets · ${shortName}`;
+    const sObj = (gsState.sheets || []).find(s => s.name === gsState.activeSheet);
+    const hex = gsNormHex(sObj?.tab_color);
+    const tabDot = hex ? `<span class="gs-btn-tab-dot" style="background:${hex}"></span>` : '';
+    if (gsState.syncing) {
+      lbl.innerHTML = `<span>Đang đồng bộ…</span>`;
+    } else {
+      lbl.innerHTML = `<span>Sheets</span><span class="gs-btn-sep"></span>${tabDot}<span class="gs-btn-tab">${esc(gsState.activeSheet)}</span>`;
+    }
+    btn.title = `Google Sheets: ${gsState.spreadsheetName || 'Đã kết nối'}\nTab đang chọn: ${gsState.activeSheet}`;
   } else if (gsState.connected) {
-    lbl.textContent = 'Sheets (Chọn Tab)';
+    lbl.innerHTML = `<span>Sheets</span><span class="gs-btn-sep"></span><span class="gs-btn-tab" style="color:#64748b">Chọn Tab</span>`;
+    btn.title = `Google Sheets: ${gsState.spreadsheetName || 'Đã kết nối'} — Bấm để chọn Tab`;
   } else {
     lbl.textContent = 'Google Sheets';
+    btn.title = 'Kết nối Google Sheets đồng bộ 2 chiều (Đa người nhập)';
   }
 }
 

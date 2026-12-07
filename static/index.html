@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261207y" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207z" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -53,9 +53,12 @@
     <div class="topbar-actions">
       <div class="action-cluster">
         <button class="btn btn-gsheets" id="btnOpenGSheets" title="Kết nối Google Sheets đồng bộ 2 chiều (Đa người nhập)">
-          <span class="gs-dot" id="gsStatusDot"></span>
-          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
-          <span id="gsBtnLabel">Google Sheets</span>
+          <span class="gs-btn-ico-wrap">
+            <svg class="gs-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            <span class="gs-dot" id="gsStatusDot"></span>
+          </span>
+          <span class="gs-btn-text" id="gsBtnLabel">Google Sheets</span>
+          <svg class="gs-btn-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <button class="btn btn-ghost" id="btnOpenDrafts" title="Quản lý các bản đã lưu">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
@@ -1246,6 +1249,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207y"></script>
+  <script src="/static/app.js?v=20261207z"></script>
 </body>
 </html>
