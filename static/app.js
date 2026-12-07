@@ -2028,7 +2028,20 @@ function applyPayload(mold, data) {
     const tbody = document.getElementById('bkBody');
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const rows = data.rows && data.rows.length ? data.rows : [{ is_group: true, ten_dvbq: 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH' }, {}, {}, {}];
+    const DEFAULT_BK_ROWS = [
+      { is_group: true, ten_dvbq: 'I. TÀI LIỆU ĐẠI HỘI ĐẢNG BỘ TỈNH' },
+      {},
+      { is_group: true, ten_dvbq: 'II. HỒ SƠ CÁC HỘI NGHỊ CỦA TỈNH ỦY' },
+      {},
+      { is_group: true, ten_dvbq: 'III. TÀI LIỆU TỈNH ỦY PHÁT HÀNH' },
+      {},
+    ];
+    const isOldBlankBkDefault = Array.isArray(data.rows) && data.rows.length > 0 &&
+      data.rows.every((r, idx) =>
+        (idx === 0 && r && r.is_group && String(r.ten_dvbq || '').trim() === 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH') ||
+        (idx > 0 && r && !r.is_group && !Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== ''))
+      );
+    const rows = (data.rows && data.rows.length && !isOldBlankBkDefault) ? data.rows : DEFAULT_BK_ROWS;
     rows.forEach(r => addBkRow(r, false, frag));
     tbody.appendChild(frag);
     batchAutoResize(tbody);
