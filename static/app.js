@@ -1350,10 +1350,11 @@ document.addEventListener('input', (e) => {
 });
 
 // ---- KHUÔN 1: MLVB ----
-const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang']);
+const TWO_DIGIT_MLVB_KEYS = new Set(['so_trang', 'so_ban', 'tong_trang', 'hop', 'so_hoso']);
 function padTwoDigit(v) {
   const s = String(v ?? '').trim();
-  return (/^\d$/.test(s) && s !== '0') ? ('0' + s) : s;
+  const m = s.match(/^([1-9])([a-zA-ZđĐ]?)$/);
+  return m ? ('0' + m[1] + m[2]) : s;
 }
 
 function renumberMlvbs() {
@@ -1551,7 +1552,9 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
   tr.innerHTML = cols.map(c => {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
-    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(data[c.key] || '')}</textarea></td>`;
+    const rawVal = data[c.key] || '';
+    const dispVal = (c.key === 'hop' || c.key === 'so_hoso') ? padTwoDigit(rawVal) : rawVal;
+    return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
   applyRowStyles(tr, data);
@@ -1559,6 +1562,18 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
   textareas.forEach(ta => {
     if (!targetParent) autoResize(ta);
     ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+    const k = ta.dataset.k;
+    if (k === 'hop' || k === 'so_hoso') {
+      ta.addEventListener('blur', () => {
+        const fmt = padTwoDigit(ta.value);
+        if (fmt !== ta.value) {
+          ta.value = fmt;
+          autoResize(ta);
+          saveLocal();
+        }
+        scheduleDupCheck('mlhs');
+      });
+    }
   });
   const lastCell = textareas[textareas.length - 1];
   if (lastCell) {
