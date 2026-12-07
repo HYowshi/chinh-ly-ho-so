@@ -3393,12 +3393,8 @@ body.col-resizing, body.col-resizing * {
   }
 }
 
-/* PRINT STYLES — @page margin:0 (NO !important — Blink ignores !important inside @page!) */
+/* PRINT STYLES — @page is managed dynamically by #dynamicPrintPage in app.js so Paper Size & Layout stay 100% synced! */
 #printStageRoot { display: none; }
-@page {
-  size: A4 portrait;
-  margin: 0;
-}
 @media print {
   html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
   body.printing-stage > *:not(#printStageRoot) { display: none !important; }
@@ -3492,6 +3488,18 @@ body.col-resizing, body.col-resizing * {
     min-height: 100mm !important;
     max-height: 100mm !important;
     padding: 10px 11px 9px !important;
+  }
+}
+@media print and (orientation: landscape) {
+  .paper-nh2 .nh2-grid {
+    grid-template-columns: 80mm 80mm 80mm !important;
+    gap: 3mm 10mm !important;
+  }
+}
+@media print and (orientation: portrait) {
+  .paper-nh2 .nh2-grid {
+    grid-template-columns: 80mm 80mm !important;
+    gap: 10mm 10mm !important;
   }
 }
 

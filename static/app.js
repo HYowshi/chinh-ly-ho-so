@@ -4690,8 +4690,9 @@ function setPrintPageOrientation(landscape) {
   if (!st) {
     st = document.createElement('style');
     st.id = 'dynamicPrintPage';
-    document.head.appendChild(st);
   }
+  // Always keep #dynamicPrintPage as the LAST stylesheet in <head> so @page Layout & Paper Size win 100%
+  document.head.appendChild(st);
   const m = getPageMarginsCm();
   const p = getPagePaperSize();
   const showPageNum = getMoldPageNumbers(currentMold);
