@@ -3475,7 +3475,25 @@ body.col-resizing, body.col-resizing * {
   }
   .word-table thead { display: table-header-group; }
   .word-table tr { break-inside: avoid; page-break-inside: avoid; }
-  .bia-frame { min-height: 175mm; }
+  .bia-frame { min-height: 170mm; }
+  .paper-nh2,
+  .paper-nh2.paper-landscape {
+    padding: 0 !important;
+  }
+  .paper-nh2 .nh2-grid {
+    gap: 6mm 7mm !important;
+  }
+  .paper-nh2 .nh2-card {
+    min-height: 120mm !important;
+    padding: 10px 11px 9px !important;
+  }
+  .paper-nh2.paper-landscape .nh2-grid {
+    gap: 5mm 6mm !important;
+  }
+  .paper-nh2.paper-landscape .nh2-card {
+    min-height: 82mm !important;
+    padding: 7px 8px 6px !important;
+  }
 }
 
 
