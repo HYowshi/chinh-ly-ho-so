@@ -1683,7 +1683,7 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   } else {
     tr.innerHTML = cols.map(c => {
       const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
-      const rawVal = data[c.key] || '';
+      const rawVal = (c.key === 'thoi_han' && data[c.key] === undefined) ? 'Vĩnh viễn' : (data[c.key] || '');
       const dispVal = BK_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
       return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
     }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
@@ -1800,7 +1800,7 @@ function addNhanHop2Label(data = {}) {
         <input class="nh2-inline nh2-capso" data-k="cap_so" value="${esc(capVal)}" />
       </div>
     </div>
-    <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? 'THBQ: 10 năm ĐG, 05 năm ĐG')}</textarea>
+    <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? 'THBQ: Vĩnh viễn')}</textarea>
   `;
   grid.appendChild(div);
   div.querySelectorAll('textarea').forEach(ta => {
@@ -2032,7 +2032,7 @@ function applyPayload(mold, data) {
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 14, align: 'center' },
       { text: data.title2 ?? 'Đảng ủy Khối các cơ quan tỉnh Đồng Nai', bold: true, size: 14, align: 'center', no_upper: true },
-      { text: data.title3 ?? 'Mã phông mẫu KCCQ | Mục lục số 02 | 70 năm', bold: false, size: 13, align: 'center', no_upper: true },
+      { text: data.title3 ?? 'Mã phông 24 | Mục lục số 01 | Vĩnh viễn', bold: false, size: 13, align: 'center', no_upper: true },
     ];
     renderTitles('sheet-mlhs', data.titles, defT);
     document.querySelectorAll('#sheet-mlhs .paper-titles .title-input').forEach((ta, idx) => {
@@ -2138,7 +2138,7 @@ function applyPayload(mold, data) {
     document.getElementById('bia_phong').value = (data.phong_so && String(data.phong_so).trim() && String(data.phong_so).trim() !== '01') ? data.phong_so : '24';
     if (data.mlhs !== undefined) document.getElementById('bia_mlhs').value = data.mlhs;
     if (data.so_trang !== undefined) document.getElementById('bia_trang').value = data.so_trang;
-    if (data.thoi_han !== undefined) document.getElementById('bia_thoihan').value = data.thoi_han;
+    document.getElementById('bia_thoihan').value = (data.thoi_han !== undefined && String(data.thoi_han).trim() !== '') ? data.thoi_han : 'Vĩnh viễn';
   } else if (mold === 'dangay') {
     document.getElementById('dangayGrid').innerHTML = '';
     const labels = data.labels && data.labels.length ? data.labels : [
@@ -2174,7 +2174,7 @@ function applyPayload(mold, data) {
       bhs_so_trang: data.so_trang ?? '',
       bhs_bat_dau: data.bat_dau ?? '',
       bhs_ket_thuc: data.ket_thuc ?? '',
-      bhs_thoi_han: data.thoi_han ?? '',
+      bhs_thoi_han: (data.thoi_han !== undefined && String(data.thoi_han).trim() !== '') ? data.thoi_han : 'Vĩnh viễn',
       bhs_ct_so_trang: data.ct_so_trang ?? '',
       bhs_ct_bang_chu: data.ct_bang_chu ?? '',
       bhs_ct_tu: data.ct_tu ?? '',
@@ -2399,7 +2399,7 @@ document.getElementById('btnAddRow').onclick = () => {
       noi_dung: refCard?.querySelector('[data-k="noi_dung"]')?.value ?? '',
       dvbq: refCard?.querySelector('[data-k="dvbq"]')?.value ?? '',
       cap_so: nextCap,
-      thbq: refCard?.querySelector('[data-k="thbq"]')?.value ?? 'THBQ: 10 năm ĐG, 05 năm ĐG',
+      thbq: refCard?.querySelector('[data-k="thbq"]')?.value ?? 'THBQ: Vĩnh viễn',
     });
     const newCard = grid.lastElementChild;
     if (refCard && refCard !== newCard) refCard.insertAdjacentElement('afterend', newCard);
