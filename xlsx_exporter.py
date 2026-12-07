@@ -365,6 +365,26 @@ def render_xlsx_nhanhop(data):
     return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
 
 
+def render_xlsx_nhanhop2(data):
+    titles = ['DANH SÁCH NHÃN CẶP HỘP']
+    headers = ['STT', 'Phông', 'Phông lưu trữ', 'Cơ quan', 'Khóa / Nhiệm kỳ', 'Nội dung tài liệu', 'Đơn vị bảo quản', 'Cặp (hộp) số', 'THBQ']
+    widths = [7, 14, 18, 28, 28, 42, 16, 14, 24]
+    out_rows = []
+    for i, lb in enumerate(data.get('labels', []), start=1):
+        out_rows.append({'cells': [
+            (str(i), 3),
+            (lb.get('phong', ''), 3),
+            (lb.get('sub_phong', ''), 3),
+            (lb.get('co_quan', ''), 4),
+            (lb.get('khoa', ''), 4),
+            (lb.get('noi_dung', ''), 4),
+            (lb.get('dvbq', ''), 3),
+            (lb.get('cap_so', ''), 3),
+            (lb.get('thbq', ''), 4),
+        ]})
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=True)
+
+
 def render_xlsx_merged_dup(data):
     """
     Build a 2-sheet styled .xlsx report for offline duplicate checking:

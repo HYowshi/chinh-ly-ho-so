@@ -72,6 +72,7 @@ class handler(BaseHTTPRequestHandler):
             '/api/render/biahoso': (exp.render_biahoso, 'BIA_HO_SO_4_MAT'),
             '/api/render/dangay': (exp.render_dangay, 'DAN_GAY_HO_SO'),
             '/api/render/nhanhop': (exp.render_nhanhop, 'DAN_NHAN_HOP'),
+            '/api/render/nhanhop2': (exp.render_nhanhop2, 'NHAN_CAP_HOP'),
         }
         if path in renderers:
             fn, default_name = renderers[path]
@@ -91,6 +92,7 @@ class handler(BaseHTTPRequestHandler):
             '/api/render_xlsx/bia': (xexp.render_xlsx_bia, 'BIA_MUC_LUC'),
             '/api/render_xlsx/dangay': (xexp.render_xlsx_dangay, 'DAN_GAY_HO_SO'),
             '/api/render_xlsx/nhanhop': (xexp.render_xlsx_nhanhop, 'DAN_NHAN_HOP'),
+            '/api/render_xlsx/nhanhop2': (xexp.render_xlsx_nhanhop2, 'NHAN_CAP_HOP'),
             '/api/render_xlsx/merged_dup': (xexp.render_xlsx_merged_dup, 'TONG_HOP_LOC_TRUNG'),
         }
         if path in xlsx_renderers:

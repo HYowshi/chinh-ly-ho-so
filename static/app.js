@@ -438,7 +438,7 @@ function switchMold(mold) {
   document.getElementById('groupNumWrap').style.display = mold === 'bangke' ? 'inline-flex' : 'none';
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
-  document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay') ? 'inline-flex' : 'none';
+  document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay' || mold === 'nhanhop' || mold === 'nhanhop2') ? 'inline-flex' : 'none';
   const dupIncWrap = document.getElementById('dupAutoIncWrap');
   if (dupIncWrap) dupIncWrap.style.display = (mold === 'mlvb' || mold === 'mlhs') ? 'inline-flex' : 'none';
   const colGrp = document.getElementById('colCtrlGroup');
@@ -1717,6 +1717,54 @@ function addNhanHopLabel(data = {}) {
   div.querySelector('.dangay-del').onclick = () => { recordSnapshot(true); div.remove(); saveLocal(); recordSnapshot(true); };
 }
 
+// ---- KHUÔN 9: NHÃN CẶP HỘP (VIỀN KÉP 2x2) ----
+function addNhanHop2Label(data = {}) {
+  const grid = document.getElementById('nhanhop2Grid');
+  if (!grid) return;
+  const div = document.createElement('div');
+  div.className = 'nh2-card';
+  const capVal = padTwoDigit(data.cap_so ?? '14');
+  div.innerHTML = `
+    <button class="btn-del-row dangay-del no-print" title="Xóa nhãn">✕</button>
+    <div class="nh2-top">
+      <textarea rows="1" class="nh2-inp nh2-phong" data-k="phong">${esc(data.phong ?? 'PHÔNG 24')}</textarea>
+      <textarea rows="1" class="nh2-inp nh2-subphong" data-k="sub_phong">${esc(data.sub_phong ?? 'PHÔNG LƯU TRỮ')}</textarea>
+      <textarea rows="1" class="nh2-inp nh2-coquan" data-k="co_quan">${esc(data.co_quan ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP')}</textarea>
+      <textarea rows="1" class="nh2-inp nh2-khoa no-upper" data-k="khoa">${esc(data.khoa ?? 'Khóa III: từ năm 2010 đến năm 2015')}</textarea>
+    </div>
+    <textarea rows="2" class="nh2-inp nh2-noidung no-upper" data-k="noi_dung">${esc(data.noi_dung ?? 'Tài liệu của Tỉnh ủy Đồng Nai ban hành, chỉ đạo, hướng dẫn chung')}</textarea>
+    <div class="nh2-meta">
+      <div class="nh2-kv">
+        <span class="nh2-kv-lbl">Đơn vị bảo quản:</span>
+        <input class="nh2-inline nh2-dvbq" data-k="dvbq" value="${esc(data.dvbq ?? '44 - 45')}" />
+      </div>
+      <div class="nh2-kv">
+        <span class="nh2-kv-lbl">Cặp (hộp) số:</span>
+        <input class="nh2-inline nh2-capso" data-k="cap_so" value="${esc(capVal)}" />
+      </div>
+    </div>
+    <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? 'THBQ: 10 năm ĐG, 05 năm ĐG')}</textarea>
+  `;
+  grid.appendChild(div);
+  div.querySelectorAll('textarea').forEach(ta => {
+    autoResize(ta);
+    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
+  });
+  div.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('input', saveLocal);
+    if (inp.dataset.k === 'cap_so') {
+      inp.addEventListener('blur', () => {
+        const fmt = padTwoDigit(inp.value);
+        if (fmt !== inp.value) {
+          inp.value = fmt;
+          saveLocal();
+        }
+      });
+    }
+  });
+  div.querySelector('.dangay-del').onclick = () => { recordSnapshot(true); div.remove(); saveLocal(); recordSnapshot(true); };
+}
+
 function collectTitles(sheetId) {
   return [...document.querySelectorAll(`#${sheetId} .paper-titles .title-input`)].map(getTitleStyle);
 }
@@ -1829,6 +1877,14 @@ function collectPayload(mold = currentMold) {
       return o;
     });
     return { filename: 'DAN_NHAN_HOP', labels };
+  }
+  if (mold === 'nhanhop2') {
+    const labels = [...document.querySelectorAll('#nhanhop2Grid .nh2-card')].map(div => {
+      const o = {};
+      div.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; });
+      return o;
+    });
+    return { filename: 'NHAN_CAP_HOP', labels };
   }
   if (mold === 'biahoso') {
     const g = (id) => document.getElementById(id)?.value || '';
@@ -2020,6 +2076,13 @@ function applyPayload(mold, data) {
       { l4: 'Hộp số: 01' }, { l4: 'Hộp số: 02' }, { l4: 'Hộp số: 03' }, { l4: 'Hộp số: 04' },
     ];
     labels.forEach(l => addNhanHopLabel(l));
+  } else if (mold === 'nhanhop2') {
+    const g2 = document.getElementById('nhanhop2Grid');
+    if (g2) g2.innerHTML = '';
+    const labels = data.labels && data.labels.length ? data.labels : [
+      { cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' },
+    ];
+    labels.forEach(l => addNhanHop2Label(l));
   } else if (mold === 'biahoso') {
     const map = {
       bhs_phong_ten: data.phong_ten ?? '',
@@ -2246,6 +2309,31 @@ document.getElementById('btnAddRow').onclick = () => {
     return;
   }
 
+  // Case 3b: Nhãn cặp hộp (nhanhop2) — add a new card copying org/khoa/thbq and auto-incrementing Cặp (hộp) số!
+  if (currentMold === 'nhanhop2') {
+    recordSnapshot(true);
+    const grid = document.getElementById('nhanhop2Grid');
+    const refCard = activeCursorEl?.closest('.nh2-card') || grid?.lastElementChild;
+    const refCap = refCard ? (parseInt(String(refCard.querySelector('[data-k="cap_so"]')?.value || '').replace(/\D/g, ''), 10) || grid.children.length) : 0;
+    const nextCap = String(refCap + 1).padStart(2, '0');
+    addNhanHop2Label({
+      phong: refCard?.querySelector('[data-k="phong"]')?.value ?? 'PHÔNG 24',
+      sub_phong: refCard?.querySelector('[data-k="sub_phong"]')?.value ?? 'PHÔNG LƯU TRỮ',
+      co_quan: refCard?.querySelector('[data-k="co_quan"]')?.value ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP',
+      khoa: refCard?.querySelector('[data-k="khoa"]')?.value ?? 'Khóa III: từ năm 2010 đến năm 2015',
+      noi_dung: refCard?.querySelector('[data-k="noi_dung"]')?.value ?? '',
+      dvbq: refCard?.querySelector('[data-k="dvbq"]')?.value ?? '',
+      cap_so: nextCap,
+      thbq: refCard?.querySelector('[data-k="thbq"]')?.value ?? 'THBQ: 10 năm ĐG, 05 năm ĐG',
+    });
+    const newCard = grid.lastElementChild;
+    if (refCard && refCard !== newCard) refCard.insertAdjacentElement('afterend', newCard);
+    newCard?.querySelector('[data-k="noi_dung"]')?.focus();
+    saveLocal(true);
+    recordSnapshot(true);
+    return;
+  }
+
   // Case 3: Cursor is inside Dán gáy / Nhãn hộp cell -> insert new label right after it
   const dgCell = activeCursorEl.closest('.dangay-cell');
   if (dgCell) {
@@ -2319,12 +2407,12 @@ document.getElementById('btnDelRow').onclick = () => {
     return;
   }
 
-  const dgCell = activeCursorEl.closest('.dangay-cell');
+  const dgCell = activeCursorEl.closest('.dangay-cell, .nh2-card');
   if (dgCell) {
     recordSnapshot(true);
     const nextCell = dgCell.nextElementSibling || dgCell.previousElementSibling;
     dgCell.remove();
-    const nextField = nextCell?.querySelector('[data-k="l1"]') || null;
+    const nextField = nextCell?.querySelector('[data-k="l1"], [data-k="phong"]') || null;
     activeCursorEl = nextField;
     nextField?.focus();
     saveLocal();
@@ -2501,7 +2589,7 @@ function duplicateLast() {
     last?.querySelectorAll('[data-k]').forEach(el => { obj[el.dataset.k] = el.value; });
     obj.so_dvbq = '';
     addBkRow(obj, true);
-  } else if (currentMold === 'dangay') {
+  } else if (currentMold === 'dangay' || currentMold === 'nhanhop' || currentMold === 'nhanhop2') {
     document.getElementById('btnAddRow').click();
   }
   saveLocal();
@@ -3118,6 +3206,7 @@ const DEFAULT_ORIENTATIONS = {
   biahoso: 'portrait',
   dangay: 'portrait',
   nhanhop: 'portrait',
+  nhanhop2: 'portrait',
 };
 let moldOrientations = { ...DEFAULT_ORIENTATIONS };
 try {
@@ -4105,6 +4194,7 @@ const MOLD_LABELS = {
   biahoso: 'Bìa Hồ Sơ (4 mặt)',
   dangay: 'Dán gáy',
   nhanhop: 'Nhãn hộp',
+  nhanhop2: 'Nhãn cặp hộp',
 };
 
 function fmtTime(iso) {
@@ -6405,7 +6495,7 @@ async function initGoogleSheets() {
 (function init() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('chinhly_v3') || '{}'); } catch (_) {}
-  ['mlvb', 'mlhs', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
+  ['mlvb', 'mlhs', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop', 'nhanhop2'].forEach(m => {
     applyPayload(m, saved[m] || {});
   });
   // Bind live auto-save for Bìa Hồ Sơ inputs
@@ -6414,7 +6504,7 @@ async function initGoogleSheets() {
   });
   switchMold(saved._active || 'mlvb');
   // Seed initial undo baseline for all molds
-  ['mlvb', 'mlhs', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop'].forEach(m => {
+  ['mlvb', 'mlhs', 'hop', 'bangke', 'bia', 'biahoso', 'dangay', 'nhanhop', 'nhanhop2'].forEach(m => {
     getMoldHistory(m).lastSnap = JSON.stringify(collectPayload(m));
   });
   initGoogleSheets();

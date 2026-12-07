@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261204c" />
+  <link rel="stylesheet" href="/static/style.css?v=20261207c" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -45,6 +45,10 @@
         <button class="mold-tab" data-mold="nhanhop">
           <svg class="ic-sm" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/></svg>
           Nhãn hộp
+        </button>
+        <button class="mold-tab" data-mold="nhanhop2">
+          <svg class="ic-sm" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/></svg>
+          Nhãn cặp hộp
         </button>
       </nav>
     </div>
@@ -381,6 +385,11 @@
     <!-- KHUÔN 6: DÁN NHÃN HỘP -->
     <div id="sheet-nhanhop" class="paper paper-portrait">
       <div class="dangay-grid" id="nhanhopGrid"></div>
+    </div>
+
+    <!-- KHUÔN 9: NHÃN CẶP HỘP (VIỀN KÉP 2x2 / TRANG A4) -->
+    <div id="sheet-nhanhop2" class="paper paper-portrait paper-nh2">
+      <div class="nh2-grid" id="nhanhop2Grid"></div>
     </div>
 
     <!-- KHUÔN 7: BÌA HỒ SƠ 4 MẶT (Mặt 1: Bìa Hồ Sơ | Mặt 2: Trống | Mặt 3: Chứng từ kết thúc | Mặt 4: Trống) -->
@@ -1020,6 +1029,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207b"></script>
+  <script src="/static/app.js?v=20261207c"></script>
 </body>
 </html>

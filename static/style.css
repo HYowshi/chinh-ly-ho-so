@@ -721,6 +721,100 @@ body.is-selecting-cells {
   right: 6px;
 }
 
+/* NHÃN CẶP HỘP (KHUÔN 9 — VIỀN KÉP 2x2 / TRANG A4) */
+.paper-nh2 {
+  padding: 12mm 12mm;
+}
+.nh2-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10mm 8mm;
+}
+.nh2-card {
+  border: 3px double #000;
+  padding: 12px 14px 10px;
+  min-height: 124mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  background: #fff;
+  font-family: 'Times New Roman', Times, serif;
+  color: #000;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  box-sizing: border-box;
+}
+.nh2-top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nh2-inp {
+  width: 100%;
+  border: 1px dashed transparent;
+  background: transparent;
+  font-family: 'Times New Roman', Times, serif;
+  color: #000;
+  text-align: center;
+  padding: 1px 2px;
+  line-height: 1.25;
+  resize: none;
+  overflow: hidden;
+  display: block;
+  field-sizing: content;
+  height: auto;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  box-sizing: border-box;
+}
+.nh2-inp:hover { border-color: #cbd5e1; background: #f8fafc; }
+.nh2-inp:focus { outline: none; border-color: #2563eb; background: #eff6ff; }
+.nh2-phong { font-size: 13.5pt; font-weight: 700; }
+.nh2-subphong { font-size: 12.5pt; font-weight: 700; }
+.nh2-coquan { font-size: 13.5pt; font-weight: 700; margin-top: 4px; }
+.nh2-khoa { font-size: 12pt; font-weight: 700; }
+.nh2-noidung {
+  font-size: 16pt;
+  font-weight: 400;
+  line-height: 1.32;
+  margin: 8px 0;
+  min-height: 54px;
+}
+.nh2-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.nh2-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12pt;
+  text-align: left;
+}
+.nh2-kv-lbl {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.nh2-inline {
+  flex: 1 1 0%;
+  min-width: 0;
+  border: none;
+  border-bottom: 1px dashed transparent;
+  background: transparent;
+  font-family: 'Times New Roman', Times, serif;
+  color: #000;
+  padding: 0 2px;
+  line-height: 1.15;
+}
+.nh2-inline:hover { border-bottom-color: #cbd5e1; background: #f8fafc; }
+.nh2-inline:focus { outline: none; border-bottom-color: #2563eb; background: #eff6ff; }
+.nh2-dvbq { font-size: 15.5pt; font-weight: 700; }
+.nh2-capso { font-size: 25pt; font-weight: 700; }
+.nh2-thbq { font-size: 11.5pt; font-weight: 400; margin-top: 2px; }
+
 /* MODAL */
 .modal {
   position: fixed;

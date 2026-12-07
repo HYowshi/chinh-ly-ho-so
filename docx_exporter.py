@@ -1362,3 +1362,177 @@ def render_biahoso(data):
     append_el(_bhs_make_p('', size_pt=12, space_after=0))
 
     return _save_cloned_docx(entries, root)
+
+
+# ==============================================================================
+# KHUÔN 9: NHÃN CẶP HỘP (Viền kép 2 cột x 2 hàng / trang A4 dọc)
+# ==============================================================================
+def render_nhanhop2(data):
+    entries, root = _load_template('tpl_dangay.docx')
+    body = root.find(f'{W}body')
+    sectPr = body.find(f'{W}sectPr')
+
+    # A4 portrait (11906 x 16838 twips) with crisp 11mm margins (~624 twips)
+    if sectPr is not None:
+        pgSz = sectPr.find(f'{W}pgSz')
+        if pgSz is None:
+            pgSz = ET.SubElement(sectPr, f'{W}pgSz')
+        pgSz.set(f'{W}w', '11906')
+        pgSz.set(f'{W}h', '16838')
+        if f'{W}orient' in pgSz.attrib:
+            del pgSz.attrib[f'{W}orient']
+        pgMar = sectPr.find(f'{W}pgMar')
+        if pgMar is None:
+            pgMar = ET.SubElement(sectPr, f'{W}pgMar')
+        pgMar.set(f'{W}top', '624')
+        pgMar.set(f'{W}bottom', '624')
+        pgMar.set(f'{W}left', '624')
+        pgMar.set(f'{W}right', '624')
+
+    for ch in list(body):
+        if ch is not sectPr:
+            body.remove(ch)
+
+    labels = data.get('labels') or []
+    if not labels:
+        labels = [{}]
+    if len(labels) % 2 == 1:
+        labels = labels + [None]
+
+    def _p_runs(runs, align='center', sp_before=0, sp_after=60, line_mult=260):
+        p = ET.Element(f'{W}p')
+        pPr = ET.SubElement(p, f'{W}pPr')
+        jc = ET.SubElement(pPr, f'{W}jc')
+        jc.set(f'{W}val', align)
+        sp = ET.SubElement(pPr, f'{W}spacing')
+        sp.set(f'{W}before', str(sp_before))
+        sp.set(f'{W}after', str(sp_after))
+        sp.set(f'{W}line', str(line_mult))
+        sp.set(f'{W}lineRule', 'auto')
+        for txt, sz_pt, bold in runs:
+            r = ET.SubElement(p, f'{W}r')
+            rPr = ET.SubElement(r, f'{W}rPr')
+            rFonts = ET.SubElement(rPr, f'{W}rFonts')
+            for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+                rFonts.set(f'{W}{a}', 'Times New Roman')
+            if bold:
+                ET.SubElement(rPr, f'{W}b')
+                ET.SubElement(rPr, f'{W}bCs')
+            sz_val = str(int(round(float(sz_pt) * 2)))
+            for s_tag in (f'{W}sz', f'{W}szCs'):
+                s_el = ET.SubElement(rPr, s_tag)
+                s_el.set(f'{W}val', sz_val)
+            parts = str(txt or '').split('\n')
+            for idx_p, part in enumerate(parts):
+                if idx_p > 0:
+                    ET.SubElement(r, f'{W}br')
+                t_el = ET.SubElement(r, f'{W}t')
+                t_el.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+                t_el.text = _clean_xml_text(part)
+        return p
+
+    card_w = 5060
+    gap_w = 538
+    card_h = 7200
+
+    tbl = ET.Element(f'{W}tbl')
+    tblPr = ET.SubElement(tbl, f'{W}tblPr')
+    tblW = ET.SubElement(tblPr, f'{W}tblW')
+    tblW.set(f'{W}w', str(card_w * 2 + gap_w))
+    tblW.set(f'{W}type', 'dxa')
+    tblJc = ET.SubElement(tblPr, f'{W}jc')
+    tblJc.set(f'{W}val', 'center')
+    tblLayout = ET.SubElement(tblPr, f'{W}tblLayout')
+    tblLayout.set(f'{W}type', 'fixed')
+    tblBorders = ET.SubElement(tblPr, f'{W}tblBorders')
+    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        b = ET.SubElement(tblBorders, f'{W}{side}')
+        b.set(f'{W}val', 'none')
+
+    tblGrid = ET.SubElement(tbl, f'{W}tblGrid')
+    for cw in (card_w, gap_w, card_w):
+        gc = ET.SubElement(tblGrid, f'{W}gridCol')
+        gc.set(f'{W}w', str(cw))
+
+    def _build_card_cell(item):
+        tc = ET.Element(f'{W}tc')
+        tcPr = ET.SubElement(tc, f'{W}tcPr')
+        tcW = ET.SubElement(tcPr, f'{W}tcW')
+        tcW.set(f'{W}w', str(card_w))
+        tcW.set(f'{W}type', 'dxa')
+        if not item:
+            tc.append(_p_runs([('', 10, False)], sp_after=0))
+            return tc
+        tcBorders = ET.SubElement(tcPr, f'{W}tcBorders')
+        for side in ('top', 'left', 'bottom', 'right'):
+            b = ET.SubElement(tcBorders, f'{W}{side}')
+            b.set(f'{W}val', 'double')
+            b.set(f'{W}sz', '6')
+            b.set(f'{W}space', '0')
+            b.set(f'{W}color', '000000')
+        tcMar = ET.SubElement(tcPr, f'{W}tcMar')
+        for side, val in (('top', '220'), ('bottom', '180'), ('left', '240'), ('right', '240')):
+            m = ET.SubElement(tcMar, f'{W}{side}')
+            m.set(f'{W}w', val)
+            m.set(f'{W}type', 'dxa')
+        va = ET.SubElement(tcPr, f'{W}vAlign')
+        va.set(f'{W}val', 'center')
+
+        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 13.5, True)], 'center', sp_after=40))
+        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 12.5, True)], 'center', sp_after=100))
+        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 13.5, True)], 'center', sp_after=40))
+        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 12, True)], 'center', sp_after=240))
+        tc.append(_p_runs([(item.get('noi_dung', ''), 16, False)], 'center', sp_before=60, sp_after=260, line_mult=290))
+        tc.append(_p_runs([
+            ('Đơn vị bảo quản: ', 12, False),
+            (item.get('dvbq', ''), 15.5, True),
+        ], 'left', sp_after=140))
+        tc.append(_p_runs([
+            ('Cặp (hộp) số: ', 12, False),
+            (item.get('cap_so', ''), 25, True),
+        ], 'left', sp_after=220))
+        tc.append(_p_runs([(item.get('thbq', ''), 11.5, False)], 'center', sp_after=0))
+        return tc
+
+    def _build_spacer_cell(w):
+        tc = ET.Element(f'{W}tc')
+        tcPr = ET.SubElement(tc, f'{W}tcPr')
+        tcW = ET.SubElement(tcPr, f'{W}tcW')
+        tcW.set(f'{W}w', str(w))
+        tcW.set(f'{W}type', 'dxa')
+        tc.append(_p_runs([('', 6, False)], sp_after=0))
+        return tc
+
+    for i in range(0, len(labels), 2):
+        tr = ET.SubElement(tbl, f'{W}tr')
+        trPr = ET.SubElement(tr, f'{W}trPr')
+        ET.SubElement(trPr, f'{W}cantSplit')
+        trH = ET.SubElement(trPr, f'{W}trHeight')
+        trH.set(f'{W}val', str(card_h))
+        trH.set(f'{W}hRule', 'atLeast')
+        tr.append(_build_card_cell(labels[i]))
+        tr.append(_build_spacer_cell(gap_w))
+        tr.append(_build_card_cell(labels[i + 1]))
+        tbl.append(tr)
+
+        if i + 2 < len(labels) and ((i // 2) % 2 == 0):
+            gap_tr = ET.SubElement(tbl, f'{W}tr')
+            gap_trPr = ET.SubElement(gap_tr, f'{W}trPr')
+            gap_h = ET.SubElement(gap_trPr, f'{W}trHeight')
+            gap_h.set(f'{W}val', '360')
+            gap_h.set(f'{W}hRule', 'exact')
+            for cw in (card_w, gap_w, card_w):
+                gap_tr.append(_build_spacer_cell(cw))
+            tbl.append(gap_tr)
+
+    body.insert(0, tbl)
+    tail_p = ET.Element(f'{W}p')
+    tail_pPr = ET.SubElement(tail_p, f'{W}pPr')
+    tail_sp = ET.SubElement(tail_pPr, f'{W}spacing')
+    tail_sp.set(f'{W}before', '0')
+    tail_sp.set(f'{W}after', '0')
+    tail_sp.set(f'{W}line', '20')
+    tail_sp.set(f'{W}lineRule', 'exact')
+    body.insert(1, tail_p)
+
+    return _save_cloned_docx(entries, root)
