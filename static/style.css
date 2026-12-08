@@ -1403,7 +1403,7 @@ body.is-selecting-cells {
 .bia-input:focus { outline: none; border-color: #2563eb; background: #eff6ff; }
 .bia-18 { font-size: 18pt; }
 .bia-20 { font-size: 20pt; }
-.bia-26 { font-size: 26pt; }
+.bia-26 { font-size: 36pt; }
 .bold { font-weight: 700; }
 .bia-bottom {
   display: flex;

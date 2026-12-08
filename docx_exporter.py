@@ -935,7 +935,7 @@ def render_bia(data):
             t = str(data.get(k, '') or '').strip()
             if t:
                 top_lines.append({'text': t, 'size': sz, 'bold': bld, 'align': 'center'})
-        for k, sz, bld in [('line4', 26, True), ('line5', 20, False), ('line6', 20, False)]:
+        for k, sz, bld in [('line4', 36, True), ('line5', 20, False), ('line6', 20, False)]:
             t = str(data.get(k, '') or '').strip()
             if t:
                 mid_lines.append({'text': t, 'size': sz, 'bold': bld, 'align': 'center'})
