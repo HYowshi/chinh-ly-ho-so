@@ -3842,11 +3842,19 @@ async function applyDatesFromSheet(tabName) {
     dsSetLoadingStep(2, 68, 'Đang quét mốc ngày sớm nhất & muộn nhất...', false);
     const rows = (data.payload && Array.isArray(data.payload.rows)) ? data.payload.rows : [];
     const allDates = [];
+    let sumSoTrang = 0;
     rows.forEach(r => {
       if (!r || r.is_group) return;
       const raw = r.ngay_thang || r.ngay || r.thoi_gian || '';
       extractDatesFromCellText(raw).forEach(d => allDates.push(d));
+      // Sum purely from Số trang (r.so_trang, NEVER tong_trang and NEVER multiplied by so_ban)
+      const rawPg = (r.so_trang !== undefined && r.so_trang !== null && String(r.so_trang).trim() !== '')
+        ? r.so_trang
+        : r.so_to;
+      const pm = String(rawPg || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
+      if (pm) sumSoTrang += parseFloat(pm[0]);
     });
+    sumSoTrang = Math.round(sumSoTrang * 100) / 100;
     if (!allDates.length) {
       dsHideLoading();
       if (statusEl) {
@@ -3878,6 +3886,7 @@ async function applyDatesFromSheet(tabName) {
     if (hint) hint.textContent = '✓ Đã điền vào bảng';
 
     let filledTitle = '';
+    let filledSoTo = '';
     if (_datePickTargetEl) {
       recordSnapshot(true);
       _datePickTargetEl.value = formattedDate;
@@ -3892,8 +3901,18 @@ async function applyDatesFromSheet(tabName) {
           titleEl.value = filledTitle;
           autoResize(titleEl);
         }
+      } else if (currentMold === 'bangke') {
+        // On Bảng kê ĐVBQ: auto-fill "SỐ TỜ" (so_to) = SUM of Số trang (never tong_trang / never multiplied by so_ban)
+        const tr = _datePickTargetEl.closest('tr');
+        const soToEl = tr?.querySelector('[data-k="so_to"]');
+        if (soToEl && sumSoTrang > 0) {
+          filledSoTo = padTwoDigit(String(sumSoTrang));
+          soToEl.value = filledSoTo;
+          autoResize(soToEl);
+        }
       }
 
+      if (typeof updateSheetStats === 'function') updateSheetStats(currentMold);
       saveLocal(true);
       recordSnapshot(true);
     }
@@ -3905,8 +3924,10 @@ async function applyDatesFromSheet(tabName) {
       _datePickTargetEl.focus();
       toast(
         filledTitle
-          ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} → ${maxD.label}!`
-          : `Đã điền ngày từ "${tabName}": ${minD.label} → ${maxD.label} (${allDates.length} mốc ngày)!`
+          ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} - ${maxD.label}!`
+          : (filledSoTo
+            ? `Đã điền từ "${tabName}": Ngày ${minD.label} - ${maxD.label} · Số tờ: ${filledSoTo} (Σ Số trang)!`
+            : `Đã điền ngày từ "${tabName}": ${minD.label} - ${maxD.label} (${allDates.length} mốc ngày)!`)
       );
     }
   } catch (err) {
@@ -3956,13 +3977,13 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
     statusEl.classList.remove('err');
     statusEl.innerHTML = currentMold === 'mlhs'
       ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b> và <b>Ngày bắt đầu - Ngày kết thúc</b>.'
-      : 'Chọn 1 Tab — tự quét ngày sớm nhất &amp; muộn nhất rồi điền dạng <b>dd/mm/yyyy - dd/mm/yyyy</b>.';
+      : 'Chọn 1 Tab — tự điền <b>Ngày bắt đầu - Ngày kết thúc</b> và <b>Số tờ</b> (tổng cột <b>Số trang</b>, không nhân số bản).';
   }
   const chipsEl = document.getElementById('dateSheetAutoChips');
   if (chipsEl) {
     chipsEl.innerHTML = currentMold === 'mlhs'
       ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span><span class="ds-chip">📝 Tiêu đề &amp; Nhiệm kỳ</span>'
-      : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span>';
+      : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span><span class="ds-chip">📄 Số tờ (Σ Số trang)</span>';
   }
   renderDateSheetColorBar();
   renderDateSheetPickerList();
