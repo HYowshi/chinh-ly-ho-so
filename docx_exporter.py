@@ -1550,23 +1550,23 @@ def render_nhanhop2(data):
         va.set(f'{W}val', 'center')
 
         if is_land:
-            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 11.5, True)], 'center', sp_after=20))
-            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 10.5, True)], 'center', sp_after=60))
-            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 11, True)], 'center', sp_after=20))
-            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 10, True)], 'center', sp_after=100))
-            tc.append(_p_runs([(item.get('noi_dung', ''), 12.5, False)], 'center', sp_before=20, sp_after=120, line_mult=250))
-            tc.append(_p_runs([('Đơn vị bảo quản: ', 10.5, False), (item.get('dvbq', ''), 13, True)], 'left', sp_after=70))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 10.5, False), (item.get('cap_so', ''), 19, True)], 'left', sp_after=100))
+            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=20))
+            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=40))
+            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=20))
+            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=80))
+            tc.append(_p_runs([(item.get('noi_dung', ''), 12.5, False)], 'center', sp_before=20, sp_after=100, line_mult=250))
+            tc.append(_p_runs([('Đơn vị bảo quản: ', 10.5, False), (item.get('dvbq', ''), 13, True)], 'left', sp_after=60))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 10.5, False), (item.get('cap_so', ''), 19, True)], 'left', sp_after=80))
             tc.append(_p_runs([(item.get('thbq', ''), 10, False)], 'center', sp_after=0))
         else:
-            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 13, True)], 'center', sp_after=40))
-            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 12, True)], 'center', sp_after=100))
-            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 12.5, True)], 'center', sp_after=40))
-            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 11.5, True)], 'center', sp_after=200))
-            tc.append(_p_runs([(item.get('noi_dung', ''), 14.5, False)], 'center', sp_before=60, sp_after=220, line_mult=280))
-            tc.append(_p_runs([('Đơn vị bảo quản: ', 12, False), (item.get('dvbq', ''), 15, True)], 'left', sp_after=120))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 12, False), (item.get('cap_so', ''), 24, True)], 'left', sp_after=200))
-            tc.append(_p_runs([(item.get('thbq', ''), 11.5, False)], 'center', sp_after=0))
+            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=30))
+            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=60))
+            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=30))
+            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=120))
+            tc.append(_p_runs([(item.get('noi_dung', ''), 13.5, False)], 'center', sp_before=30, sp_after=140, line_mult=260))
+            tc.append(_p_runs([('Đơn vị bảo quản: ', 11, False), (item.get('dvbq', ''), 14, True)], 'left', sp_after=80))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 11, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=120))
+            tc.append(_p_runs([(item.get('thbq', ''), 10.5, False)], 'center', sp_after=0))
         return tc
 
     def _build_spacer_cell(w):
