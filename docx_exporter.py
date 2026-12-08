@@ -907,6 +907,7 @@ def render_bia(data):
                 'thickThin': ('thickThinSmallGap', '18'),
                 'double': ('double', '12'),
                 'triple': ('triple', '12'),
+                'cornerFrame': ('basicThinLines', '18'),
                 'single': ('single', '12'),
             }
             bv, bsz = cmp_map.get(str(data.get('compound_type')), ('double', '12'))
@@ -1490,6 +1491,7 @@ def render_nhanhop2(data):
                 'thickThin': ('thickThinSmallGap', '18'),
                 'double': ('double', '12'),
                 'triple': ('triple', '12'),
+                'cornerFrame': ('basicThinLines', '18'),
                 'single': ('single', '12'),
             }
             bv, bsz = cmp_map.get(str(data.get('compound_type')), ('double', '12'))
@@ -1601,6 +1603,7 @@ def render_nhanhop2(data):
         'thickThin': ('thickThinSmallGap', '18'),
         'double': ('double', '6'),
         'triple': ('triple', '12'),
+        'cornerFrame': ('thinThickSmallGap', '18'),
         'single': ('single', '12'),
     }
     bdr_val, bdr_sz = compound_map.get(compound_type, ('thinThickSmallGap', '18'))

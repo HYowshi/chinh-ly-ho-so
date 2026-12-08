@@ -8614,10 +8614,10 @@ async function initGoogleSheets() {
 }
 
 // ================= FRAMED MOLDS: WORD-STYLE COMPOUND TYPE BORDER (Bìa, Dán gáy, Nhãn hộp, Nhãn cặp hộp) =================
-const MOLD_COMPOUNDS_KEY = 'chinhly_mold_compounds_v1';
+const MOLD_COMPOUNDS_KEY = 'chinhly_mold_compounds_v2';
 const NH2_COMPOUND_KEY = 'chinhly_nh2_compound_v1';
 const DEFAULT_MOLD_COMPOUNDS = {
-  bia: 'double',
+  bia: 'cornerFrame',
   dangay: 'single',
   nhanhop: 'single',
   nhanhop2: 'thinThick',
@@ -8638,6 +8638,10 @@ const NH2_COMPOUND_META = {
   triple: {
     label: 'Ba nét',
     svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="2.5" x2="27" y2="2.5" stroke="currentColor" stroke-width="1.2"/><line x1="1" y1="7" x2="27" y2="7" stroke="currentColor" stroke-width="2.6"/><line x1="1" y1="11.5" x2="27" y2="11.5" stroke="currentColor" stroke-width="1.2"/></svg>',
+  },
+  cornerFrame: {
+    label: 'Góc vuông',
+    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><rect x="1.5" y="1.5" width="25" height="11" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="4" y="4" width="20" height="6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="1.5" y="1.5" width="4" height="4" fill="#fff" stroke="currentColor" stroke-width="1"/><rect x="22.5" y="1.5" width="4" height="4" fill="#fff" stroke="currentColor" stroke-width="1"/><rect x="1.5" y="8.5" width="4" height="4" fill="#fff" stroke="currentColor" stroke-width="1"/><rect x="22.5" y="8.5" width="4" height="4" fill="#fff" stroke="currentColor" stroke-width="1"/></svg>',
   },
   single: {
     label: 'Đơn',
