@@ -4039,6 +4039,7 @@ async function bulkImportFromSheetToBangke() {
   }
 
   _dsPickBusy = true;
+  openModal('modalPickSheetDate');
   dsShowLoading(`Nhiệm kỳ ${term.label}`);
   dsSetLoadingStep(1, 10, `Đang quét danh sách Tab nhiệm kỳ ${term.label}...`, false);
 
@@ -4111,6 +4112,7 @@ async function bulkImportFromSheetToBangke() {
     dsSetLoadingStep(3, 100, `Hoàn tất quét! Tìm thấy ${matched.length} Tab thuộc nhiệm kỳ ${term.label}`, true);
     await new Promise(r => setTimeout(r, 300));
     dsHideLoading();
+    closeModal('modalPickSheetDate');
 
     if (!matched.length) {
       return toast(`Không tìm thấy Tab nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
@@ -4179,6 +4181,7 @@ async function bulkImportFromSheetToBangke() {
     toast(`Đã nhập ${matched.length} Tab (${term.label}) vào Mục III · Tự đánh ${totalBoxes} hộp (5 tab = 1 hộp)!`);
   } catch (err) {
     dsHideLoading();
+    closeModal('modalPickSheetDate');
     toast('Lỗi lấy dữ liệu hàng loạt: ' + (err.message || err));
   } finally {
     _dsPickBusy = false;
