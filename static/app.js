@@ -3496,8 +3496,16 @@ document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
 let _datePickTargetEl = null;
 
 function formatMultiLineDates(raw) {
-  const s = String(raw || '');
-  if (!s.trim()) return s.trim();
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // Split by newline OR explicit range dash (" - ", " – ", " — ") between two date tokens
+  const parts = s
+    .split(/\s*(?:\n|[-–—])\s*/)
+    .map(p => normalizeDateInput(p.trim()))
+    .filter(Boolean);
+  if (parts.length === 2) {
+    return `${parts[0]} - ${parts[1]}`;
+  }
   return s
     .split('\n')
     .map(line => normalizeDateInput(line))
@@ -3764,7 +3772,7 @@ async function applyDatesFromSheet(tabName) {
     allDates.sort((a, b) => a.ts - b.ts);
     const minD = allDates[0];
     const maxD = allDates[allDates.length - 1];
-    const formattedDate = (minD.label === maxD.label) ? minD.label : `${minD.label}\n${maxD.label}`;
+    const formattedDate = (minD.label === maxD.label) ? minD.label : `${minD.label} - ${maxD.label}`;
 
     // Extract sheet title from Row 1 (payload.sheet_title / titles[1] / fallback tabName without person tag)
     const p = data.payload || {};
@@ -3861,14 +3869,14 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
   if (statusEl) {
     statusEl.classList.remove('err');
     statusEl.innerHTML = currentMold === 'mlhs'
-      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b> và <b>Ngày bắt đầu / kết thúc</b> (2 dòng).'
-      : 'Chọn 1 Tab — tự quét ngày sớm nhất &amp; muộn nhất rồi điền dạng <b>dd/mm/yyyy</b> (2 dòng).';
+      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b> và <b>Ngày bắt đầu - Ngày kết thúc</b>.'
+      : 'Chọn 1 Tab — tự quét ngày sớm nhất &amp; muộn nhất rồi điền dạng <b>dd/mm/yyyy - dd/mm/yyyy</b>.';
   }
   const chipsEl = document.getElementById('dateSheetAutoChips');
   if (chipsEl) {
     chipsEl.innerHTML = currentMold === 'mlhs'
-      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ &amp; KT (2 dòng)</span><span class="ds-chip">📝 Tiêu đề &amp; Nhiệm kỳ</span>'
-      : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ &amp; KT (2 dòng)</span>';
+      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span><span class="ds-chip">📝 Tiêu đề &amp; Nhiệm kỳ</span>'
+      : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span>';
   }
   renderDateSheetColorBar();
   renderDateSheetPickerList();
