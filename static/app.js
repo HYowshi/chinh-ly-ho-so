@@ -2917,10 +2917,20 @@ function applyPayload(mold, data) {
     const curSz = getNh2CardSizeCm();
     applyNh2CardSizeCm(data.card_w_cm || curSz.w, data.card_h_cm || curSz.h, false);
     const isNh2Land = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
+    const maxPerSheet = isNh2Land ? 3 : 4;
     const defNh2 = isNh2Land
       ? [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }]
       : [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' }];
-    const labels = data.labels && data.labels.length ? data.labels : defNh2;
+    let labels = (data.labels && data.labels.length) ? data.labels : defNh2;
+    // If localStorage had leftover auto-generated default cards (> 4 Portrait or > 3 Landscape) with default sample text, trim cleanly to 1 page!
+    if (labels.length > maxPerSheet) {
+      const allSampleDefault = labels.every(l =>
+        !l || !l.noi_dung || String(l.noi_dung).includes('Tài liệu của Tỉnh ủy Đồng Nai ban hành')
+      );
+      if (allSampleDefault) {
+        labels = labels.slice(0, maxPerSheet);
+      }
+    }
     labels.forEach(l => addNhanHop2Label(l));
   } else if (mold === 'biahoso') {
     const map = {
