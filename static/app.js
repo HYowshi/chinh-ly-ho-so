@@ -1190,12 +1190,14 @@ function switchMold(mold) {
   const majorSplit = document.getElementById('majorGroupSplit');
   const subSplit = document.getElementById('subGroupSplit');
   const btnPDS = document.getElementById('btnPickDateFromSheet');
+  const btnBulkSheet = document.getElementById('btnBulkImportFromSheet');
   const nh2CmpWrap = document.getElementById('nh2CompoundWrap');
   const nh2SizeCtrl = nh2CmpWrap?.querySelector('.nh2-size-ctrl');
   const isFramedMold = ['bia', 'dangay', 'nhanhop', 'nhanhop2'].includes(mold);
   if (majorSplit) majorSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (subSplit) subSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
+  if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (nh2CmpWrap) nh2CmpWrap.style.display = isFramedMold ? 'inline-flex' : 'none';
   if (nh2SizeCtrl) nh2SizeCtrl.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
   if (isFramedMold && typeof syncCompoundRibbonUI === 'function') syncCompoundRibbonUI(mold);
@@ -3083,7 +3085,7 @@ function saveLocal(immediate = false) {
 window.addEventListener('beforeunload', flushSaveLocal);
 
 // Keep cursor alive when clicking toolbar Add / Delete / Move Row / Undo buttons
-['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnGroupStyleMenu', 'btnAddSubGroup', 'btnSubGroupStyleMenu', 'btnPickDateFromSheet'].forEach(id => {
+['btnAddRow', 'btnDelRow', 'btnMoveRowUp', 'btnMoveRowDown', 'btnUndo', 'btnAddGroup', 'btnGroupStyleMenu', 'btnAddSubGroup', 'btnSubGroupStyleMenu', 'btnPickDateFromSheet', 'btnBulkImportFromSheet'].forEach(id => {
   const b = document.getElementById(id);
   if (b) b.addEventListener('mousedown', (e) => e.preventDefault());
 });
@@ -3941,6 +3943,249 @@ async function applyDatesFromSheet(tabName) {
     _dsPickBusy = false;
   }
 }
+
+function detectBangkeTermFromTitle() {
+  const titleText = [...document.querySelectorAll('#sheet-bangke .paper-titles textarea')]
+    .map(el => String(el.value || '').trim())
+    .join(' ');
+  const m = titleText.match(/\b(20\d{2})\s*[-–]\s*(20\d{2})\b/);
+  if (m) {
+    const start = parseInt(m[1], 10);
+    const end = parseInt(m[2], 10);
+    if (end > start) return { start, end, label: `${start}-${end}` };
+  }
+  return null;
+}
+
+function matchTabTermHint(tabName, targetStart, targetEnd) {
+  const s = String(tabName || '').normalize('NFC').toUpperCase();
+  if (!s || s === 'KHUÔN MẪU' || s.startsWith('_META') || s.startsWith('__')) return 'no';
+
+  const shortTarget = `${String(targetStart).slice(-2)}-${String(targetEnd).slice(-2)}`;
+  const nkMatch = s.match(/\[NK\s*(\d{2}\s*[-–]\s*\d{2})\]/);
+  if (nkMatch) {
+    const nkNorm = nkMatch[1].replace(/\s+/g, '').replace('–', '-');
+    return nkNorm === shortTarget ? 'yes' : 'no';
+  }
+
+  // Explicit term range in name (e.g. 2020 - 2025, 2021 - 2025, 2021 - 2024, 15-20)
+  const rangeRe = /\b(20\d{2})\s*[-–]\s*(20\d{2})\b/g;
+  let rm;
+  const ranges = [];
+  while ((rm = rangeRe.exec(s)) !== null) {
+    ranges.push([parseInt(rm[1], 10), parseInt(rm[2], 10)]);
+  }
+  if (ranges.length) {
+    const [rStart, rEnd] = ranges[0];
+    if (rStart >= targetStart && rEnd <= targetEnd && !(rStart === targetStart - 5 && rEnd === targetStart)) {
+      // e.g. 2021-2025 or 2020-2025 -> yes for 2020-2025; 2015-2020 -> no for 2020-2025
+      if (rStart === targetStart && rEnd === targetEnd) return 'yes';
+      if (rStart > targetStart && rEnd <= targetEnd) return 'yes';
+    }
+    if (rEnd <= targetStart || rStart >= targetEnd) return 'no';
+    return 'maybe';
+  }
+
+  // Short term like 10-15, 15-20, 20-25
+  const shortRe = /\b(05|10|15|20)\s*[-–]\s*(10|15|20|25)\b/;
+  const sm = s.match(shortRe);
+  if (sm) {
+    const foundShort = `${sm[1]}-${sm[2]}`;
+    return foundShort === shortTarget ? 'yes' : 'no';
+  }
+
+  // Single or multiple 4-digit years in tab name
+  const years = (s.match(/\b20\d{2}\b/g) || []).map(y => parseInt(y, 10));
+  if (years.length) {
+    const allInsideStrict = years.every(y => y > targetStart && y <= targetEnd);
+    if (allInsideStrict) return 'yes';
+    const allOutside = years.every(y => y < targetStart || y > targetEnd);
+    if (allOutside) return 'no';
+    // Contains boundary year (e.g. 2020 or 2015) without [NK ...]
+    return 'maybe';
+  }
+
+  return 'maybe';
+}
+
+function isDateListInTerm(allDates, targetStart, targetEnd) {
+  if (!allDates || !allDates.length) return false;
+  const startBoundary = new Date(targetStart, 7, 5).getTime(); // 05/08/targetStart
+  const endBoundary = new Date(targetEnd, 7, 5).getTime();     // 05/08/targetEnd
+  let inTerm = 0;
+  allDates.forEach(d => {
+    if (d.ts >= startBoundary && d.ts < endBoundary) inTerm++;
+  });
+  return inTerm * 2 >= allDates.length;
+}
+
+async function bulkImportFromSheetToBangke() {
+  if (_dsPickBusy) return;
+  if (currentMold !== 'bangke') return toast('Chức năng này dùng cho Bảng kê ĐVBQ!');
+
+  let term = detectBangkeTermFromTitle();
+  if (!term) {
+    const inp = prompt('Không tìm thấy nhiệm kỳ (vd: 2020-2025) trên tiêu đề. Nhập nhiệm kỳ cần lấy:', '2020-2025');
+    if (!inp) return;
+    const m = inp.trim().match(/^(20\d{2})\s*[-–]\s*(20\d{2})$/);
+    if (!m) return toast('Định dạng nhiệm kỳ không hợp lệ (vd: 2020-2025)!');
+    term = { start: parseInt(m[1], 10), end: parseInt(m[2], 10), label: `${m[1]}-${m[2]}` };
+  }
+
+  if (!gsState.connected) {
+    toast('Vui lòng kết nối Google Sheets trước!');
+    openModal('modalGSheets');
+    return;
+  }
+
+  _dsPickBusy = true;
+  dsShowLoading(`Nhiệm kỳ ${term.label}`);
+  dsSetLoadingStep(1, 10, `Đang quét danh sách Tab nhiệm kỳ ${term.label}...`, false);
+
+  try {
+    const matched = [];
+    let offset = 0;
+    const limit = 25;
+    let totalTabs = 0;
+
+    while (true) {
+      const res = await gsCallApi({ action: 'export_tabs_batch', offset, limit });
+      const items = Array.isArray(res.items) ? res.items : [];
+      totalTabs = Number(res.total || totalTabs || items.length || 1);
+
+      for (const item of items) {
+        const tabName = String(item?.name || '').trim();
+        const hint = matchTabTermHint(tabName, term.start, term.end);
+        if (hint === 'no') continue;
+
+        const rows = (item.payload && Array.isArray(item.payload.rows)) ? item.payload.rows : [];
+        const dataRows = rows.filter(r => r && !r.is_group && Object.values(r).some(v => String(v || '').trim() !== ''));
+        if (!dataRows.length) continue;
+
+        const allDates = [];
+        let sumSoTrang = 0;
+        let matCount = 0;
+
+        dataRows.forEach(r => {
+          const rawDate = r.ngay_thang || r.ngay || r.thoi_gian || '';
+          extractDatesFromCellText(rawDate).forEach(d => allDates.push(d));
+          const rawPg = (r.so_trang !== undefined && r.so_trang !== null && String(r.so_trang).trim() !== '')
+            ? r.so_trang
+            : r.so_to;
+          const pm = String(rawPg || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
+          if (pm) sumSoTrang += parseFloat(pm[0]);
+
+          const gc = String(r.ghi_chu || '').normalize('NFC').toLowerCase();
+          if (gc.includes('mật')) matCount++;
+        });
+
+        if (hint === 'maybe' && !isDateListInTerm(allDates, term.start, term.end)) {
+          continue;
+        }
+
+        allDates.sort((a, b) => a.ts - b.ts);
+        const ngayStr = allDates.length
+          ? (allDates[0].label === allDates[allDates.length - 1].label
+            ? allDates[0].label
+            : `${allDates[0].label} - ${allDates[allDates.length - 1].label}`)
+          : '';
+        const isMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && matCount === dataRows.length);
+
+        const rawTitle = String(item.payload?.sheet_title || '').trim();
+        matched.push({
+          ten_dvbq: rawTitle || tabName,
+          ngay: ngayStr,
+          so_to: String(Math.round(sumSoTrang)),
+          isMat,
+        });
+      }
+
+      const doneCnt = Math.min(totalTabs, Number(res.next_offset || (offset + items.length)));
+      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, totalTabs)) * 90)));
+      dsSetLoadingStep(2, pct, `Đã quét ${doneCnt}/${totalTabs} Tab · Tìm thấy ${matched.length} Tab (${term.label})`, false);
+
+      if (!res.has_more || !items.length) break;
+      offset = Number(res.next_offset || (offset + items.length));
+    }
+
+    dsSetLoadingStep(3, 100, `Hoàn tất quét! Tìm thấy ${matched.length} Tab thuộc nhiệm kỳ ${term.label}`, true);
+    await new Promise(r => setTimeout(r, 300));
+    dsHideLoading();
+
+    if (!matched.length) {
+      return toast(`Không tìm thấy Tab nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
+    }
+
+    const totalBoxes = Math.ceil(matched.length / 5);
+    if (!confirm(`Tìm thấy ${matched.length} Tab thuộc nhiệm kỳ ${term.label} (tự chia thành ${totalBoxes} hộp, 5 tab = 1 hộp).\n\nBạn có muốn đổ toàn bộ vào Mục III không?`)) {
+      return;
+    }
+
+    recordSnapshot(true);
+    const tbody = document.getElementById('bkBody');
+    let sec3Row = [...tbody.querySelectorAll('tr.group-row')].find(tr => {
+      const txt = String(tr.querySelector('[data-k="ten_dvbq"]')?.value || '').trim().toUpperCase();
+      return /^III\b/.test(txt);
+    });
+    if (!sec3Row) {
+      addBkRow({ is_group: true, group_level: 1, ten_dvbq: 'III. TÀI LIỆU ĐẢNG ỦY KHỐI DOANH NGHIỆP PHÁT HÀNH' }, false);
+      sec3Row = tbody.lastElementChild;
+    }
+
+    // Remove empty placeholder rows right after Section III (before any next major group)
+    let cur = sec3Row.nextElementSibling;
+    while (cur && !(cur.classList.contains('group-row') && !cur.classList.contains('sub-group'))) {
+      const nxt = cur.nextElementSibling;
+      if (!cur.classList.contains('group-row')) {
+        const dvbq = String(cur.querySelector('[data-k="ten_dvbq"]')?.value || '').trim();
+        const ngay = String(cur.querySelector('[data-k="ngay"]')?.value || '').trim();
+        const soTo = String(cur.querySelector('[data-k="so_to"]')?.value || '').trim();
+        if (!dvbq && !ngay && !soTo) cur.remove();
+      }
+      cur = nxt;
+    }
+
+    // Continue Số ĐVBQ from last numbered row before Section III
+    let lastDvbq = 0;
+    let prev = sec3Row.previousElementSibling;
+    while (prev) {
+      if (!prev.classList.contains('group-row')) {
+        const v = parseInt(String(prev.querySelector('[data-k="so_dvbq"]')?.value || '').replace(/\D/g, ''), 10);
+        if (v > 0) { lastDvbq = v; break; }
+      }
+      prev = prev.previousElementSibling;
+    }
+
+    let anchor = sec3Row;
+    matched.forEach((item, idx) => {
+      const boxNum = Math.floor(idx / 5) + 1;
+      addBkRow({
+        so_dvbq: String(lastDvbq + idx + 1),
+        ten_dvbq: item.ten_dvbq,
+        ngay: item.ngay,
+        so_to: item.so_to,
+        thoi_han: appSettings.defaultThoiHan || 'Vĩnh viễn',
+        so_hop: String(boxNum),
+        ghi_chu: item.isMat ? 'Mật' : '',
+      }, false);
+      const newTr = tbody.lastElementChild;
+      anchor.insertAdjacentElement('afterend', newTr);
+      anchor = newTr;
+    });
+
+    if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
+    saveLocal(true);
+    recordSnapshot(true);
+    toast(`Đã nhập ${matched.length} Tab (${term.label}) vào Mục III · Tự đánh ${totalBoxes} hộp (5 tab = 1 hộp)!`);
+  } catch (err) {
+    dsHideLoading();
+    toast('Lỗi lấy dữ liệu hàng loạt: ' + (err.message || err));
+  } finally {
+    _dsPickBusy = false;
+  }
+}
+
+document.getElementById('btnBulkImportFromSheet')?.addEventListener('click', bulkImportFromSheetToBangke);
 
 document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async () => {
   const sheet = document.getElementById(`sheet-${currentMold}`);
