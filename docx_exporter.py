@@ -1555,18 +1555,18 @@ def render_nhanhop2(data):
             tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=20))
             tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=80))
             tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=20, sp_after=100, line_mult=250))
-            tc.append(_p_runs([('Đơn vị bảo quản: ', 10.5, False), (item.get('dvbq', ''), 13, True)], 'left', sp_after=60))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 10.5, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=80))
-            tc.append(_p_runs([(item.get('thbq', ''), 10, False)], 'center', sp_after=0))
+            tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=60))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=80))
+            tc.append(_p_runs([(item.get('thbq', ''), 16, False)], 'center', sp_after=0))
         else:
             tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=30))
             tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=60))
             tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=30))
             tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=120))
             tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=30, sp_after=140, line_mult=260))
-            tc.append(_p_runs([('Đơn vị bảo quản: ', 11, False), (item.get('dvbq', ''), 14, True)], 'left', sp_after=80))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 11, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=120))
-            tc.append(_p_runs([(item.get('thbq', ''), 10.5, False)], 'center', sp_after=0))
+            tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=80))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=120))
+            tc.append(_p_runs([(item.get('thbq', ''), 16, False)], 'center', sp_after=0))
         return tc
 
     def _build_spacer_cell(w):
