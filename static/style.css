@@ -1705,7 +1705,7 @@ body.is-selecting-cells {
 }
 .nh2-inline:hover { border-bottom-color: #cbd5e1; background: #f8fafc; }
 .nh2-inline:focus { outline: none; border-bottom-color: #2563eb; background: #eff6ff; }
-.nh2-dvbq { font-size: 14pt; font-weight: 700; }
+.nh2-dvbq { font-size: 20pt; font-weight: 700; }
 .nh2-capso { font-size: 36pt; font-weight: 700; line-height: 1.05; }
 .nh2-thbq { font-size: 14pt; font-weight: 400; margin-top: 2px; }
 
