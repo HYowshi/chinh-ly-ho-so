@@ -1682,7 +1682,7 @@ body.is-selecting-cells {
 .nh2-phong { font-size: 14pt; font-weight: 700; line-height: 0.8; }
 .nh2-subphong { font-size: 14pt; font-weight: 700; line-height: 0.8; }
 .nh2-coquan { font-size: 14pt; font-weight: 700; margin-top: 2px; }
-.nh2-khoa { font-size: 14pt; font-weight: 700; }
+.nh2-khoa { font-size: 14pt; font-weight: 700; line-height: 0.8; }
 .nh2-noidung {
   font-size: 20pt;
   font-weight: 400;

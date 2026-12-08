@@ -1639,7 +1639,7 @@ def render_nhanhop2(data):
         tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 14, True, st_m.get('phong'))], st_m.get('phong', {}).get('align', 'center'), sp_after=25, line_mult=192))
         tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 14, True, st_m.get('sub_phong'))], st_m.get('sub_phong', {}).get('align', 'center'), sp_after=50, line_mult=192))
         tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 14, True, st_m.get('co_quan'))], st_m.get('co_quan', {}).get('align', 'center'), sp_after=25))
-        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True, st_m.get('khoa'))], st_m.get('khoa', {}).get('align', 'center'), sp_after=100))
+        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True, st_m.get('khoa'))], st_m.get('khoa', {}).get('align', 'center'), sp_after=100, line_mult=192))
         tc.append(_p_runs([(item.get('noi_dung', ''), 20, False, st_m.get('noi_dung'))], st_m.get('noi_dung', {}).get('align', 'center'), sp_before=25, sp_after=120, line_mult=255))
         tc.append(_p_runs([(dvbq_lbl, 14, False, st_m.get('dvbq_lbl')), (item.get('dvbq', ''), 20, True, st_m.get('dvbq'))], 'left', sp_after=70))
         tc.append(_p_runs([(cap_lbl, 14, False, st_m.get('cap_so_lbl')), (item.get('cap_so', ''), 36, True, st_m.get('cap_so'))], 'left', sp_after=100))
