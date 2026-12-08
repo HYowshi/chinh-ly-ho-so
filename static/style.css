@@ -1467,8 +1467,8 @@ body.is-selecting-cells {
   height: 100mm;
   min-height: 100mm;
   max-height: 100mm;
-  border: 3px double #000;
-  padding: 10px 11px 9px;
+  border: 1.25px solid #000;
+  padding: 13px 14px 11px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1481,6 +1481,117 @@ body.is-selecting-cells {
   page-break-inside: avoid;
   box-sizing: border-box;
   overflow: hidden;
+}
+/* Default Compound Type: Thin–Thick (outer thin 1.25px, gap, inner thick 3px — exact match to Word Compound type) */
+.nh2-card::before {
+  content: '';
+  position: absolute;
+  inset: 2.5px;
+  border: 3px solid #000;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.nh2-grid[data-compound="thickThin"] .nh2-card {
+  border: 3px solid #000;
+}
+.nh2-grid[data-compound="thickThin"] .nh2-card::before {
+  inset: 2.5px;
+  border: 1.25px solid #000;
+}
+.nh2-grid[data-compound="double"] .nh2-card {
+  border: 1.5px solid #000;
+}
+.nh2-grid[data-compound="double"] .nh2-card::before {
+  inset: 2.5px;
+  border: 1.5px solid #000;
+}
+.nh2-grid[data-compound="triple"] .nh2-card {
+  border: 1.2px solid #000;
+  padding: 15px 15px 12px;
+}
+.nh2-grid[data-compound="triple"] .nh2-card::before {
+  inset: 2px;
+  border: 2.5px solid #000;
+}
+.nh2-grid[data-compound="triple"] .nh2-card::after {
+  content: '';
+  position: absolute;
+  inset: 6.5px;
+  border: 1.2px solid #000;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.nh2-grid[data-compound="single"] .nh2-card {
+  border: 1.8px solid #000;
+  padding: 11px 12px 10px;
+}
+.nh2-grid[data-compound="single"] .nh2-card::before {
+  display: none;
+}
+
+/* Compound Type Ribbon Dropdown */
+.nh2-compound-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.nh2-cmp-mini {
+  display: inline-flex;
+  align-items: center;
+  color: #0f172a;
+}
+.nh2-compound-popup {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 226px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.18);
+  padding: 6px;
+  z-index: 320;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nh2-cmp-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  padding: 3px 6px 5px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.nh2-cmp-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s, border-color 0.12s;
+}
+.nh2-cmp-opt:hover {
+  background: #f1f5f9;
+}
+.nh2-cmp-opt.active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.nh2-cmp-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+}
+.nh2-cmp-lbl small {
+  font-weight: 500;
+  color: #64748b;
 }
 .nh2-top {
   display: flex;

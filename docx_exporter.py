@@ -1513,6 +1513,16 @@ def render_nhanhop2(data):
         gc = ET.SubElement(tblGrid, f'{W}gridCol')
         gc.set(f'{W}w', str(cw))
 
+    compound_type = str(data.get('compound_type') or 'thinThick').strip()
+    compound_map = {
+        'thinThick': ('thinThickSmallGap', '18'),
+        'thickThin': ('thickThinSmallGap', '18'),
+        'double': ('double', '6'),
+        'triple': ('triple', '12'),
+        'single': ('single', '12'),
+    }
+    bdr_val, bdr_sz = compound_map.get(compound_type, ('thinThickSmallGap', '18'))
+
     def _build_card_cell(item):
         tc = ET.Element(f'{W}tc')
         tcPr = ET.SubElement(tc, f'{W}tcPr')
@@ -1525,8 +1535,8 @@ def render_nhanhop2(data):
         tcBorders = ET.SubElement(tcPr, f'{W}tcBorders')
         for side in ('top', 'left', 'bottom', 'right'):
             b = ET.SubElement(tcBorders, f'{W}{side}')
-            b.set(f'{W}val', 'double')
-            b.set(f'{W}sz', '6')
+            b.set(f'{W}val', bdr_val)
+            b.set(f'{W}sz', bdr_sz)
             b.set(f'{W}space', '0')
             b.set(f'{W}color', '000000')
         tcMar = ET.SubElement(tcPr, f'{W}tcMar')

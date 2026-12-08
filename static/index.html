@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261208a" />
+  <link rel="stylesheet" href="/static/style.css?v=20261208b" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -297,6 +297,39 @@
             <input type="text" id="inpSubPrefix" class="modal-input" value="1" style="width:48px;padding:3px 6px;text-align:center" title="Số đầu cho kiểu 1.1, 2.1, 3.1..." />
             <span style="font-size:11px;color:#64748b">(vd: 1 → 1.1, 1.2)</span>
           </div>
+        </div>
+      </div>
+
+      <div class="nh2-compound-wrap" id="nh2CompoundWrap" style="display:none">
+        <button type="button" class="tbtn" id="btnNh2Compound" title="Chọn kiểu viền khung Compound type cho Nhãn cặp hộp (như Microsoft Word)">
+          <span id="nh2CompoundPreview" class="nh2-cmp-mini">
+            <svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="3" x2="27" y2="3" stroke="currentColor" stroke-width="1.3"/><line x1="1" y1="9" x2="27" y2="9" stroke="currentColor" stroke-width="3.2"/></svg>
+          </span>
+          <span id="lblNh2Compound">Viền khung</span>
+          <span style="font-size:10px;opacity:.7">▾</span>
+        </button>
+        <div id="nh2CompoundPopup" class="nh2-compound-popup hidden" role="listbox">
+          <div class="nh2-cmp-title">Kiểu viền khung (Compound type)</div>
+          <button type="button" class="nh2-cmp-opt active" data-compound="thinThick">
+            <svg viewBox="0 0 84 18" width="84" height="16"><line x1="2" y1="5" x2="82" y2="5" stroke="#0f172a" stroke-width="1.5"/><line x1="2" y1="11.5" x2="82" y2="11.5" stroke="#0f172a" stroke-width="4"/></svg>
+            <span class="nh2-cmp-lbl">Mảnh – Dày <small>(Mặc định)</small></span>
+          </button>
+          <button type="button" class="nh2-cmp-opt" data-compound="thickThin">
+            <svg viewBox="0 0 84 18" width="84" height="16"><line x1="2" y1="6.5" x2="82" y2="6.5" stroke="#0f172a" stroke-width="4"/><line x1="2" y1="13" x2="82" y2="13" stroke="#0f172a" stroke-width="1.5"/></svg>
+            <span class="nh2-cmp-lbl">Dày – Mảnh</span>
+          </button>
+          <button type="button" class="nh2-cmp-opt" data-compound="double">
+            <svg viewBox="0 0 84 18" width="84" height="16"><line x1="2" y1="6" x2="82" y2="6" stroke="#0f172a" stroke-width="2"/><line x1="2" y1="12" x2="82" y2="12" stroke="#0f172a" stroke-width="2"/></svg>
+            <span class="nh2-cmp-lbl">Đôi đều (Double)</span>
+          </button>
+          <button type="button" class="nh2-cmp-opt" data-compound="triple">
+            <svg viewBox="0 0 84 18" width="84" height="16"><line x1="2" y1="3.5" x2="82" y2="3.5" stroke="#0f172a" stroke-width="1.3"/><line x1="2" y1="9" x2="82" y2="9" stroke="#0f172a" stroke-width="3.2"/><line x1="2" y1="14.5" x2="82" y2="14.5" stroke="#0f172a" stroke-width="1.3"/></svg>
+            <span class="nh2-cmp-lbl">Ba nét (Triple)</span>
+          </button>
+          <button type="button" class="nh2-cmp-opt" data-compound="single">
+            <svg viewBox="0 0 84 18" width="84" height="16"><line x1="2" y1="9" x2="82" y2="9" stroke="#0f172a" stroke-width="2.4"/></svg>
+            <span class="nh2-cmp-lbl">Đơn (Simple)</span>
+          </button>
         </div>
       </div>
 
@@ -1391,6 +1424,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261208a"></script>
+  <script src="/static/app.js?v=20261208b"></script>
 </body>
 </html>
