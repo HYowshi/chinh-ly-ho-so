@@ -4406,3 +4406,92 @@ body.col-resizing, body.col-resizing * {
   transition: background 0.12s, border-color 0.12s;
 }
 .set-reset-btn:hover { background: #fee2e2; border-color: #f87171; }
+
+
+/* ===== WORD-STYLE LINE SPACING DROPDOWN ===== */
+.rb-lh-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.rb-lh-btn {
+  width: auto !important;
+  padding: 0 6px !important;
+  gap: 2px;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 6px !important;
+  background: #ffffff;
+}
+.rb-lh-caret {
+  font-size: 9px;
+  color: #64748b;
+}
+.rb-lh-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 176px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+  padding: 5px;
+  z-index: 320;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rb-lh-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  padding: 3px 6px 5px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.rb-lh-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 5px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+}
+.rb-lh-item small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+.rb-lh-item:hover { background: #eff6ff; color: #1d4ed8; }
+.rb-lh-item.active { background: #2563eb; color: #ffffff; }
+.rb-lh-item.active small { color: #dbeafe; }
+.rb-lh-custom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px 4px;
+  margin-top: 2px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+}
+.rb-lh-custom input {
+  width: 58px;
+  padding: 3px 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: #0f172a;
+}
+.rb-lh-foot {
+  padding-top: 4px;
+}

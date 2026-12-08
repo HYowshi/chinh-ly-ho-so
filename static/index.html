@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261208q" />
+  <link rel="stylesheet" href="/static/style.css?v=20261208s" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -474,6 +474,30 @@
         <button type="button" class="rbtn" data-valign="bottom" title="Căn dưới (Bottom)">
           <svg class="ic-sm" viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="20"/><line x1="12" y1="4" x2="12" y2="16"/><polyline points="8 12 12 16 16 12"/></svg>
         </button>
+      </div>
+      <div class="rb-lh-wrap" id="rbLineHeightWrap">
+        <button type="button" class="rbtn rb-lh-btn" id="rbLineHeightBtn" title="Giãn dòng (Line Spacing)">
+          <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5v14"/><polyline points="4 8 7 5 10 8"/><polyline points="4 16 7 19 10 16"/><line x1="13" y1="6" x2="21" y2="6"/><line x1="13" y1="12" x2="21" y2="12"/><line x1="13" y1="18" x2="21" y2="18"/></svg>
+          <span class="rb-lh-caret">▾</span>
+        </button>
+        <div id="rbLineHeightMenu" class="rb-lh-menu hidden" role="listbox">
+          <div class="rb-lh-title">Giãn dòng (Line Spacing)</div>
+          <button type="button" class="rb-lh-item" data-lh="1.0"><span>1.0</span><small>Đơn</small></button>
+          <button type="button" class="rb-lh-item" data-lh="1.15"><span>1.15</span><small>Mặc định</small></button>
+          <button type="button" class="rb-lh-item" data-lh="1.25"><span>1.25</span><small>Gọn đẹp</small></button>
+          <button type="button" class="rb-lh-item" data-lh="1.35"><span>1.35</span><small>Thoáng</small></button>
+          <button type="button" class="rb-lh-item" data-lh="1.5"><span>1.5</span><small>1.5 dòng</small></button>
+          <button type="button" class="rb-lh-item" data-lh="1.75"><span>1.75</span><small></small></button>
+          <button type="button" class="rb-lh-item" data-lh="2.0"><span>2.0</span><small>Đôi</small></button>
+          <button type="button" class="rb-lh-item" data-lh="2.5"><span>2.5</span><small></small></button>
+          <div class="rb-lh-custom">
+            <span>Tùy chỉnh:</span>
+            <input type="number" id="inpRbLineHeight" step="0.05" min="0.8" max="4" value="1.25" title="Nhập hệ số giãn dòng (0.8 – 4.0) rồi nhấn Enter" />
+          </div>
+          <div class="rb-lh-foot">
+            <button type="button" id="btnApplyLhSheet" class="rb-font-sheet-btn" title="Áp dụng giãn dòng đang chọn cho toàn bộ tờ hiện tại">✨ Áp dụng toàn tờ</button>
+          </div>
+        </div>
       </div>
       <button type="button" class="rbtn" id="rbUpper" title="Đổi chữ IN HOA / chữ thường" style="width:auto;padding:0 7px;font-size:11.5px;font-weight:700">AA</button>
     </div>
@@ -1431,6 +1455,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261208r"></script>
+  <script src="/static/app.js?v=20261208s"></script>
 </body>
 </html>

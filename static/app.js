@@ -251,6 +251,12 @@ function getElStyle(el) {
     }
   }
 
+  let defaultLineHeight = 1.25;
+  if (cs && cs.lineHeight && cs.lineHeight !== 'normal' && parseFloat(cs.fontSize) > 0) {
+    const lhRatio = parseFloat(cs.lineHeight) / parseFloat(cs.fontSize);
+    if (lhRatio >= 0.8 && lhRatio <= 4) defaultLineHeight = Math.round(lhRatio * 100) / 100;
+  }
+
   const defaultColor = cs && cs.color ? rgbToHexColor(cs.color) : '#000000';
   const defaultValign = (el.dataset?.k && MIDDLE_VALIGN_KEYS.has(el.dataset.k)) ? 'middle' : 'top';
   const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;
@@ -261,6 +267,7 @@ function getElStyle(el) {
     underline: el.dataset.underline !== undefined ? el.dataset.underline === '1' : computedUnderline,
     size: parseFloat(el.dataset.size || String(defaultSize)),
     font: el.dataset.font || defaultFont,
+    lineHeight: parseFloat(el.dataset.lineHeight || String(defaultLineHeight)),
     align: el.dataset.align || defaultAlign,
     valign: el.dataset.valign || defaultValign,
     color: el.dataset.color || defaultColor,
@@ -284,6 +291,7 @@ function applyElStyle(el, st) {
   el.dataset.underline = st.underline ? '1' : '0';
   if (st.size) el.dataset.size = String(st.size);
   if (st.font) el.dataset.font = st.font;
+  if (st.lineHeight) el.dataset.lineHeight = String(st.lineHeight);
   if (st.align) el.dataset.align = st.align;
   if (st.valign) el.dataset.valign = st.valign;
   if (st.color) el.dataset.color = st.color;
@@ -293,6 +301,7 @@ function applyElStyle(el, st) {
   el.style.textDecoration = st.underline ? 'underline' : 'none';
   if (st.size) el.style.fontSize = st.size + 'pt';
   if (st.font) el.style.fontFamily = formatFontFamilyCss(st.font);
+  if (st.lineHeight) el.style.lineHeight = String(st.lineHeight);
   if (st.color) el.style.color = st.color;
   if (st.align) {
     el.classList.remove('center');
@@ -331,6 +340,12 @@ function syncRibbonFromEl(el) {
   });
   document.querySelectorAll('#headerRibbon [data-valign]').forEach(b => {
     b.classList.toggle('active', b.dataset.valign === st.valign);
+  });
+  const lhVal = Math.round((Number(st.lineHeight) || 1.25) * 100) / 100;
+  const lhInp = document.getElementById('inpRbLineHeight');
+  if (lhInp && document.activeElement !== lhInp) lhInp.value = String(lhVal);
+  document.querySelectorAll('#rbLineHeightMenu .rb-lh-item').forEach(b => {
+    b.classList.toggle('active', Math.abs(parseFloat(b.dataset.lh) - lhVal) < 0.03);
   });
 }
 const syncRibbonFromTitle = syncRibbonFromEl;
@@ -963,6 +978,71 @@ document.querySelectorAll('#headerRibbon [data-align]').forEach(btn => {
 });
 document.querySelectorAll('#headerRibbon [data-valign]').forEach(btn => {
   btn.onclick = () => applyFormatChange(() => ({ valign: btn.dataset.valign }));
+});
+
+// ---- Word-Style Line Spacing Controller ----
+function commitLineHeight(rawVal, refocusCell = true) {
+  let lh = parseFloat(String(rawVal || '').replace(',', '.'));
+  if (isNaN(lh) || lh <= 0) return;
+  lh = Math.max(0.8, Math.min(4.0, Math.round(lh * 100) / 100));
+  const inp = document.getElementById('inpRbLineHeight');
+  if (inp) inp.value = String(lh);
+  document.getElementById('rbLineHeightMenu')?.classList.add('hidden');
+  applyFormatChange(() => ({ lineHeight: lh }));
+  if (refocusCell && activeCursorEl) activeCursorEl.focus();
+}
+
+document.getElementById('rbLineHeightBtn')?.addEventListener('mousedown', (e) => e.preventDefault());
+document.getElementById('rbLineHeightBtn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = document.getElementById('rbLineHeightMenu');
+  if (!menu) return;
+  document.getElementById('rbFontMenu')?.classList.add('hidden');
+  document.getElementById('rbSizeMenu')?.classList.add('hidden');
+  menu.classList.toggle('hidden');
+});
+document.getElementById('rbLineHeightMenu')?.addEventListener('mousedown', (e) => {
+  if (e.target.tagName !== 'INPUT') e.preventDefault();
+});
+document.getElementById('rbLineHeightMenu')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.rb-lh-item[data-lh]');
+  if (!btn) return;
+  commitLineHeight(btn.dataset.lh, true);
+});
+document.getElementById('inpRbLineHeight')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    commitLineHeight(e.target.value, true);
+  } else if (e.key === 'Escape') {
+    document.getElementById('rbLineHeightMenu')?.classList.add('hidden');
+    if (activeCursorEl) activeCursorEl.focus();
+  }
+});
+document.getElementById('inpRbLineHeight')?.addEventListener('change', (e) => {
+  commitLineHeight(e.target.value, false);
+});
+document.getElementById('btnApplyLhSheet')?.addEventListener('click', () => {
+  const raw = document.getElementById('inpRbLineHeight')?.value || '1.25';
+  let lh = parseFloat(String(raw).replace(',', '.')) || 1.25;
+  lh = Math.max(0.8, Math.min(4.0, Math.round(lh * 100) / 100));
+  const sheet = document.getElementById(`sheet-${currentMold}`);
+  if (!sheet) return;
+  const allEls = [...sheet.querySelectorAll('.title-input, .bia-input, .th-area, .cell-area, .grp-input, .nh2-inp, .nh2-inline, .nh2-title-ta')];
+  if (!allEls.length) return;
+  recordSnapshot(true);
+  allEls.forEach(el => {
+    const cur = getElStyle(el);
+    applyElStyle(el, { ...cur, lineHeight: lh });
+  });
+  document.getElementById('rbLineHeightMenu')?.classList.add('hidden');
+  saveLocal();
+  recordSnapshot(true);
+  toast(`✨ Đã áp dụng giãn dòng ${lh} cho toàn bộ tờ hiện tại!`);
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#rbLineHeightWrap')) {
+    document.getElementById('rbLineHeightMenu')?.classList.add('hidden');
+  }
 });
 document.getElementById('rbUpper').onclick = () => {
   const targets = getFormatTargets();
@@ -2236,7 +2316,7 @@ function readRowWithStyles(tr) {
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
     obj[k] = el.value.trim();
-    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.valign || el.dataset.size || el.dataset.font) {
+    if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.valign || el.dataset.size || el.dataset.font || el.dataset.lineHeight) {
       const st = getElStyle(el);
       styles[k] = {
         bold: st.bold,
@@ -2247,6 +2327,7 @@ function readRowWithStyles(tr) {
         valign: st.valign,
         size: st.size,
         font: st.font,
+        lineHeight: st.lineHeight,
       };
     }
   });
@@ -2678,7 +2759,7 @@ function collectPayload(mold = currentMold) {
       div.querySelectorAll('[data-k]').forEach(el => {
         const k = el.dataset.k;
         o[k] = el.value;
-        if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.size || el.dataset.font) {
+        if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.size || el.dataset.font || el.dataset.lineHeight) {
           const st = getElStyle(el);
           styles[k] = {
             bold: st.bold,
@@ -2688,6 +2769,7 @@ function collectPayload(mold = currentMold) {
             align: st.align,
             size: st.size,
             font: st.font,
+            lineHeight: st.lineHeight,
           };
         }
       });

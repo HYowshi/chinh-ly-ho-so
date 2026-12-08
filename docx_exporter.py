@@ -438,6 +438,21 @@ def _apply_cell_style_docx(tc_elem, st):
         return
     if st.get('align'):
         _set_tc_align(tc_elem, st['align'])
+    if st.get('lineHeight'):
+        try:
+            lh_val = str(int(round(float(st['lineHeight']) * 240)))
+            for p_el in tc_elem.findall(f'{W}p'):
+                pPr = p_el.find(f'{W}pPr')
+                if pPr is None:
+                    pPr = ET.Element(f'{W}pPr')
+                    p_el.insert(0, pPr)
+                sp = pPr.find(f'{W}spacing')
+                if sp is None:
+                    sp = ET.SubElement(pPr, f'{W}spacing')
+                sp.set(f'{W}line', lh_val)
+                sp.set(f'{W}lineRule', 'auto')
+        except Exception:
+            pass
     for r_el in tc_elem.findall(f'.//{W}r'):
         rPr = r_el.find(f'{W}rPr')
         if rPr is None:
@@ -1472,7 +1487,15 @@ def render_nhanhop2(data):
         sp = ET.SubElement(pPr, f'{W}spacing')
         sp.set(f'{W}before', str(sp_before))
         sp.set(f'{W}after', str(sp_after))
-        sp.set(f'{W}line', str(line_mult))
+        eff_line = line_mult
+        for _rs in runs:
+            if len(_rs) > 3 and isinstance(_rs[3], dict) and _rs[3].get('lineHeight'):
+                try:
+                    eff_line = int(round(float(_rs[3]['lineHeight']) * 240))
+                except Exception:
+                    pass
+                break
+        sp.set(f'{W}line', str(eff_line))
         sp.set(f'{W}lineRule', 'auto')
         for run_spec in runs:
             txt, sz_pt, bold = run_spec[0], run_spec[1], run_spec[2]
