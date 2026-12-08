@@ -1681,6 +1681,15 @@ body.is-selecting-cells {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.nh2-kv-lbl-inp {
+  flex: 0 1 auto !important;
+  width: auto !important;
+  min-width: 24px;
+  max-width: 72%;
+  field-sizing: content;
+  font-size: 16pt;
+  font-weight: 400;
+}
 .nh2-inline {
   flex: 1 1 0%;
   width: 0;

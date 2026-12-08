@@ -1474,19 +1474,34 @@ def render_nhanhop2(data):
         sp.set(f'{W}after', str(sp_after))
         sp.set(f'{W}line', str(line_mult))
         sp.set(f'{W}lineRule', 'auto')
-        for txt, sz_pt, bold in runs:
+        for run_spec in runs:
+            txt, sz_pt, bold = run_spec[0], run_spec[1], run_spec[2]
+            st_ovr = run_spec[3] if len(run_spec) > 3 and isinstance(run_spec[3], dict) else {}
             r = ET.SubElement(p, f'{W}r')
             rPr = ET.SubElement(r, f'{W}rPr')
+            font_nm = str(st_ovr.get('font') or 'Times New Roman').strip() or 'Times New Roman'
             rFonts = ET.SubElement(rPr, f'{W}rFonts')
             for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
-                rFonts.set(f'{W}{a}', 'Times New Roman')
-            if bold:
+                rFonts.set(f'{W}{a}', font_nm)
+            use_bold = st_ovr['bold'] if 'bold' in st_ovr else bold
+            if use_bold:
                 ET.SubElement(rPr, f'{W}b')
                 ET.SubElement(rPr, f'{W}bCs')
-            sz_val = str(int(round(float(sz_pt) * 2)))
+            if st_ovr.get('italic'):
+                ET.SubElement(rPr, f'{W}i')
+                ET.SubElement(rPr, f'{W}iCs')
+            if st_ovr.get('underline'):
+                u_el = ET.SubElement(rPr, f'{W}u')
+                u_el.set(f'{W}val', 'single')
+            use_sz = float(st_ovr.get('size') or sz_pt)
+            sz_val = str(int(round(use_sz * 2)))
             for s_tag in (f'{W}sz', f'{W}szCs'):
                 s_el = ET.SubElement(rPr, s_tag)
                 s_el.set(f'{W}val', sz_val)
+            col_hex = str(st_ovr.get('color') or '').lstrip('#').upper()
+            if len(col_hex) == 6:
+                c_el = ET.SubElement(rPr, f'{W}color')
+                c_el.set(f'{W}val', col_hex)
             parts = str(txt or '').split('\n')
             for idx_p, part in enumerate(parts):
                 if idx_p > 0:
@@ -1559,15 +1574,18 @@ def render_nhanhop2(data):
         va = ET.SubElement(tcPr, f'{W}vAlign')
         va.set(f'{W}val', 'center')
 
-        # Identical typography & spacing across BOTH Portrait and Landscape!
-        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 14, True)], 'center', sp_after=25))
-        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 14, True)], 'center', sp_after=50))
-        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 14, True)], 'center', sp_after=25))
-        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True)], 'center', sp_after=100))
-        tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=25, sp_after=120, line_mult=255))
-        tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=70))
-        tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=100))
-        tc.append(_p_runs([(item.get('thbq', ''), 16, False)], 'center', sp_after=0))
+        # Identical typography & spacing across BOTH Portrait and Landscape (honors custom _styles per field!)
+        st_m = item.get('_styles') or {}
+        dvbq_lbl = str(item.get('dvbq_lbl') if item.get('dvbq_lbl') is not None else 'Đơn vị bảo quản:').rstrip() + ' '
+        cap_lbl = str(item.get('cap_so_lbl') if item.get('cap_so_lbl') is not None else 'Cặp (hộp) số:').rstrip() + ' '
+        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 14, True, st_m.get('phong'))], st_m.get('phong', {}).get('align', 'center'), sp_after=25))
+        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 14, True, st_m.get('sub_phong'))], st_m.get('sub_phong', {}).get('align', 'center'), sp_after=50))
+        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 14, True, st_m.get('co_quan'))], st_m.get('co_quan', {}).get('align', 'center'), sp_after=25))
+        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True, st_m.get('khoa'))], st_m.get('khoa', {}).get('align', 'center'), sp_after=100))
+        tc.append(_p_runs([(item.get('noi_dung', ''), 20, False, st_m.get('noi_dung'))], st_m.get('noi_dung', {}).get('align', 'center'), sp_before=25, sp_after=120, line_mult=255))
+        tc.append(_p_runs([(dvbq_lbl, 16, False, st_m.get('dvbq_lbl')), (item.get('dvbq', ''), 16, True, st_m.get('dvbq'))], 'left', sp_after=70))
+        tc.append(_p_runs([(cap_lbl, 16, False, st_m.get('cap_so_lbl')), (item.get('cap_so', ''), 22, True, st_m.get('cap_so'))], 'left', sp_after=100))
+        tc.append(_p_runs([(item.get('thbq', ''), 16, False, st_m.get('thbq'))], st_m.get('thbq', {}).get('align', 'center'), sp_after=0))
         return tc
 
     def _build_spacer_cell(w):

@@ -213,7 +213,7 @@ function getElStyle(el) {
   else if (el.classList.contains('nh2-phong') || el.classList.contains('nh2-subphong') || el.classList.contains('nh2-coquan') || el.classList.contains('nh2-khoa')) defaultSize = 14;
   else if (el.classList.contains('nh2-noidung')) defaultSize = 20;
   else if (el.classList.contains('nh2-capso')) defaultSize = 22;
-  else if (el.classList.contains('nh2-dvbq') || el.classList.contains('nh2-thbq')) defaultSize = 16;
+  else if (el.classList.contains('nh2-dvbq') || el.classList.contains('nh2-thbq') || el.classList.contains('nh2-kv-lbl-inp')) defaultSize = 16;
   const defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
   const defaultValign = (el.dataset?.k && MIDDLE_VALIGN_KEYS.has(el.dataset.k)) ? 'middle' : 'top';
   const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;
@@ -908,7 +908,7 @@ document.getElementById('btnApplyFontSheet')?.addEventListener('click', () => {
   const fontName = String(_rbFontInp?.value || 'Times New Roman').trim() || 'Times New Roman';
   const sheet = document.getElementById(`sheet-${currentMold}`);
   if (!sheet) return;
-  const allEls = [...sheet.querySelectorAll('.title-input, .bia-input, .th-area, .cell-area, .grp-input, .nh2-inline, .nh2-title-ta')];
+  const allEls = [...sheet.querySelectorAll('.title-input, .bia-input, .th-area, .cell-area, .grp-input, .nh2-inp, .nh2-inline, .nh2-title-ta')];
   if (!allEls.length) return;
   recordSnapshot(true);
   allEls.forEach(el => {
@@ -2472,17 +2472,31 @@ function addNhanHop2Label(data = {}) {
     <textarea rows="2" class="nh2-inp nh2-noidung no-upper" data-k="noi_dung">${esc(data.noi_dung ?? 'Tài liệu của Tỉnh ủy Đồng Nai ban hành, chỉ đạo, hướng dẫn chung')}</textarea>
     <div class="nh2-meta">
       <div class="nh2-kv">
-        <span class="nh2-kv-lbl">Đơn vị bảo quản:</span>
+        <input class="nh2-inline nh2-kv-lbl-inp" data-k="dvbq_lbl" value="${esc(data.dvbq_lbl ?? 'Đơn vị bảo quản:')}" />
         <input class="nh2-inline nh2-dvbq" data-k="dvbq" value="${esc(data.dvbq ?? '44 - 45')}" />
       </div>
       <div class="nh2-kv">
-        <span class="nh2-kv-lbl">Cặp (hộp) số:</span>
+        <input class="nh2-inline nh2-kv-lbl-inp" data-k="cap_so_lbl" value="${esc(data.cap_so_lbl ?? 'Cặp (hộp) số:')}" />
         <input class="nh2-inline nh2-capso" data-k="cap_so" value="${esc(capVal)}" />
       </div>
     </div>
     <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? `THBQ: ${appSettings.defaultThoiHan || 'Vĩnh viễn'}`)}</textarea>
   `;
   grid.appendChild(div);
+  const stMap = data && data._styles ? data._styles : {};
+  div.querySelectorAll('[data-k]').forEach(el => {
+    const k = el.dataset.k;
+    if (stMap[k]) applyElStyle(el, stMap[k]);
+    el.addEventListener('focus', () => {
+      activeCursorEl = el;
+      syncRibbonFromEl(el);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('rbBold')?.click(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); document.getElementById('rbItalic')?.click(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('rbUnderline')?.click(); }
+    });
+  });
   div.querySelectorAll('textarea').forEach(ta => {
     autoResize(ta);
     ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
@@ -2623,7 +2637,24 @@ function collectPayload(mold = currentMold) {
   if (mold === 'nhanhop2') {
     const labels = [...document.querySelectorAll('#nhanhop2Grid .nh2-card')].map(div => {
       const o = {};
-      div.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; });
+      const styles = {};
+      div.querySelectorAll('[data-k]').forEach(el => {
+        const k = el.dataset.k;
+        o[k] = el.value;
+        if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.size || el.dataset.font) {
+          const st = getElStyle(el);
+          styles[k] = {
+            bold: st.bold,
+            italic: st.italic,
+            underline: st.underline,
+            color: st.color,
+            align: st.align,
+            size: st.size,
+            font: st.font,
+          };
+        }
+      });
+      if (Object.keys(styles).length) o._styles = styles;
       return o;
     });
     const sz = getNh2CardSizeCm();
