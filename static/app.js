@@ -2626,7 +2626,8 @@ function collectPayload(mold = currentMold) {
       div.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.value; });
       return o;
     });
-    return { filename: 'NHAN_CAP_HOP', compound_type: getNh2CompoundType(), labels };
+    const sz = getNh2CardSizeCm();
+    return { filename: 'NHAN_CAP_HOP', compound_type: getNh2CompoundType(), card_w_cm: sz.w, card_h_cm: sz.h, labels };
   }
   if (mold === 'biahoso') {
     const g = (id) => document.getElementById(id)?.value || '';
@@ -2845,6 +2846,8 @@ function applyPayload(mold, data) {
     if (g2) g2.innerHTML = '';
     if (data.compound_type) applyNh2CompoundType(data.compound_type, false);
     else applyNh2CompoundType(getNh2CompoundType(), false);
+    const curSz = getNh2CardSizeCm();
+    applyNh2CardSizeCm(data.card_w_cm || curSz.w, data.card_h_cm || curSz.h, false);
     const isNh2Land = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
     const defNh2 = isNh2Land
       ? [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }]
@@ -4563,6 +4566,10 @@ function applyOrientationUI(mold = currentMold) {
   const ori = getMoldOrientation(mold);
   const isLand = ori === 'landscape';
   setPrintPageOrientation(isLand);
+  if (mold === 'nhanhop2' && typeof applyNh2CardSizeCm === 'function') {
+    const sz = getNh2CardSizeCm();
+    applyNh2CardSizeCm(sz.w, sz.h, false);
+  }
 
   const pKey = getPagePaperSizeKey();
   const p = PAPER_SIZES[pKey] || PAPER_SIZES.A4;
@@ -4684,9 +4691,10 @@ function setPrintPageOrientation(landscape) {
   const m = getPageMarginsCm();
   const p = getPagePaperSize();
   const showPageNum = getMoldPageNumbers(currentMold);
-  const sz = p.cssSize.includes(' ')
-    ? (landscape ? `${p.hCm * 10}mm ${p.wCm * 10}mm` : `${p.wCm * 10}mm ${p.hCm * 10}mm`)
-    : `${p.cssSize} ${landscape ? 'landscape' : 'portrait'}`;
+  // Explicit physical mm dimensions force Edge/Chrome Print Dialog to lock exact Paper Size & Orientation
+  const wMm = Math.round((landscape ? p.hCm : p.wCm) * 100) / 10;
+  const hMm = Math.round((landscape ? p.wCm : p.hCm) * 100) / 10;
+  const sz = `${wMm}mm ${hMm}mm`;
   const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'bia', 'biahoso'].includes(currentMold);
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
   if (showPageNum) {
@@ -8496,6 +8504,54 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#nh2CompoundWrap')) {
     document.getElementById('nh2CompoundPopup')?.classList.add('hidden');
   }
+});
+
+const NH2_SIZE_KEY = 'chinhly_nh2_size_cm_v1';
+function getNh2CardSizeCm() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(NH2_SIZE_KEY) || 'null');
+    if (saved && saved.w >= 5 && saved.h >= 6) {
+      return { w: Number(saved.w), h: Number(saved.h) };
+    }
+  } catch (_) {}
+  return { w: 9, h: 12 };
+}
+
+function applyNh2CardSizeCm(rawW, rawH, persist = true) {
+  const w = Math.max(5, Math.min(20, Math.round((parseFloat(rawW) || 9) * 10) / 10));
+  const h = Math.max(6, Math.min(26, Math.round((parseFloat(rawH) || 12) * 10) / 10));
+  const isLand = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
+  const p = (typeof getPagePaperSize === 'function') ? getPagePaperSize() : { wCm: 21, hCm: 29.7 };
+  const availW = (isLand ? p.hCm : p.wCm) - 2.0;
+  const maxCols = isLand ? 3 : 2;
+  const fitCols = Math.max(1, Math.min(maxCols, Math.floor((availW + 0.8) / (w + 0.8))));
+
+  const grid = document.getElementById('nhanhop2Grid');
+  if (grid) {
+    grid.style.setProperty('--nh2-w', `${w}cm`);
+    grid.style.setProperty('--nh2-h', `${h}cm`);
+    grid.style.setProperty('--nh2-cols', String(fitCols));
+  }
+  const inpW = document.getElementById('inpNh2W');
+  const inpH = document.getElementById('inpNh2H');
+  if (inpW && document.activeElement !== inpW) inpW.value = String(w);
+  if (inpH && document.activeElement !== inpH) inpH.value = String(h);
+  if (persist) {
+    try { localStorage.setItem(NH2_SIZE_KEY, JSON.stringify({ w, h })); } catch (_) {}
+    saveLocal();
+  }
+}
+
+['inpNh2W', 'inpNh2H'].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const commit = () => {
+    const w = document.getElementById('inpNh2W')?.value;
+    const h = document.getElementById('inpNh2H')?.value;
+    applyNh2CardSizeCm(w, h, true);
+  };
+  el.addEventListener('change', commit);
+  el.addEventListener('input', commit);
 });
 
 // ---- Init ----

@@ -1414,7 +1414,17 @@ def render_nhanhop2(data):
     sectPr = body.find(f'{W}sectPr')
 
     is_land = str(data.get('orientation') or 'portrait').lower() == 'landscape'
-    cols_per_row = 3 if is_land else 2
+    try:
+        w_cm = max(5.0, min(20.0, float(data.get('card_w_cm') or 9.0)))
+    except Exception:
+        w_cm = 9.0
+    try:
+        h_cm = max(6.0, min(26.0, float(data.get('card_h_cm') or 12.0)))
+    except Exception:
+        h_cm = 12.0
+    avail_w_cm = 27.7 if is_land else 19.0
+    max_fit_cols = max(1, int((avail_w_cm + 0.8) // (w_cm + 0.8)))
+    cols_per_row = min(3 if is_land else 2, max_fit_cols)
 
     # Exact 8cm x 10cm physical label size in BOTH Portrait (2x2=4) and Landscape (3x2=6):
     # 8cm = 4535 twips, 10cm = 5669 twips.
@@ -1486,12 +1496,15 @@ def render_nhanhop2(data):
                 t_el.text = _clean_xml_text(part)
         return p
 
-    # Exact 8cm x 10cm (4535 x 5669 twips) in BOTH Portrait and Landscape!
-    card_w = 4535
-    card_h = 5669
-    gap_w = 567
-    row_gap_h = '170' if is_land else '450'
-    grid_widths = [card_w, gap_w, card_w, gap_w, card_w] if is_land else [card_w, gap_w, card_w]
+    # Dynamic exact cm -> twips (1 cm = 566.929 twips) matching user's custom Rộng x Cao
+    card_w = int(round(w_cm * 566.929))
+    card_h = int(round(h_cm * 566.929))
+    gap_w = 454  # ~0.8 cm gap
+    grid_widths = []
+    for c_idx in range(cols_per_row):
+        if c_idx > 0:
+            grid_widths.append(gap_w)
+        grid_widths.append(card_w)
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')
@@ -1566,14 +1579,14 @@ def render_nhanhop2(data):
         tc.append(_p_runs([('', 6, False)], sp_after=0))
         return tc
 
-    rows_per_page = 1 if is_land else 2
+    rows_per_page = 1 if (is_land or h_cm > 13.5) else 2
     for row_idx, i in enumerate(range(0, len(labels), cols_per_row)):
         tr = ET.SubElement(tbl, f'{W}tr')
         trPr = ET.SubElement(tr, f'{W}trPr')
         ET.SubElement(trPr, f'{W}cantSplit')
         trH = ET.SubElement(trPr, f'{W}trHeight')
         trH.set(f'{W}val', str(card_h))
-        trH.set(f'{W}hRule', 'exact')
+        trH.set(f'{W}hRule', 'atLeast')
         for c in range(cols_per_row):
             if c > 0:
                 tr.append(_build_spacer_cell(gap_w))
