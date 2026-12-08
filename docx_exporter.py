@@ -880,9 +880,9 @@ def render_bia(data):
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
 
-    # Lock TRUE A4 Landscape (297mm x 210mm = 16838 x 11906 twips) with symmetrical inner padding
+    # Lock TRUE A4 Landscape (297mm x 210mm = 16838 x 11906 twips) with balanced tight inner padding
     pg_w, pg_h = 16838, 11906
-    mar_top, mar_bot, mar_lr = 1100, 1020, 1240
+    mar_top, mar_bot, mar_lr = 760, 720, 1000
     if sectPr is not None:
         pgSz = sectPr.find(f'{W}pgSz')
         if pgSz is None:
@@ -986,9 +986,9 @@ def render_bia(data):
     # Build a full-page borderless 3-row layout table (Top | Center | Bottom) so Word ALWAYS matches Web 1:1 on 1 page!
     left_w = int(usable_w * 0.56)
     right_w = usable_w - left_w
-    row1_h = int(usable_h * 0.25)   # Top org titles
-    row2_h = int(usable_h * 0.47)   # Center main title
-    row3_h = usable_h - row1_h - row2_h - 420  # Bottom metadata (leaves small buffer so Word NEVER spills to page 2)
+    row1_h = int(usable_h * 0.24)   # Top org titles
+    row2_h = int(usable_h * 0.50)   # Center main title
+    row3_h = usable_h - row1_h - row2_h - 180  # Bottom metadata (compact buffer so Word NEVER spills to page 2)
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')

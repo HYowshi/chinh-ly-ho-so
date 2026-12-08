@@ -1357,13 +1357,13 @@ body.is-selecting-cells {
 .btn-del-row:hover { color: #dc2626; }
 
 /* BIA */
-.paper-bia { padding: 14mm; display: none; }
+.paper-bia { padding: 10mm 12mm; display: none; }
 .paper-bia.active { display: flex; }
 .bia-frame {
   position: relative;
   flex: 1;
   border: 4px double #000;
-  padding: 18mm 16mm;
+  padding: 8mm 14mm;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -4545,6 +4545,9 @@ body.col-resizing, body.col-resizing * {
 .dangay-grid[data-compound="cornerFrame"] .dangay-cell::before,
 .dangay-grid[data-compound="cornerFrame"] .dangay-cell::after {
   display: none !important;
+}
+.bia-frame[data-compound="cornerFrame"] {
+  padding: 5mm 11mm;
 }
 .nh2-grid[data-compound="cornerFrame"] .nh2-card {
   border-width: 11px;
