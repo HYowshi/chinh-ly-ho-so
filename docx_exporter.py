@@ -901,6 +901,22 @@ def render_bia(data):
         docGrid = sectPr.find(f'{W}docGrid')
         if docGrid is not None:
             sectPr.remove(docGrid)
+        if data.get('compound_type'):
+            cmp_map = {
+                'thinThick': ('thinThickSmallGap', '18'),
+                'thickThin': ('thickThinSmallGap', '18'),
+                'double': ('double', '12'),
+                'triple': ('triple', '12'),
+                'single': ('single', '12'),
+            }
+            bv, bsz = cmp_map.get(str(data.get('compound_type')), ('double', '12'))
+            pgBdr = sectPr.find(f'{W}pgBorders')
+            if pgBdr is not None:
+                for side in ('top', 'left', 'bottom', 'right'):
+                    el = pgBdr.find(f'{W}{side}')
+                    if el is not None:
+                        el.set(f'{W}val', bv)
+                        el.set(f'{W}sz', bsz)
 
     usable_w = pg_w - mar_lr * 2          # 13440 twips
     usable_h = pg_h - mar_top - mar_bot   # 10040 twips
@@ -1468,6 +1484,22 @@ def render_nhanhop2(data):
         docGrid = sectPr.find(f'{W}docGrid')
         if docGrid is not None:
             sectPr.remove(docGrid)
+        if data.get('compound_type'):
+            cmp_map = {
+                'thinThick': ('thinThickSmallGap', '18'),
+                'thickThin': ('thickThinSmallGap', '18'),
+                'double': ('double', '12'),
+                'triple': ('triple', '12'),
+                'single': ('single', '12'),
+            }
+            bv, bsz = cmp_map.get(str(data.get('compound_type')), ('double', '12'))
+            pgBdr = sectPr.find(f'{W}pgBorders')
+            if pgBdr is not None:
+                for side in ('top', 'left', 'bottom', 'right'):
+                    el = pgBdr.find(f'{W}{side}')
+                    if el is not None:
+                        el.set(f'{W}val', bv)
+                        el.set(f'{W}sz', bsz)
 
     for ch in list(body):
         if ch is not sectPr:

@@ -1360,6 +1360,7 @@ body.is-selecting-cells {
 .paper-bia { padding: 14mm; display: none; }
 .paper-bia.active { display: flex; }
 .bia-frame {
+  position: relative;
   flex: 1;
   border: 4px double #000;
   padding: 18mm 16mm;
@@ -1367,6 +1368,18 @@ body.is-selecting-cells {
   flex-direction: column;
   justify-content: space-between;
 }
+.bia-frame[data-compound="thinThick"] { border: 1.5px solid #000; }
+.bia-frame[data-compound="thinThick"]::before { content: ''; position: absolute; inset: 3px; border: 3.5px solid #000; pointer-events: none; }
+.bia-frame[data-compound="thickThin"] { border: 3.5px solid #000; }
+.bia-frame[data-compound="thickThin"]::before { content: ''; position: absolute; inset: 3px; border: 1.5px solid #000; pointer-events: none; }
+.bia-frame[data-compound="double"] { border: 1.8px solid #000; }
+.bia-frame[data-compound="double"]::before { content: ''; position: absolute; inset: 3px; border: 1.8px solid #000; pointer-events: none; }
+.bia-frame[data-compound="triple"] { border: 1.3px solid #000; }
+.bia-frame[data-compound="triple"]::before { content: ''; position: absolute; inset: 2.5px; border: 3px solid #000; pointer-events: none; }
+.bia-frame[data-compound="triple"]::after { content: ''; position: absolute; inset: 7.5px; border: 1.3px solid #000; pointer-events: none; }
+.bia-frame[data-compound="single"] { border: 2px solid #000; }
+.bia-frame[data-compound="single"]::before,
+.bia-frame[data-compound="single"]::after { display: none; }
 .bia-input {
   width: 100%;
   text-align: center;
@@ -1419,6 +1432,22 @@ body.is-selecting-cells {
   border-top: 1px solid #000;
   border-left: 1px solid #000;
 }
+.dangay-grid[data-compound="thinThick"],
+.dangay-grid[data-compound="thickThin"],
+.dangay-grid[data-compound="double"],
+.dangay-grid[data-compound="triple"] {
+  border: none;
+  gap: 6mm;
+}
+.dangay-grid[data-compound="thinThick"] .dangay-cell { border: 1.25px solid #000; }
+.dangay-grid[data-compound="thinThick"] .dangay-cell::before { content: ''; position: absolute; inset: 2.5px; border: 3px solid #000; pointer-events: none; }
+.dangay-grid[data-compound="thickThin"] .dangay-cell { border: 3px solid #000; }
+.dangay-grid[data-compound="thickThin"] .dangay-cell::before { content: ''; position: absolute; inset: 2.5px; border: 1.25px solid #000; pointer-events: none; }
+.dangay-grid[data-compound="double"] .dangay-cell { border: 1.5px solid #000; }
+.dangay-grid[data-compound="double"] .dangay-cell::before { content: ''; position: absolute; inset: 2.5px; border: 1.5px solid #000; pointer-events: none; }
+.dangay-grid[data-compound="triple"] .dangay-cell { border: 1.2px solid #000; }
+.dangay-grid[data-compound="triple"] .dangay-cell::before { content: ''; position: absolute; inset: 2px; border: 2.5px solid #000; pointer-events: none; }
+.dangay-grid[data-compound="triple"] .dangay-cell::after { content: ''; position: absolute; inset: 6.5px; border: 1.2px solid #000; pointer-events: none; }
 .dangay-cell {
   border-right: 1px solid #000;
   border-bottom: 1px solid #000;

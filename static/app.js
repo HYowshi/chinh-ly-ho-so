@@ -1191,10 +1191,14 @@ function switchMold(mold) {
   const subSplit = document.getElementById('subGroupSplit');
   const btnPDS = document.getElementById('btnPickDateFromSheet');
   const nh2CmpWrap = document.getElementById('nh2CompoundWrap');
+  const nh2SizeCtrl = nh2CmpWrap?.querySelector('.nh2-size-ctrl');
+  const isFramedMold = ['bia', 'dangay', 'nhanhop', 'nhanhop2'].includes(mold);
   if (majorSplit) majorSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (subSplit) subSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
-  if (nh2CmpWrap) nh2CmpWrap.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
+  if (nh2CmpWrap) nh2CmpWrap.style.display = isFramedMold ? 'inline-flex' : 'none';
+  if (nh2SizeCtrl) nh2SizeCtrl.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
+  if (isFramedMold && typeof syncCompoundRibbonUI === 'function') syncCompoundRibbonUI(mold);
   document.getElementById('btnAddRow').style.display = 'inline-flex';
   document.getElementById('btnDelRow').style.display = 'inline-flex';
   document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay' || mold === 'nhanhop' || mold === 'nhanhop2') ? 'inline-flex' : 'none';
@@ -6076,6 +6080,9 @@ document.getElementById('btnExportWord').onclick = async () => {
   payload.orientation = getMoldOrientation(currentMold);
   payload.margins_cm = getPageMarginsCm();
   payload.page_numbers = getMoldPageNumbers(currentMold);
+  if (['bia', 'dangay', 'nhanhop', 'nhanhop2'].includes(currentMold)) {
+    payload.compound_type = getMoldCompoundType(currentMold);
+  }
   const usedEmbFonts = collectUsedEmbeddedFonts(payload, currentMold);
   if (usedEmbFonts.length) {
     payload._embedded_fonts = usedEmbFonts;
@@ -8606,8 +8613,15 @@ async function initGoogleSheets() {
   gsUpdateTopbarUI();
 }
 
-// ================= NHÃN CẶP HỘP: WORD-STYLE COMPOUND TYPE BORDER =================
+// ================= FRAMED MOLDS: WORD-STYLE COMPOUND TYPE BORDER (Bìa, Dán gáy, Nhãn hộp, Nhãn cặp hộp) =================
+const MOLD_COMPOUNDS_KEY = 'chinhly_mold_compounds_v1';
 const NH2_COMPOUND_KEY = 'chinhly_nh2_compound_v1';
+const DEFAULT_MOLD_COMPOUNDS = {
+  bia: 'double',
+  dangay: 'single',
+  nhanhop: 'single',
+  nhanhop2: 'thinThick',
+};
 const NH2_COMPOUND_META = {
   thinThick: {
     label: 'Mảnh – Dày',
@@ -8631,42 +8645,87 @@ const NH2_COMPOUND_META = {
   },
 };
 
-function getNh2CompoundType() {
+function getAllMoldCompounds() {
   try {
-    const saved = localStorage.getItem(NH2_COMPOUND_KEY);
-    if (saved && NH2_COMPOUND_META[saved]) return saved;
+    const obj = JSON.parse(localStorage.getItem(MOLD_COMPOUNDS_KEY) || '{}');
+    if (obj && typeof obj === 'object') return obj;
   } catch (_) {}
-  return 'thinThick';
+  return {};
 }
 
-function applyNh2CompoundType(type, persist = true) {
-  const key = NH2_COMPOUND_META[type] ? type : 'thinThick';
-  const grid = document.getElementById('nhanhop2Grid');
-  if (grid) grid.dataset.compound = key;
+function getMoldCompoundType(mold = currentMold) {
+  const all = getAllMoldCompounds();
+  if (all[mold] && NH2_COMPOUND_META[all[mold]]) return all[mold];
+  if (mold === 'nhanhop2') {
+    try {
+      const legacy = localStorage.getItem(NH2_COMPOUND_KEY);
+      if (legacy && NH2_COMPOUND_META[legacy]) return legacy;
+    } catch (_) {}
+  }
+  return DEFAULT_MOLD_COMPOUNDS[mold] || 'thinThick';
+}
+
+function getNh2CompoundType() {
+  return getMoldCompoundType('nhanhop2');
+}
+
+function getFrameContainerForMold(mold) {
+  if (mold === 'bia') return document.querySelector('#sheet-bia .bia-frame');
+  if (mold === 'dangay') return document.getElementById('dangayGrid');
+  if (mold === 'nhanhop') return document.getElementById('nhanhopGrid');
+  if (mold === 'nhanhop2') return document.getElementById('nhanhop2Grid');
+  return null;
+}
+
+function syncCompoundRibbonUI(mold = currentMold) {
+  const key = getMoldCompoundType(mold);
+  const meta = NH2_COMPOUND_META[key] || NH2_COMPOUND_META.thinThick;
   const prev = document.getElementById('nh2CompoundPreview');
-  if (prev) prev.innerHTML = NH2_COMPOUND_META[key].svg;
+  if (prev) prev.innerHTML = meta.svg;
   const lbl = document.getElementById('lblNh2Compound');
-  if (lbl) lbl.textContent = `Viền: ${NH2_COMPOUND_META[key].label}`;
+  if (lbl) lbl.textContent = `Viền: ${meta.label}`;
   document.querySelectorAll('#nh2CompoundPopup .nh2-cmp-opt').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.compound === key);
   });
+}
+
+function applyMoldCompoundType(mold, type, persist = true) {
+  const key = NH2_COMPOUND_META[type] ? type : (DEFAULT_MOLD_COMPOUNDS[mold] || 'thinThick');
+  const el = getFrameContainerForMold(mold);
+  if (el) el.dataset.compound = key;
   if (persist) {
-    try { localStorage.setItem(NH2_COMPOUND_KEY, key); } catch (_) {}
+    const all = getAllMoldCompounds();
+    all[mold] = key;
+    try { localStorage.setItem(MOLD_COMPOUNDS_KEY, JSON.stringify(all)); } catch (_) {}
+    if (mold === 'nhanhop2') {
+      try { localStorage.setItem(NH2_COMPOUND_KEY, key); } catch (_) {}
+    }
     saveLocal();
   }
+  if (mold === currentMold) syncCompoundRibbonUI(mold);
 }
+
+function applyNh2CompoundType(type, persist = true) {
+  applyMoldCompoundType('nhanhop2', type, persist);
+}
+
+// Initialize saved compound borders on all framed molds at boot
+['bia', 'dangay', 'nhanhop', 'nhanhop2'].forEach(m => {
+  applyMoldCompoundType(m, getMoldCompoundType(m), false);
+});
 
 document.getElementById('btnNh2Compound')?.addEventListener('click', (e) => {
   e.stopPropagation();
+  syncCompoundRibbonUI(currentMold);
   document.getElementById('nh2CompoundPopup')?.classList.toggle('hidden');
 });
 document.getElementById('nh2CompoundPopup')?.addEventListener('click', (e) => {
   const opt = e.target.closest('.nh2-cmp-opt[data-compound]');
   if (!opt) return;
   const key = opt.dataset.compound;
-  applyNh2CompoundType(key, true);
+  applyMoldCompoundType(currentMold, key, true);
   document.getElementById('nh2CompoundPopup')?.classList.add('hidden');
-  toast(`Đã đổi kiểu viền khung: ${NH2_COMPOUND_META[key]?.label || key}`);
+  toast(`Đã đổi kiểu viền khung (${MOLD_LABELS[currentMold] || currentMold}): ${NH2_COMPOUND_META[key]?.label || key}`);
 });
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#nh2CompoundWrap')) {
