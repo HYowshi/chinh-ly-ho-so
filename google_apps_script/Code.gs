@@ -296,6 +296,7 @@ function doPost(e) {
     if (action === 'set_tab_color') return jsonOut(handleSetTabColor(body));
     if (action === 'rename_sheet') return jsonOut(handleRenameSheet(body));
     if (action === 'export_tabs_batch') return jsonOut(handleExportTabsBatch(body));
+    if (action === 'reorg_write_batch') return jsonOut(handleReorgWriteBatch(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -1568,6 +1569,58 @@ function menuCloneAllToMaster() {
     'Đã gộp xong ' + res.total_rows + ' dòng từ ' + res.source_tabs_count + ' Tab vào Sheet "' + res.sheet_name + '"!\n' +
     'Phát hiện ' + res.duplicate_count + ' dòng bị trùng và đã TÔ ĐỎ trực tiếp trên bảng.'
   );
+}
+
+function handleReorgWriteBatch(body) {
+  if (body && body.init) {
+    var src = SpreadsheetApp.getActiveSpreadsheet();
+    var title = String(body.title || (src.getName() + ' - Đã tách ≤200 trang & phân Mật'));
+    var newSs = SpreadsheetApp.create(title);
+    return {
+      ok: true,
+      spreadsheet_id: newSs.getId(),
+      spreadsheet_url: newSs.getUrl()
+    };
+  }
+  var ssId = String((body && body.spreadsheet_id) || '').trim();
+  if (!ssId) return { ok: false, error: 'Thiếu spreadsheet_id' };
+  var targetSs = SpreadsheetApp.openById(ssId);
+  var tabs = (body && Array.isArray(body.tabs)) ? body.tabs : [];
+  var hdr = ['STT', 'Số, ký hiệu\nvăn bản', 'Ngày tháng\nvăn bản', 'Trích yếu\nnội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính\nBản sao', 'Số\nbản', 'Tổng số\ntrang', 'Ghi chú'];
+
+  for (var i = 0; i < tabs.length; i++) {
+    var t = tabs[i];
+    var tName = String(t.name || ('Tab_' + (i + 1))).slice(0, 100);
+    var sh = targetSs.insertSheet(tName);
+    var dataRows = Array.isArray(t.rows) ? t.rows : [];
+    var allRows = [
+      [tName, '', '', '', '', '', '', '', '', ''],
+      ['', '', '', '', '', '', '', '', '', ''],
+      hdr
+    ];
+    for (var r = 0; r < dataRows.length; r++) {
+      var row = dataRows[r] || [];
+      var padded = [];
+      for (var c = 0; c < 10; c++) padded.push(row[c] !== undefined && row[c] !== null ? String(row[c]) : '');
+      allRows.push(padded);
+    }
+    sh.getRange(1, 1, allRows.length, 10).setValues(allRows);
+    sh.getRange(1, 1, 1, 1).setFontWeight('bold');
+    sh.getRange(3, 1, 1, 10).setFontWeight('bold');
+  }
+
+  if (body && body.finalize) {
+    var defSh = targetSs.getSheetByName('Sheet1') || targetSs.getSheetByName('Trang tính1');
+    if (defSh && targetSs.getSheets().length > 1) {
+      targetSs.deleteSheet(defSh);
+    }
+  }
+  SpreadsheetApp.flush();
+  return {
+    ok: true,
+    written: tabs.length,
+    spreadsheet_url: targetSs.getUrl()
+  };
 }
 
 function menuScanAllDuplicates() {
