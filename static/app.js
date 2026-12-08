@@ -2847,11 +2847,10 @@ function applyPayload(mold, data) {
     else applyNh2CompoundType(getNh2CompoundType(), false);
     const isNh2Land = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
     const defNh2 = isNh2Land
-      ? [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' }, { cap_so: '05' }, { cap_so: '06' }]
+      ? [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }]
       : [{ cap_so: '01' }, { cap_so: '02' }, { cap_so: '03' }, { cap_so: '04' }];
     const labels = data.labels && data.labels.length ? data.labels : defNh2;
     labels.forEach(l => addNhanHop2Label(l));
-    if (isNh2Land) ensureNh2FilledForLandscape();
   } else if (mold === 'biahoso') {
     const map = {
       bhs_phong_ten: data.phong_ten ?? '',
@@ -4560,38 +4559,10 @@ function getPagePaperSize() {
   return PAPER_SIZES[getPagePaperSizeKey()] || PAPER_SIZES.A4;
 }
 
-function ensureNh2FilledForLandscape() {
-  const grid = document.getElementById('nhanhop2Grid');
-  if (!grid) return;
-  let cards = grid.querySelectorAll('.nh2-card');
-  if (cards.length >= 6) return;
-  let added = 0;
-  while (grid.querySelectorAll('.nh2-card').length < 6) {
-    const refCard = grid.lastElementChild;
-    const refCap = refCard
-      ? (parseInt(String(refCard.querySelector('[data-k="cap_so"]')?.value || '').replace(/\D/g, ''), 10) || grid.children.length)
-      : 0;
-    const nextCap = String(refCap + 1).padStart(2, '0');
-    addNhanHop2Label({
-      phong: refCard?.querySelector('[data-k="phong"]')?.value ?? `PHÔNG ${appSettings.defaultPhong || '24'}`,
-      sub_phong: refCard?.querySelector('[data-k="sub_phong"]')?.value ?? 'PHÔNG LƯU TRỮ',
-      co_quan: refCard?.querySelector('[data-k="co_quan"]')?.value ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP',
-      khoa: refCard?.querySelector('[data-k="khoa"]')?.value ?? 'Khóa III: từ năm 2010 đến năm 2015',
-      noi_dung: refCard?.querySelector('[data-k="noi_dung"]')?.value ?? 'Tài liệu của Tỉnh ủy Đồng Nai ban hành,\nchỉ đạo, hướng dẫn chung',
-      dvbq: refCard?.querySelector('[data-k="dvbq"]')?.value ?? '44 - 45',
-      cap_so: nextCap,
-      thbq: refCard?.querySelector('[data-k="thbq"]')?.value ?? `THBQ: ${appSettings.defaultThoiHan || 'Vĩnh viễn'}`,
-    });
-    added++;
-  }
-  if (added > 0) saveLocal();
-}
-
 function applyOrientationUI(mold = currentMold) {
   const ori = getMoldOrientation(mold);
   const isLand = ori === 'landscape';
   setPrintPageOrientation(isLand);
-  if (mold === 'nhanhop2' && isLand) ensureNh2FilledForLandscape();
 
   const pKey = getPagePaperSizeKey();
   const p = PAPER_SIZES[pKey] || PAPER_SIZES.A4;
@@ -4717,19 +4688,18 @@ function setPrintPageOrientation(landscape) {
     ? (landscape ? `${p.hCm * 10}mm ${p.wCm * 10}mm` : `${p.wCm * 10}mm ${p.hCm * 10}mm`)
     : `${p.cssSize} ${landscape ? 'landscape' : 'portrait'}`;
   const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'bia', 'biahoso'].includes(currentMold);
-  const isNh2Land = (currentMold === 'nhanhop2' && landscape);
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
   if (showPageNum) {
-    const pTop = isNh2Land ? 0.3 : (isCompactMold ? 0.8 : m.top);
-    const pBot = isNh2Land ? 0.4 : (isCompactMold ? 1.2 : Math.max(1.3, m.bottom));
-    const pLeft = isCompactMold ? 0.9 : m.left;
-    const pRight = isCompactMold ? 0.9 : m.right;
+    const pTop = isCompactMold ? 1.2 : m.top;
+    const pBot = isCompactMold ? 1.4 : Math.max(1.3, m.bottom);
+    const pLeft = isCompactMold ? 1.0 : m.left;
+    const pRight = isCompactMold ? 1.0 : m.right;
     st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; } }`;
   } else {
-    const pTop = isNh2Land ? 0.35 : (isCompactMold ? 0.9 : m.top);
-    const pBot = isNh2Land ? 0.35 : (isCompactMold ? 0.9 : m.bottom);
-    const pLeft = isCompactMold ? 0.9 : m.left;
-    const pRight = isCompactMold ? 0.9 : m.right;
+    const pTop = isCompactMold ? 1.2 : m.top;
+    const pBot = isCompactMold ? 1.2 : m.bottom;
+    const pLeft = isCompactMold ? 1.0 : m.left;
+    const pRight = isCompactMold ? 1.0 : m.right;
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
   }
 }

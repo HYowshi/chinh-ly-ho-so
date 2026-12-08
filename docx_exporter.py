@@ -1434,10 +1434,9 @@ def render_nhanhop2(data):
         pgMar = sectPr.find(f'{W}pgMar')
         if pgMar is None:
             pgMar = ET.SubElement(sectPr, f'{W}pgMar')
-        # Landscape: 2*5669 + 170 = 11508 <= 11906 -> 198 twips (~3.5mm) top/bottom margin fits 6 exact 8x10cm cards!
-        v_mar = '198' if is_land else '624'
-        pgMar.set(f'{W}top', v_mar)
-        pgMar.set(f'{W}bottom', v_mar)
+        # Identical balanced margins for both Portrait (4/page = 2x2) and Landscape (3/page = 3x1)
+        pgMar.set(f'{W}top', '680')
+        pgMar.set(f'{W}bottom', '680')
         pgMar.set(f'{W}left', '567')
         pgMar.set(f'{W}right', '567')
         pgMar.set(f'{W}gutter', '0')
@@ -1540,33 +1539,22 @@ def render_nhanhop2(data):
             b.set(f'{W}space', '0')
             b.set(f'{W}color', '000000')
         tcMar = ET.SubElement(tcPr, f'{W}tcMar')
-        mar_v = '120' if is_land else '180'
-        mar_h = '150' if is_land else '200'
-        for side, val in (('top', mar_v), ('bottom', mar_v), ('left', mar_h), ('right', mar_h)):
+        for side, val in (('top', '150'), ('bottom', '140'), ('left', '170'), ('right', '170')):
             m = ET.SubElement(tcMar, f'{W}{side}')
             m.set(f'{W}w', val)
             m.set(f'{W}type', 'dxa')
         va = ET.SubElement(tcPr, f'{W}vAlign')
         va.set(f'{W}val', 'center')
 
-        if is_land:
-            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=20))
-            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=40))
-            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=20))
-            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=80))
-            tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=20, sp_after=100, line_mult=250))
-            tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=60))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=80))
-            tc.append(_p_runs([(item.get('thbq', ''), 16, False)], 'center', sp_after=0))
-        else:
-            tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=30))
-            tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=60))
-            tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=30))
-            tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=120))
-            tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=30, sp_after=140, line_mult=260))
-            tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=80))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=120))
-            tc.append(_p_runs([(item.get('thbq', ''), 16, False)], 'center', sp_after=0))
+        # Identical typography & spacing across BOTH Portrait and Landscape!
+        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=25))
+        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=50))
+        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=25))
+        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=100))
+        tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=25, sp_after=120, line_mult=255))
+        tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=70))
+        tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=100))
+        tc.append(_p_runs([(item.get('thbq', ''), 16, False)], 'center', sp_after=0))
         return tc
 
     def _build_spacer_cell(w):
@@ -1578,24 +1566,35 @@ def render_nhanhop2(data):
         tc.append(_p_runs([('', 6, False)], sp_after=0))
         return tc
 
-    for i in range(0, len(labels), cols_per_row):
+    rows_per_page = 1 if is_land else 2
+    for row_idx, i in enumerate(range(0, len(labels), cols_per_row)):
         tr = ET.SubElement(tbl, f'{W}tr')
         trPr = ET.SubElement(tr, f'{W}trPr')
         ET.SubElement(trPr, f'{W}cantSplit')
         trH = ET.SubElement(trPr, f'{W}trHeight')
         trH.set(f'{W}val', str(card_h))
-        trH.set(f'{W}hRule', 'atLeast')
+        trH.set(f'{W}hRule', 'exact')
         for c in range(cols_per_row):
             if c > 0:
                 tr.append(_build_spacer_cell(gap_w))
-            tr.append(_build_card_cell(labels[i + c]))
+            tc = _build_card_cell(labels[i + c])
+            # Start a fresh page after every 4 labels (Portrait) or 3 labels (Landscape)
+            if c == 0 and row_idx > 0 and (row_idx % rows_per_page == 0):
+                first_p = tc.find(f'{W}p')
+                if first_p is not None:
+                    pPr = first_p.find(f'{W}pPr')
+                    if pPr is None:
+                        pPr = ET.Element(f'{W}pPr')
+                        first_p.insert(0, pPr)
+                    ET.SubElement(pPr, f'{W}pageBreakBefore')
+            tr.append(tc)
         tbl.append(tr)
 
-        if i + cols_per_row < len(labels) and ((i // cols_per_row) % 2 == 0):
+        if not is_land and i + cols_per_row < len(labels) and (row_idx % 2 == 0):
             gap_tr = ET.SubElement(tbl, f'{W}tr')
             gap_trPr = ET.SubElement(gap_tr, f'{W}trPr')
             gap_h = ET.SubElement(gap_trPr, f'{W}trHeight')
-            gap_h.set(f'{W}val', row_gap_h)
+            gap_h.set(f'{W}val', '450')
             gap_h.set(f'{W}hRule', 'exact')
             for cw in grid_widths:
                 gap_tr.append(_build_spacer_cell(cw))

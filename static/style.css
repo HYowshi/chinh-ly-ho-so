@@ -1443,12 +1443,10 @@ body.is-selecting-cells {
 }
 
 /* NHÃN CẶP HỘP (KHUÔN 9 — CHUẨN KÍCH THƯỚC 8cm x 10cm, 2x2 / TRANG A4) */
-.paper-nh2 {
+.paper-nh2,
+.paper-nh2.paper-landscape {
   padding: 15mm 12mm;
   box-sizing: border-box;
-}
-.paper-nh2.paper-landscape {
-  padding: 3.5mm 12mm;
 }
 .nh2-grid {
   display: grid;
@@ -1460,7 +1458,7 @@ body.is-selecting-cells {
 }
 .paper-nh2.paper-landscape .nh2-grid {
   grid-template-columns: 80mm 80mm 80mm;
-  gap: 3mm 10mm;
+  gap: 10mm 10mm;
 }
 .nh2-card {
   width: 80mm;
@@ -3590,7 +3588,7 @@ body.col-resizing, body.col-resizing * {
   }
   .paper-nh2.paper-landscape .nh2-grid {
     grid-template-columns: 80mm 80mm 80mm !important;
-    gap: 3mm 10mm !important;
+    gap: 10mm 10mm !important;
   }
   .paper-nh2 .nh2-card,
   .paper-nh2.paper-landscape .nh2-card {
@@ -3598,19 +3596,44 @@ body.col-resizing, body.col-resizing * {
     height: 100mm !important;
     min-height: 100mm !important;
     max-height: 100mm !important;
-    padding: 10px 11px 9px !important;
+    padding: 13px 14px 11px !important;
+  }
+  /* Portrait: max 4 labels per page (2x2); Landscape: max 3 labels per page (3x1) */
+  .paper-nh2:not(.paper-landscape) .nh2-card:nth-child(4n + 5) {
+    break-before: page;
+    page-break-before: always;
+  }
+  .paper-nh2.paper-landscape .nh2-card:nth-child(3n + 4) {
+    break-before: page;
+    page-break-before: always;
   }
 }
 @media print and (orientation: landscape) {
   .paper-nh2 .nh2-grid {
     grid-template-columns: 80mm 80mm 80mm !important;
-    gap: 3mm 10mm !important;
+    gap: 10mm 10mm !important;
+  }
+  .paper-nh2 .nh2-card:nth-child(4n + 5) {
+    break-before: auto;
+    page-break-before: auto;
+  }
+  .paper-nh2 .nh2-card:nth-child(3n + 4) {
+    break-before: page;
+    page-break-before: always;
   }
 }
 @media print and (orientation: portrait) {
   .paper-nh2 .nh2-grid {
     grid-template-columns: 80mm 80mm !important;
     gap: 10mm 10mm !important;
+  }
+  .paper-nh2 .nh2-card:nth-child(3n + 4) {
+    break-before: auto;
+    page-break-before: auto;
+  }
+  .paper-nh2 .nh2-card:nth-child(4n + 5) {
+    break-before: page;
+    page-break-before: always;
   }
 }
 
