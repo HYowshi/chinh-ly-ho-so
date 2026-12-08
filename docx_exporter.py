@@ -1560,10 +1560,10 @@ def render_nhanhop2(data):
         va.set(f'{W}val', 'center')
 
         # Identical typography & spacing across BOTH Portrait and Landscape!
-        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=25))
-        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 16, True)], 'center', sp_after=50))
-        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 16, True)], 'center', sp_after=25))
-        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=100))
+        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 14, True)], 'center', sp_after=25))
+        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 14, True)], 'center', sp_after=50))
+        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 14, True)], 'center', sp_after=25))
+        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True)], 'center', sp_after=100))
         tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=25, sp_after=120, line_mult=255))
         tc.append(_p_runs([('Đơn vị bảo quản: ', 16, False), (item.get('dvbq', ''), 16, True)], 'left', sp_after=70))
         tc.append(_p_runs([('Cặp (hộp) số: ', 16, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=100))

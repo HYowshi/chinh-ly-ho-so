@@ -210,7 +210,7 @@ function getElStyle(el) {
   let defaultSize = 12.5;
   if (isTitle) defaultSize = el.classList.contains('title-lg') ? 16 : 14;
   else if (isBia) defaultSize = el.classList.contains('bia-26') ? 26 : (el.classList.contains('bia-20') ? 20 : 18);
-  else if (el.classList.contains('nh2-phong') || el.classList.contains('nh2-subphong') || el.classList.contains('nh2-coquan') || el.classList.contains('nh2-khoa')) defaultSize = 16;
+  else if (el.classList.contains('nh2-phong') || el.classList.contains('nh2-subphong') || el.classList.contains('nh2-coquan') || el.classList.contains('nh2-khoa')) defaultSize = 14;
   else if (el.classList.contains('nh2-noidung')) defaultSize = 20;
   else if (el.classList.contains('nh2-capso')) defaultSize = 22;
   else if (el.classList.contains('nh2-dvbq') || el.classList.contains('nh2-thbq')) defaultSize = 16;
