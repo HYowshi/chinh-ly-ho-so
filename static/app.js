@@ -8430,6 +8430,74 @@ async function initGoogleSheets() {
   gsUpdateTopbarUI();
 }
 
+// ================= NHÃN CẶP HỘP: WORD-STYLE COMPOUND TYPE BORDER =================
+const NH2_COMPOUND_KEY = 'chinhly_nh2_compound_v1';
+const NH2_COMPOUND_META = {
+  thinThick: {
+    label: 'Mảnh – Dày',
+    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="3" x2="27" y2="3" stroke="currentColor" stroke-width="1.3"/><line x1="1" y1="9" x2="27" y2="9" stroke="currentColor" stroke-width="3.2"/></svg>',
+  },
+  thickThin: {
+    label: 'Dày – Mảnh',
+    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="5" x2="27" y2="5" stroke="currentColor" stroke-width="3.2"/><line x1="1" y1="11" x2="27" y2="11" stroke="currentColor" stroke-width="1.3"/></svg>',
+  },
+  double: {
+    label: 'Đôi đều',
+    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="4.5" x2="27" y2="4.5" stroke="currentColor" stroke-width="1.8"/><line x1="1" y1="9.5" x2="27" y2="9.5" stroke="currentColor" stroke-width="1.8"/></svg>',
+  },
+  triple: {
+    label: 'Ba nét',
+    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="2.5" x2="27" y2="2.5" stroke="currentColor" stroke-width="1.2"/><line x1="1" y1="7" x2="27" y2="7" stroke="currentColor" stroke-width="2.6"/><line x1="1" y1="11.5" x2="27" y2="11.5" stroke="currentColor" stroke-width="1.2"/></svg>',
+  },
+  single: {
+    label: 'Đơn',
+    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="7" x2="27" y2="7" stroke="currentColor" stroke-width="2.2"/></svg>',
+  },
+};
+
+function getNh2CompoundType() {
+  try {
+    const saved = localStorage.getItem(NH2_COMPOUND_KEY);
+    if (saved && NH2_COMPOUND_META[saved]) return saved;
+  } catch (_) {}
+  return 'thinThick';
+}
+
+function applyNh2CompoundType(type, persist = true) {
+  const key = NH2_COMPOUND_META[type] ? type : 'thinThick';
+  const grid = document.getElementById('nhanhop2Grid');
+  if (grid) grid.dataset.compound = key;
+  const prev = document.getElementById('nh2CompoundPreview');
+  if (prev) prev.innerHTML = NH2_COMPOUND_META[key].svg;
+  const lbl = document.getElementById('lblNh2Compound');
+  if (lbl) lbl.textContent = `Viền: ${NH2_COMPOUND_META[key].label}`;
+  document.querySelectorAll('#nh2CompoundPopup .nh2-cmp-opt').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.compound === key);
+  });
+  if (persist) {
+    try { localStorage.setItem(NH2_COMPOUND_KEY, key); } catch (_) {}
+    saveLocal();
+  }
+}
+
+document.getElementById('btnNh2Compound')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  document.getElementById('nh2CompoundPopup')?.classList.toggle('hidden');
+});
+document.getElementById('nh2CompoundPopup')?.addEventListener('click', (e) => {
+  const opt = e.target.closest('.nh2-cmp-opt[data-compound]');
+  if (!opt) return;
+  const key = opt.dataset.compound;
+  applyNh2CompoundType(key, true);
+  document.getElementById('nh2CompoundPopup')?.classList.add('hidden');
+  toast(`Đã đổi kiểu viền khung: ${NH2_COMPOUND_META[key]?.label || key}`);
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#nh2CompoundWrap')) {
+    document.getElementById('nh2CompoundPopup')?.classList.add('hidden');
+  }
+});
+
 // ---- Init ----
 (function init() {
   let saved = {};
@@ -8554,71 +8622,3 @@ document.getElementById('btnResetAppSettings')?.addEventListener('click', () => 
 });
 
 
-// ================= NHÃN CẶP HỘP: WORD-STYLE COMPOUND TYPE BORDER =================
-const NH2_COMPOUND_KEY = 'chinhly_nh2_compound_v1';
-const NH2_COMPOUND_META = {
-  thinThick: {
-    label: 'Mảnh – Dày',
-    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="3" x2="27" y2="3" stroke="currentColor" stroke-width="1.3"/><line x1="1" y1="9" x2="27" y2="9" stroke="currentColor" stroke-width="3.2"/></svg>',
-  },
-  thickThin: {
-    label: 'Dày – Mảnh',
-    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="5" x2="27" y2="5" stroke="currentColor" stroke-width="3.2"/><line x1="1" y1="11" x2="27" y2="11" stroke="currentColor" stroke-width="1.3"/></svg>',
-  },
-  double: {
-    label: 'Đôi đều',
-    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="4.5" x2="27" y2="4.5" stroke="currentColor" stroke-width="1.8"/><line x1="1" y1="9.5" x2="27" y2="9.5" stroke="currentColor" stroke-width="1.8"/></svg>',
-  },
-  triple: {
-    label: 'Ba nét',
-    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="2.5" x2="27" y2="2.5" stroke="currentColor" stroke-width="1.2"/><line x1="1" y1="7" x2="27" y2="7" stroke="currentColor" stroke-width="2.6"/><line x1="1" y1="11.5" x2="27" y2="11.5" stroke="currentColor" stroke-width="1.2"/></svg>',
-  },
-  single: {
-    label: 'Đơn',
-    svg: '<svg viewBox="0 0 28 14" width="24" height="12"><line x1="1" y1="7" x2="27" y2="7" stroke="currentColor" stroke-width="2.2"/></svg>',
-  },
-};
-
-function getNh2CompoundType() {
-  try {
-    const saved = localStorage.getItem(NH2_COMPOUND_KEY);
-    if (saved && NH2_COMPOUND_META[saved]) return saved;
-  } catch (_) {}
-  return 'thinThick';
-}
-
-function applyNh2CompoundType(type, persist = true) {
-  const key = NH2_COMPOUND_META[type] ? type : 'thinThick';
-  const grid = document.getElementById('nhanhop2Grid');
-  if (grid) grid.dataset.compound = key;
-  const prev = document.getElementById('nh2CompoundPreview');
-  if (prev) prev.innerHTML = NH2_COMPOUND_META[key].svg;
-  const lbl = document.getElementById('lblNh2Compound');
-  if (lbl) lbl.textContent = `Viền: ${NH2_COMPOUND_META[key].label}`;
-  document.querySelectorAll('#nh2CompoundPopup .nh2-cmp-opt').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.compound === key);
-  });
-  if (persist) {
-    try { localStorage.setItem(NH2_COMPOUND_KEY, key); } catch (_) {}
-    saveLocal();
-  }
-}
-
-document.getElementById('btnNh2Compound')?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  document.getElementById('nh2CompoundPopup')?.classList.toggle('hidden');
-});
-document.getElementById('nh2CompoundPopup')?.addEventListener('click', (e) => {
-  const opt = e.target.closest('.nh2-cmp-opt[data-compound]');
-  if (!opt) return;
-  const key = opt.dataset.compound;
-  applyNh2CompoundType(key, true);
-  document.getElementById('nh2CompoundPopup')?.classList.add('hidden');
-  toast(`Đã đổi kiểu viền khung: ${NH2_COMPOUND_META[key]?.label || key}`);
-});
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('#nh2CompoundWrap')) {
-    document.getElementById('nh2CompoundPopup')?.classList.add('hidden');
-  }
-});
-applyNh2CompoundType(getNh2CompoundType(), false);
