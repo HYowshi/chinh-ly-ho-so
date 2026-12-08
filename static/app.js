@@ -254,7 +254,7 @@ function getElStyle(el) {
   let defaultLineHeight = 1.25;
   if (cs && cs.lineHeight && cs.lineHeight !== 'normal' && parseFloat(cs.fontSize) > 0) {
     const lhRatio = parseFloat(cs.lineHeight) / parseFloat(cs.fontSize);
-    if (lhRatio >= 0.8 && lhRatio <= 4) defaultLineHeight = Math.round(lhRatio * 100) / 100;
+    if (lhRatio >= 0.5 && lhRatio <= 4) defaultLineHeight = Math.round(lhRatio * 100) / 100;
   }
 
   const defaultColor = cs && cs.color ? rgbToHexColor(cs.color) : '#000000';
