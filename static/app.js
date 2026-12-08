@@ -2350,7 +2350,7 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
     tr.dataset.group = '1';
     tr.dataset.groupLevel = isSub ? '2' : '1';
     const span = Math.max(1, cols.length - 1);
-    const defaultLbl = isSub ? '1. ' : 'I. TÀI LIỆU ĐẠI HỘI ĐẢNG BỘ TỈNH';
+    const defaultLbl = isSub ? '1. ' : 'I. TÀI LIỆU ĐẠI HỘI ĐẢNG ỦY KHỐI DOANH NGHIỆP';
     tr.innerHTML = cols.length > 1
       ? `<td></td><td colspan="${span}"><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq ?? defaultLbl)}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`
       : `<td><textarea class="cell-area" rows="1" data-k="ten_dvbq">${esc(data.ten_dvbq ?? defaultLbl)}</textarea></td><td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
@@ -2758,25 +2758,34 @@ function applyPayload(mold, data) {
     renderTableHead('bangke');
     const defT = [
       { text: data.title1 ?? 'BẢNG KÊ ĐƠN VỊ BẢO QUẢN PHÔNG LƯU TRỮ', bold: true, size: 16, align: 'center' },
-      { text: data.title2 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH NHIỆM KỲ (2020-2025)', bold: true, size: 14, align: 'center' },
+      { text: data.title2 ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP NHIỆM KỲ (2020-2025)', bold: true, size: 14, align: 'center' },
     ];
-    renderTitles('sheet-bangke', data.titles, defT);
+    const DEFAULT_BK_ROWS = [
+      { is_group: true, ten_dvbq: 'I. TÀI LIỆU ĐẠI HỘI ĐẢNG ỦY KHỐI DOANH NGHIỆP' },
+      {},
+      { is_group: true, ten_dvbq: 'II. HỒ SƠ CÁC HỘI NGHỊ CỦA ĐẢNG ỦY KHỐI DOANH NGHIỆP' },
+      {},
+      { is_group: true, ten_dvbq: 'III. TÀI LIỆU ĐẢNG ỦY KHỐI DOANH NGHIỆP PHÁT HÀNH' },
+      {},
+    ];
+    const OLD_DEFAULT_BK_GROUPS = new Set([
+      'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH',
+      'I. TÀI LIỆU ĐẠI HỘI ĐẢNG BỘ TỈNH',
+      'II. HỒ SƠ CÁC HỘI NGHỊ CỦA TỈNH ỦY',
+      'III. TÀI LIỆU TỈNH ỦY PHÁT HÀNH',
+    ]);
+    const isOldBlankBkDefault = Array.isArray(data.rows) && data.rows.length > 0 &&
+      data.rows.every((r) => {
+        if (!r) return true;
+        if (r.is_group) return OLD_DEFAULT_BK_GROUPS.has(String(r.ten_dvbq || '').trim());
+        return !Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && k !== 'thoi_han' && String(v || '').trim() !== '');
+      });
+    const isOldDefaultTitle = Array.isArray(data.titles) && data.titles.length === 2 &&
+      String(data.titles[1]?.text || '').trim().toUpperCase() === 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH NHIỆM KỲ (2020-2025)';
+    renderTitles('sheet-bangke', (isOldBlankBkDefault && isOldDefaultTitle) ? null : data.titles, defT);
     const tbody = document.getElementById('bkBody');
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const DEFAULT_BK_ROWS = [
-      { is_group: true, ten_dvbq: 'I. TÀI LIỆU ĐẠI HỘI ĐẢNG BỘ TỈNH' },
-      {},
-      { is_group: true, ten_dvbq: 'II. HỒ SƠ CÁC HỘI NGHỊ CỦA TỈNH ỦY' },
-      {},
-      { is_group: true, ten_dvbq: 'III. TÀI LIỆU TỈNH ỦY PHÁT HÀNH' },
-      {},
-    ];
-    const isOldBlankBkDefault = Array.isArray(data.rows) && data.rows.length > 0 &&
-      data.rows.every((r, idx) =>
-        (idx === 0 && r && r.is_group && String(r.ten_dvbq || '').trim() === 'I. TÀI LIỆU CƠ QUAN PHÁT HÀNH') ||
-        (idx > 0 && r && !r.is_group && !Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'is_group' && String(v || '').trim() !== ''))
-      );
     const rows = (data.rows && data.rows.length && !isOldBlankBkDefault) ? data.rows : DEFAULT_BK_ROWS;
     rows.forEach(r => addBkRow(r, false, frag));
     tbody.appendChild(frag);
