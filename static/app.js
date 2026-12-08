@@ -210,6 +210,11 @@ function getElStyle(el) {
   let defaultSize = 12.5;
   if (isTitle) defaultSize = el.classList.contains('title-lg') ? 16 : 14;
   else if (isBia) defaultSize = el.classList.contains('bia-26') ? 26 : (el.classList.contains('bia-20') ? 20 : 18);
+  else if (el.classList.contains('nh2-phong') || el.classList.contains('nh2-subphong') || el.classList.contains('nh2-coquan') || el.classList.contains('nh2-khoa')) defaultSize = 16;
+  else if (el.classList.contains('nh2-noidung')) defaultSize = 20;
+  else if (el.classList.contains('nh2-capso')) defaultSize = 22;
+  else if (el.classList.contains('nh2-dvbq')) defaultSize = 14;
+  else if (el.classList.contains('nh2-thbq')) defaultSize = 10.5;
   const defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
   const defaultValign = (el.dataset?.k && MIDDLE_VALIGN_KEYS.has(el.dataset.k)) ? 'middle' : 'top';
   const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;

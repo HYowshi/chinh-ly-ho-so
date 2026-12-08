@@ -1556,7 +1556,7 @@ def render_nhanhop2(data):
             tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 16, True)], 'center', sp_after=80))
             tc.append(_p_runs([(item.get('noi_dung', ''), 20, False)], 'center', sp_before=20, sp_after=100, line_mult=250))
             tc.append(_p_runs([('Đơn vị bảo quản: ', 10.5, False), (item.get('dvbq', ''), 13, True)], 'left', sp_after=60))
-            tc.append(_p_runs([('Cặp (hộp) số: ', 10.5, False), (item.get('cap_so', ''), 19, True)], 'left', sp_after=80))
+            tc.append(_p_runs([('Cặp (hộp) số: ', 10.5, False), (item.get('cap_so', ''), 22, True)], 'left', sp_after=80))
             tc.append(_p_runs([(item.get('thbq', ''), 10, False)], 'center', sp_after=0))
         else:
             tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 16, True)], 'center', sp_after=30))
