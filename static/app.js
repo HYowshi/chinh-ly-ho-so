@@ -8896,7 +8896,10 @@ function reorgClassifyRowTerm(dateList, skh, defaultTerm) {
 
 function reorgCleanBaseName(name) {
   let s = String(name || '').normalize('NFC').trim().replace(/^`+/, '');
+  s = s.replace(/\s*\[\d+\]\s*$/, '').trim();
   s = s.replace(/\s*\(\d+\)\s*$/, '').trim();
+  s = s.replace(/\s*-\s*MẬT\s*$/i, '').trim();
+  s = s.replace(/\s*\[NK\s*\d{2}\s*[-–]\s*\d{2}\]\s*$/i, '').trim();
   if (s.includes('(') && !s.includes(')')) s = s.replace(/\(/g, ' ').trim();
   return s.replace(/\s+/g, ' ');
 }
@@ -8910,7 +8913,13 @@ function reorgMakeTabName(base, suffix = '', maxLen = 100) {
 document.getElementById('btnGsReorg200')?.addEventListener('click', async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   const tabCount = (gsState.sheets || []).length;
-  if (!confirm(`Công cụ sẽ đọc toàn bộ ${tabCount || ''} Tab hiện tại, sau đó:\n• Tách nhiệm kỳ (2005-2010 → 2020-2025) tại điểm reset số ký hiệu\n• Tách riêng văn bản Mật ra cuối từng loại\n• Chia mỗi Tab tối đa 200 trang (cột Số trang)\n• Xuất sang một Google Sheet MỚI (giữ nguyên file gốc).\n\nLưu ý: Cần cập nhật mã Apps Script mới nhất ("📋 Copy mã Google Apps Script") nếu chưa cập nhật.\n\nBắt đầu ngay?`)) {
+  const pageInp = prompt(`Nhập số trang tối đa cho mỗi Tab (cột Số trang):\n(Đang kết nối ${tabCount || 'nhiều'} Tab)`, '200');
+  if (pageInp === null) return;
+  const maxPages = parseInt(String(pageInp).trim(), 10);
+  if (!Number.isFinite(maxPages) || maxPages < 1) {
+    return toast('Số trang tối đa phải là số nguyên dương (>= 1)!');
+  }
+  if (!confirm(`Công cụ sẽ đọc toàn bộ ${tabCount || ''} Tab hiện tại, sau đó:\n• Tách nhiệm kỳ (2005-2010 → 2020-2025) tại điểm reset số ký hiệu\n• Tách riêng văn bản Mật ra cuối từng loại\n• Chia mỗi Tab tối đa ${maxPages} trang (cột Số trang)\n• Xuất sang một Google Sheet MỚI (giữ nguyên file gốc).\n\nLưu ý: Cần cập nhật mã Apps Script mới nhất ("📋 Copy mã Google Apps Script") nếu chưa cập nhật.\n\nBắt đầu ngay?`)) {
     return;
   }
 
@@ -8941,6 +8950,7 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
     const plannedTabs = [];
     const usedNames = new Set(['Khuôn Mẫu']);
     let khuonMauRows = null;
+    let oversizedSingleDocs = 0;
 
     for (const item of allItems) {
       const origName = String(item?.name || '').trim();
@@ -8975,9 +8985,12 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
 
         const dates = extractDatesFromCellText(ngay);
         const term = reorgClassifyRowTerm(dates, skh, defaultTerm);
-        const isMat = gc.normalize('NFC').toLowerCase().includes('mật') || /\bmật\b/i.test(origName);
+        const origNorm = origName.normalize('NFC').toUpperCase();
+        const tabMarkedMat = /\(\s*MẬT\b|-\s*MẬT\b|\bMẬT\s*\)/i.test(origNorm);
+        const isMat = gc.normalize('NFC').toLowerCase().includes('mật') || tabMarkedMat;
         const pm = stS.replace(/,/g, '.').match(/\d+(\.\d+)?/);
         const pages = pm ? parseFloat(pm[0]) : 0;
+        if (pages > maxPages) oversizedSingleDocs++;
 
         const bKey = `${term}|${isMat ? 1 : 0}`;
         if (!buckets.has(bKey)) buckets.set(bKey, []);
@@ -8999,7 +9012,7 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
           let curChunk = [];
           let curPages = 0;
           for (const it of itemsBucket) {
-            if (curChunk.length && (curPages + it.pages > 200)) {
+            if (curChunk.length && (curPages + it.pages > maxPages)) {
               chunks.push(curChunk);
               curChunk = [it.row10];
               curPages = it.pages;
@@ -9058,7 +9071,7 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
     const initRes = await gsCallApi({
       action: 'reorg_write_batch',
       init: true,
-      title: `${srcName} - Đã tách ≤200 trang & phân Mật`,
+      title: `${srcName} - Đã tách ≤${maxPages} trang & phân Mật`,
     });
     const newSsId = initRes.spreadsheet_id;
     let newSsUrl = initRes.spreadsheet_url;
@@ -9079,11 +9092,17 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
     }
 
     gsShowLoading(false);
-    toast(`Đã tạo xong ${plannedTabs.length} Tab (≤200 trang, đã tách Mật & xếp nhiệm kỳ)!`);
+    const warnNote = oversizedSingleDocs ? ` (có ${oversizedSingleDocs} văn bản lẻ > ${maxPages} trang giữ 1 tab riêng)` : '';
+    toast(`Đã tạo xong ${plannedTabs.length} Tab (≤${maxPages} trang, đã tách Mật & xếp nhiệm kỳ)${warnNote}!`);
     prompt('Hoàn tất! Copy đường link Google Sheet mới bên dưới để mở và kết nối:', newSsUrl);
   } catch (err) {
     gsShowLoading(false);
-    toast('Lỗi tách & sắp xếp Sheet: ' + (err.message || err));
+    const msg = String(err?.message || err || '');
+    if (msg.includes('Unknown action: reorg_write_batch')) {
+      toast('Apps Script trên file Google Sheet chưa được cập nhật! Hãy bấm "📋 Copy mã Google Apps Script" và triển khai lại phiên bản mới.');
+    } else {
+      toast('Lỗi tách & sắp xếp Sheet: ' + msg);
+    }
   }
 });
 
