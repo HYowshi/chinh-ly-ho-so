@@ -1585,7 +1585,7 @@ def render_nhanhop2(data):
         tc.append(_p_runs([(item.get('noi_dung', ''), 20, False, st_m.get('noi_dung'))], st_m.get('noi_dung', {}).get('align', 'center'), sp_before=25, sp_after=120, line_mult=255))
         tc.append(_p_runs([(dvbq_lbl, 14, False, st_m.get('dvbq_lbl')), (item.get('dvbq', ''), 14, True, st_m.get('dvbq'))], 'left', sp_after=70))
         tc.append(_p_runs([(cap_lbl, 14, False, st_m.get('cap_so_lbl')), (item.get('cap_so', ''), 36, True, st_m.get('cap_so'))], 'left', sp_after=100))
-        tc.append(_p_runs([(item.get('thbq', ''), 16, False, st_m.get('thbq'))], st_m.get('thbq', {}).get('align', 'center'), sp_after=0))
+        tc.append(_p_runs([(item.get('thbq', ''), 14, False, st_m.get('thbq'))], st_m.get('thbq', {}).get('align', 'center'), sp_after=0))
         return tc
 
     def _build_spacer_cell(w):
