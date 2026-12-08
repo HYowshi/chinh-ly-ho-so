@@ -4167,7 +4167,7 @@ async function bulkImportFromSheetToBangke() {
         ngay: item.ngay,
         so_to: item.so_to,
         thoi_han: appSettings.defaultThoiHan || 'Vĩnh viễn',
-        so_hop: String(boxNum),
+        so_hop: (idx % 5 === 0) ? String(boxNum) : '',
         ghi_chu: item.isMat ? 'Mật' : '',
       }, false);
       const newTr = tbody.lastElementChild;
