@@ -203,10 +203,27 @@ document.addEventListener('focusout', (e) => {
 
 const MIDDLE_VALIGN_KEYS = new Set(['so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang']);
 
+function rgbToHexColor(rgb) {
+  const s = String(rgb || '').trim();
+  if (s.startsWith('#')) return s;
+  const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (!m) return '#000000';
+  const h = (n) => Math.max(0, Math.min(255, parseInt(n, 10) || 0)).toString(16).padStart(2, '0');
+  return `#${h(m[1])}${h(m[2])}${h(m[3])}`;
+}
+
 function getElStyle(el) {
+  const cs = (el && window.getComputedStyle) ? window.getComputedStyle(el) : null;
   const isTitle = el.classList.contains('title-input');
   const isBia = el.classList.contains('bia-input');
-  const defaultBold = isTitle || el.classList.contains('bold') || el.closest('.group-row') !== null;
+
+  // Read REAL computed CSS as fallback so Ribbon ALWAYS matches every element's true default style across all 9 molds!
+  const computedBold = cs ? (parseInt(cs.fontWeight, 10) >= 600 || cs.fontWeight === 'bold') : false;
+  const defaultBold = computedBold || isTitle || el.classList.contains('bold') || el.closest('.group-row') !== null;
+
+  const computedItalic = cs ? (cs.fontStyle === 'italic' || cs.fontStyle === 'oblique') : false;
+  const computedUnderline = cs ? String(cs.textDecorationLine || cs.textDecoration || '').includes('underline') : false;
+
   let defaultSize = 12.5;
   if (isTitle) defaultSize = el.classList.contains('title-lg') ? 16 : 14;
   else if (isBia) defaultSize = el.classList.contains('bia-26') ? 26 : (el.classList.contains('bia-20') ? 20 : 18);
@@ -214,19 +231,39 @@ function getElStyle(el) {
   else if (el.classList.contains('nh2-noidung')) defaultSize = 20;
   else if (el.classList.contains('nh2-capso')) defaultSize = 36;
   else if (el.classList.contains('nh2-dvbq') || el.classList.contains('nh2-kv-lbl-inp') || el.classList.contains('nh2-thbq')) defaultSize = 14;
-  const defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
+  else if (cs && parseFloat(cs.fontSize) > 0) {
+    defaultSize = Math.round((parseFloat(cs.fontSize) * 72 / 96) * 2) / 2;
+  }
+
+  let defaultAlign = (isTitle || isBia) ? 'center' : (el.classList.contains('center') ? 'center' : 'left');
+  if (cs && cs.textAlign) {
+    const ta = cs.textAlign.toLowerCase();
+    if (ta === 'center') defaultAlign = 'center';
+    else if (ta === 'right' || ta === 'end') defaultAlign = 'right';
+    else if (ta === 'left' || ta === 'start') defaultAlign = 'left';
+  }
+
+  let defaultFont = 'Times New Roman';
+  if (cs && cs.fontFamily) {
+    const firstFam = cs.fontFamily.split(',')[0].replace(/['"]/g, '').trim();
+    if (firstFam && firstFam.toLowerCase() !== 'serif' && firstFam.toLowerCase() !== 'sans-serif') {
+      defaultFont = firstFam;
+    }
+  }
+
+  const defaultColor = cs && cs.color ? rgbToHexColor(cs.color) : '#000000';
   const defaultValign = (el.dataset?.k && MIDDLE_VALIGN_KEYS.has(el.dataset.k)) ? 'middle' : 'top';
   const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;
   return {
     text: textVal,
     bold: el.dataset.bold !== undefined ? el.dataset.bold === '1' : defaultBold,
-    italic: el.dataset.italic === '1',
-    underline: el.dataset.underline === '1',
+    italic: el.dataset.italic !== undefined ? el.dataset.italic === '1' : computedItalic,
+    underline: el.dataset.underline !== undefined ? el.dataset.underline === '1' : computedUnderline,
     size: parseFloat(el.dataset.size || String(defaultSize)),
-    font: el.dataset.font || 'Times New Roman',
+    font: el.dataset.font || defaultFont,
     align: el.dataset.align || defaultAlign,
     valign: el.dataset.valign || defaultValign,
-    color: el.dataset.color || '#000000',
+    color: el.dataset.color || defaultColor,
   };
 }
 const getTitleStyle = getElStyle;
