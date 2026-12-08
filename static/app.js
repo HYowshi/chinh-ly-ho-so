@@ -8506,7 +8506,7 @@ document.addEventListener('click', (e) => {
   }
 });
 
-const NH2_SIZE_KEY = 'chinhly_nh2_size_cm_v1';
+const NH2_SIZE_KEY = 'chinhly_nh2_size_cm_v2';
 function getNh2CardSizeCm() {
   try {
     const saved = JSON.parse(localStorage.getItem(NH2_SIZE_KEY) || 'null');
@@ -8514,12 +8514,12 @@ function getNh2CardSizeCm() {
       return { w: Number(saved.w), h: Number(saved.h) };
     }
   } catch (_) {}
-  return { w: 9, h: 12 };
+  return { w: 9, h: 10 };
 }
 
 function applyNh2CardSizeCm(rawW, rawH, persist = true) {
   const w = Math.max(5, Math.min(20, Math.round((parseFloat(rawW) || 9) * 10) / 10));
-  const h = Math.max(6, Math.min(26, Math.round((parseFloat(rawH) || 12) * 10) / 10));
+  const h = Math.max(6, Math.min(26, Math.round((parseFloat(rawH) || 10) * 10) / 10));
   const isLand = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
   const p = (typeof getPagePaperSize === 'function') ? getPagePaperSize() : { wCm: 21, hCm: 29.7 };
   const availW = (isLand ? p.hCm : p.wCm) - 2.0;

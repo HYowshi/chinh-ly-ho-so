@@ -1419,9 +1419,9 @@ def render_nhanhop2(data):
     except Exception:
         w_cm = 9.0
     try:
-        h_cm = max(6.0, min(26.0, float(data.get('card_h_cm') or 12.0)))
+        h_cm = max(6.0, min(26.0, float(data.get('card_h_cm') or 10.0)))
     except Exception:
-        h_cm = 12.0
+        h_cm = 10.0
     avail_w_cm = 27.7 if is_land else 19.0
     max_fit_cols = max(1, int((avail_w_cm + 0.8) // (w_cm + 0.8)))
     cols_per_row = min(3 if is_land else 2, max_fit_cols)
