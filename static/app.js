@@ -4098,6 +4098,8 @@ async function bulkImportFromSheetToBangke() {
           ngay: ngayStr,
           so_to: String(Math.round(sumSoTrang)),
           isMat,
+          catIdx: reorgGetCategory(rawTitle || tabName).idx,
+          minTs: allDates.length ? allDates[0].ts : Number.MAX_SAFE_INTEGER,
         });
       }
 
@@ -4117,6 +4119,12 @@ async function bulkImportFromSheetToBangke() {
     if (!matched.length) {
       return toast(`Không tìm thấy Tab nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
     }
+
+    matched.sort((a, b) =>
+      (a.catIdx - b.catIdx)
+      || ((a.isMat ? 1 : 0) - (b.isMat ? 1 : 0))
+      || (a.minTs - b.minTs)
+    );
 
     const totalBoxes = Math.ceil(matched.length / 5);
     if (!confirm(`Tìm thấy ${matched.length} Tab thuộc nhiệm kỳ ${term.label} (tự chia thành ${totalBoxes} hộp, 5 tab = 1 hộp).\n\nBạn có muốn đổ toàn bộ vào Mục III không?`)) {
@@ -8841,9 +8849,9 @@ function reorgGetCategory(sheetName) {
     ['QUYẾT ĐỊNH', ['QUYẾT ĐỊNH']],
     ['KẾT LUẬN', ['KẾT LUẬN']],
     ['THÔNG BÁO', ['THÔNG BÁO']],
+    ['BÁO CÁO', ['BÁO CÁO', 'BÁO KIỂM ĐIỂM', '`BÁO CÁO', 'BẢNG TỔNG HỢP VĂN BẢN BÁO CÁO', 'VĂN BẢN BÁO CÁO', 'DANH MỤC BÁO CÁO', 'BCĐ35 BÁO CÁO']],
     ['KẾ HOẠCH', ['KẾ HOẠCH']],
     ['CHƯƠNG TRÌNH', ['CHƯƠNG TRÌNH']],
-    ['BÁO CÁO', ['BÁO CÁO', 'BÁO KIỂM ĐIỂM', '`BÁO CÁO', 'BẢNG TỔNG HỢP VĂN BẢN BÁO CÁO', 'VĂN BẢN BÁO CÁO', 'DANH MỤC BÁO CÁO', 'BCĐ35 BÁO CÁO']],
     ['TỜ TRÌNH', ['TỜ TRÌNH']],
     ['CÔNG VĂN', ['CÔNG VĂN']],
     ['ĐỀ ÁN', ['ĐỀ ÁN']],
@@ -8994,7 +9002,8 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
 
         const bKey = `${term}|${isMat ? 1 : 0}`;
         if (!buckets.has(bKey)) buckets.set(bKey, []);
-        buckets.get(bKey).push({ pages, row10: ['', skh, ngay, ty, tg, stS, bc, sb, tt, gc] });
+        const minTs = dates.length ? Math.min(...dates.map(d => d.ts)) : Number.MAX_SAFE_INTEGER;
+        buckets.get(bKey).push({ pages, minTs, row10: ['', skh, ngay, ty, tg, stS, bc, sb, tt, gc] });
       }
 
       const termsPresent = [...new Set([...buckets.keys()].map(k => k.split('|')[0]))]
@@ -9011,19 +9020,23 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
           const chunks = [];
           let curChunk = [];
           let curPages = 0;
+          let curMinTs = Number.MAX_SAFE_INTEGER;
           for (const it of itemsBucket) {
             if (curChunk.length && (curPages + it.pages > maxPages)) {
-              chunks.push(curChunk);
+              chunks.push({ rows: curChunk, minTs: curMinTs });
               curChunk = [it.row10];
               curPages = it.pages;
+              curMinTs = it.minTs;
             } else {
               curChunk.push(it.row10);
               curPages += it.pages;
+              if (it.minTs < curMinTs) curMinTs = it.minTs;
             }
           }
-          if (curChunk.length) chunks.push(curChunk);
+          if (curChunk.length) chunks.push({ rows: curChunk, minTs: curMinTs });
 
-          chunks.forEach((chunkRows, idx) => {
+          chunks.forEach((chunkObj, idx) => {
+            const chunkRows = chunkObj.rows;
             const ci = idx + 1;
             let suf = '';
             if (isMat) {
@@ -9049,6 +9062,8 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
               termOrd: TERM_ORDER[term] ?? 9,
               catIdx: cat.idx,
               isMat: isMat ? 1 : 0,
+              minTs: chunkObj.minTs,
+              chunkIdx: ci,
               rows: numberedRows,
             });
           });
@@ -9056,7 +9071,13 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
       }
     }
 
-    plannedTabs.sort((a, b) => (a.termOrd - b.termOrd) || (a.catIdx - b.catIdx) || (a.isMat - b.isMat));
+    plannedTabs.sort((a, b) =>
+      (a.termOrd - b.termOrd)
+      || (a.catIdx - b.catIdx)
+      || (a.isMat - b.isMat)
+      || (a.minTs - b.minTs)
+      || (a.chunkIdx - b.chunkIdx)
+    );
     if (khuonMauRows) {
       plannedTabs.push({ name: 'Khuôn Mẫu', termOrd: 99, catIdx: 99, isMat: 0, rows: khuonMauRows });
     }
