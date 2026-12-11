@@ -3572,6 +3572,35 @@ body.col-resizing, body.col-resizing * {
 
 /* PRINT STYLES — @page is managed dynamically by #dynamicPrintPage in app.js so Paper Size & Layout stay 100% synced! */
 #printStageRoot { display: none; }
+#printStageRoot.measuring-print {
+  display: block !important;
+  position: fixed !important;
+  left: -99999px !important;
+  top: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+#printStageRoot.measuring-print .paper {
+  display: block !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+#printStageRoot.measuring-print .col-act,
+#printStageRoot.measuring-print .no-print,
+#printStageRoot.measuring-print .btn-del-row { display: none !important; }
+#printStageRoot.measuring-print .word-table {
+  width: calc(100% - 2px) !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+}
 @media print {
   html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
   body.printing-stage > *:not(#printStageRoot) { display: none !important; }

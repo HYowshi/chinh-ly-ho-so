@@ -5129,7 +5129,7 @@ document.getElementById('selMarginPreset').onchange = (e) => {
   if (el) el.onchange = () => { saveAndApplyMargins(); loadPrintPreviewAndInfo(); };
 });
 
-function setPrintPageOrientation(landscape) {
+function setPrintPageOrientation(landscape, forceSuppressPageNum = false) {
   let st = document.getElementById('dynamicPrintPage');
   if (!st) {
     st = document.createElement('style');
@@ -5139,7 +5139,7 @@ function setPrintPageOrientation(landscape) {
   document.head.appendChild(st);
   const m = getPageMarginsCm();
   const p = getPagePaperSize();
-  const showPageNum = getMoldPageNumbers(currentMold);
+  const showPageNum = !forceSuppressPageNum && getMoldPageNumbers(currentMold);
   // Explicit physical mm dimensions force Edge/Chrome Print Dialog to lock exact Paper Size & Orientation
   const wMm = Math.round((landscape ? p.hCm : p.wCm) * 100) / 10;
   const hMm = Math.round((landscape ? p.wCm : p.hCm) * 100) / 10;
@@ -5759,8 +5759,8 @@ function syncPageSetupPopoverUI() {
   if (pnSub) {
     const moldShort = (typeof MOLD_LABELS !== 'undefined' && MOLD_LABELS[currentMold]) ? MOLD_LABELS[currentMold] : currentMold;
     pnSub.textContent = (pnOn === pnDef)
-      ? `Tự động theo ${moldShort}: ${pnOn ? 'Bật' : 'Tắt'}`
-      : `${pnOn ? 'Đang bật' : 'Đang tắt'} (tùy chỉnh cho ${moldShort})`;
+      ? `Tự động theo ${moldShort}: ${pnOn ? 'Bật (từ 2 trang trở lên)' : 'Tắt'}`
+      : `${pnOn ? 'Đang bật (từ 2 trang trở lên)' : 'Đang tắt'} (tùy chỉnh cho ${moldShort})`;
   }
 }
 
@@ -6074,6 +6074,26 @@ function triggerBrowserPrint(guideToast = '') {
       stage.appendChild(tsDiv);
     }
     stage.appendChild(cleanClone);
+    // Smart page numbering: measure exact print height — if table fits on 1 page, suppress redundant "1"!
+    let suppressSinglePageNum = false;
+    if (getMoldPageNumbers(currentMold) && ['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
+      const m = getPageMarginsCm();
+      const p = getPagePaperSize();
+      const wMm = Math.round((isLand ? p.hCm : p.wCm) * 100) / 10;
+      const hMm = Math.round((isLand ? p.wCm : p.hCm) * 100) / 10;
+      const availWMm = Math.max(80, wMm - (m.left + m.right) * 10);
+      const availHMm = Math.max(80, hMm - (m.top + Math.max(1.3, m.bottom)) * 10);
+      const PX_PER_MM = 96 / 25.4;
+      stage.classList.add('measuring-print');
+      stage.style.width = `${availWMm}mm`;
+      const contentPx = stage.scrollHeight;
+      stage.classList.remove('measuring-print');
+      stage.style.width = '';
+      if (contentPx > 0 && contentPx <= availHMm * PX_PER_MM - 4) {
+        suppressSinglePageNum = true;
+      }
+    }
+    setPrintPageOrientation(isLand, suppressSinglePageNum);
     document.body.classList.add('printing-stage');
   }
 
