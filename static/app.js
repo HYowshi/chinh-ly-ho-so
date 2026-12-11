@@ -1178,8 +1178,10 @@ function switchMold(mold) {
     const lbl = document.getElementById('lblSortDocNum');
     if (lbl) lbl.textContent = mold === 'mlhs' ? 'Xếp số HS' : 'Xếp số KH';
   }
+  const btnFmtToggle = document.getElementById('btnMlvbFormatToggle');
+  if (btnFmtToggle) btnFmtToggle.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
   const btnPgMode = document.getElementById('btnMlvbPageMode');
-  if (btnPgMode) btnPgMode.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
+  if (btnPgMode) btnPgMode.style.display = (mold === 'mlvb' && mlvbFormatMode === 'new') ? 'inline-flex' : 'none';
   if (typeof syncSortButtonsUI === 'function') syncSortButtonsUI(mold);
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
   if (isTableMold && typeof renderDupColMenu === 'function') {
@@ -1232,19 +1234,39 @@ document.querySelectorAll('.mold-tab').forEach(b => {
 });
 
 // ---- Smart Dynamic Column Engine (mlvb, hop, bangke) ----
+const MLVB_OLD_COLUMNS = [
+  { key: 'stt', label: 'Số\nTT', width_pct: 5.2, align: 'center', is_stt: true },
+  { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 12.5, align: 'center' },
+  { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 11.5, align: 'center' },
+  { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 28.0, align: 'left' },
+  { key: 'tac_gia', label: 'Tác giả', width_pct: 8.2, align: 'center' },
+  { key: 'so_trang', label: 'Số\ntrang', width_pct: 6.6, align: 'center' },
+  { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 7.8, align: 'center' },
+  { key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' },
+  { key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' },
+  { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.6, align: 'center' },
+];
+const MLVB_NEW_COLUMNS = [
+  { key: 'stt', label: 'STT', width_pct: 5.0, align: 'center', is_stt: true },
+  { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 11.5, align: 'center' },
+  { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 11.5, align: 'center' },
+  { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 28.5, align: 'left' },
+  { key: 'tac_gia', label: 'Tác giả', width_pct: 8.5, align: 'center' },
+  { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.5, align: 'center' },
+  { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.5, align: 'center' },
+  { key: 'do_mat', label: 'Độ\nmật', width_pct: 6.5, align: 'center' },
+  { key: 'so_trang', label: 'Trang\nsố', width_pct: 7.0, align: 'center' },
+  { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
+];
+const MLVB_FORMAT_KEY = 'chinhly_mlvb_format_v1';
+let mlvbFormatMode = 'old';
+try {
+  const savedFmt = localStorage.getItem(MLVB_FORMAT_KEY);
+  if (savedFmt === 'new' || savedFmt === 'old') mlvbFormatMode = savedFmt;
+} catch (_) {}
+
 const DEFAULT_COLUMNS = {
-  mlvb: [
-    { key: 'stt', label: 'STT', width_pct: 5.0, align: 'center', is_stt: true },
-    { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 11.5, align: 'center' },
-    { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 11.5, align: 'center' },
-    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 28.5, align: 'left' },
-    { key: 'tac_gia', label: 'Tác giả', width_pct: 8.5, align: 'center' },
-    { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.5, align: 'center' },
-    { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.5, align: 'center' },
-    { key: 'do_mat', label: 'Độ\nmật', width_pct: 6.5, align: 'center' },
-    { key: 'so_trang', label: 'Trang\nsố', width_pct: 7.0, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
-  ],
+  mlvb: JSON.parse(JSON.stringify(mlvbFormatMode === 'new' ? MLVB_NEW_COLUMNS : MLVB_OLD_COLUMNS)),
   mlhs: [
     { key: 'hop', label: 'Hộp', width_pct: 7.5, align: 'center' },
     { key: 'so_hoso', label: 'Số\nhồ sơ', width_pct: 8.5, align: 'center' },
@@ -1511,7 +1533,7 @@ function renderTableHead(mold) {
   rebalanceColumnWidths(cols);
   const tblEl = thead.closest('table');
   if (tblEl) tblEl.classList.toggle('dense-cols', cols.length >= 9);
-  const colNumRowHtml = (mold === 'mlvb')
+  const colNumRowHtml = (mold === 'mlvb' && mlvbFormatMode === 'new')
     ? `<tr class="col-num-row">${cols.map((_, idx) => `<th class="col-num-cell">${idx + 1}</th>`).join('')}<th class="col-act no-print"></th></tr>`
     : '';
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
@@ -2180,11 +2202,63 @@ function padTwoDigit(v) {
 
 let mlvbPageMode = 'cumulative'; // 'cumulative' (Trang số: 01, 09, 12...) | 'raw' (Số trang gốc của từng VB)
 function syncMlvbPageModeUI() {
+  const fmtBtn = document.getElementById('btnMlvbFormatToggle');
+  const fmtLbl = document.getElementById('lblMlvbFormatToggle');
+  if (fmtBtn) fmtBtn.classList.toggle('active', mlvbFormatMode === 'new');
+  if (fmtLbl) fmtLbl.textContent = mlvbFormatMode === 'new' ? 'Mẫu: Mới (Trang số)' : 'Mẫu: Cũ (Số trang)';
   const btn = document.getElementById('btnMlvbPageMode');
   const lbl = document.getElementById('lblMlvbPageMode');
-  if (btn) btn.classList.toggle('active', mlvbPageMode === 'raw');
+  if (btn) {
+    btn.style.display = (currentMold === 'mlvb' && mlvbFormatMode === 'new') ? 'inline-flex' : 'none';
+    btn.classList.toggle('active', mlvbPageMode === 'raw');
+  }
   if (lbl) lbl.textContent = mlvbPageMode === 'raw' ? 'Đang sửa Số trang gốc' : 'Trang số: 01, 09…';
 }
+
+function toggleMlvbFormat() {
+  recordSnapshot(true);
+  const saved = collectPayload('mlvb');
+  const nextMode = (mlvbFormatMode === 'new') ? 'old' : 'new';
+  mlvbFormatMode = nextMode;
+  try { localStorage.setItem(MLVB_FORMAT_KEY, nextMode); } catch (_) {}
+  if (nextMode === 'new') {
+    mlvbPageMode = 'cumulative';
+    saved.columns = JSON.parse(JSON.stringify(MLVB_NEW_COLUMNS));
+    saved.mlvb_format = 'new';
+    saved._from_raw_pages = true;
+    // Preserve legacy fields before switching to new 10-col format
+    saved.rows = (saved.rows || []).map(r => {
+      const o = { ...(r || {}) };
+      if (o.ban_chinh_sao) o._legacy_bcbs = o.ban_chinh_sao;
+      if (o.so_ban) o._legacy_so_ban = o.so_ban;
+      if (o.tong_trang) o._legacy_tong_trang = o.tong_trang;
+      if (o.so_trang && !o._raw_pages) o._raw_pages = o.so_trang;
+      return o;
+    });
+    applyPayload('mlvb', saved);
+    toast('✓ Đã chuyển sang Mẫu MỚI (10 cột + hàng 1..10 + STT 01..09 + Trang số cộng dồn)!');
+  } else {
+    saved.columns = JSON.parse(JSON.stringify(MLVB_OLD_COLUMNS));
+    saved.mlvb_format = 'old';
+    saved.rows = (saved.rows || []).map(r => {
+      const o = { ...(r || {}) };
+      if (o._raw_pages) o.so_trang = o._raw_pages;
+      if (o._legacy_bcbs && !o.ban_chinh_sao) o.ban_chinh_sao = o._legacy_bcbs;
+      else if (!o.ban_chinh_sao) {
+        if (String(o.ban_goc_chinh || '').trim()) o.ban_chinh_sao = 'BC';
+        else if (String(o.ban_sao || '').trim()) o.ban_chinh_sao = 'BS';
+      }
+      if (o._legacy_so_ban && !o.so_ban) o.so_ban = o._legacy_so_ban;
+      if (o._legacy_tong_trang && !o.tong_trang) o.tong_trang = o._legacy_tong_trang;
+      return o;
+    });
+    applyPayload('mlvb', saved);
+    toast('✓ Đã chuyển về Mẫu CŨ (Số trang, BC/BS, Số bản, Tổng số trang)!');
+  }
+  saveLocal(true);
+  recordSnapshot(true);
+}
+document.getElementById('btnMlvbFormatToggle')?.addEventListener('click', toggleMlvbFormat);
 
 function toggleMlvbPageMode() {
   const rows = [...document.querySelectorAll('#mlvbBody tr')];
@@ -2231,7 +2305,7 @@ document.getElementById('btnMlvbPageMode')?.addEventListener('click', toggleMlvb
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
-    if (c) c.textContent = String(i + 1).padStart(2, '0');
+    if (c) c.textContent = (mlvbFormatMode === 'new') ? String(i + 1).padStart(2, '0') : `${i + 1}`;
   });
   checkDuplicates('mlvb');
 }
@@ -2383,6 +2457,9 @@ function readRowWithStyles(tr) {
   if (tr.dataset.updatedBy) obj._updated_by = tr.dataset.updatedBy;
   if (tr.dataset.updatedAt) obj._updated_at = tr.dataset.updatedAt;
   if (tr.dataset.rawPages) obj._raw_pages = tr.dataset.rawPages;
+  if (tr.dataset.legacyBcbs) obj._legacy_bcbs = tr.dataset.legacyBcbs;
+  if (tr.dataset.legacySoBan) obj._legacy_so_ban = tr.dataset.legacySoBan;
+  if (tr.dataset.legacyTongTrang) obj._legacy_tong_trang = tr.dataset.legacyTongTrang;
   const styles = {};
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
@@ -2413,6 +2490,9 @@ function applyRowStyles(tr, data) {
   if (data && data._raw_pages !== undefined && String(data._raw_pages).trim() !== '') {
     tr.dataset.rawPages = String(data._raw_pages).trim();
   }
+  if (data && data._legacy_bcbs) tr.dataset.legacyBcbs = String(data._legacy_bcbs);
+  if (data && data._legacy_so_ban) tr.dataset.legacySoBan = String(data._legacy_so_ban);
+  if (data && data._legacy_tong_trang) tr.dataset.legacyTongTrang = String(data._legacy_tong_trang);
   const styles = data && data._styles;
   if (!styles) return;
   Object.entries(styles).forEach(([k, st]) => {
@@ -2737,6 +2817,7 @@ function collectPayload(mold = currentMold) {
     return {
       titles,
       columns: JSON.parse(JSON.stringify(tableColumns.mlvb)),
+      mlvb_format: mlvbFormatMode,
       title1: titles[0]?.text || '',
       title2: titles[1]?.text || '',
       title3: titles[2]?.text || '',
@@ -2893,11 +2974,24 @@ function collectPayload(mold = currentMold) {
 
 function applyPayload(mold, data) {
   if (mold === 'mlvb') {
+    const wantNew = (mlvbFormatMode === 'new');
     const incomingCols = (data.columns && data.columns.length) ? JSON.parse(JSON.stringify(data.columns)) : null;
-    const isOldMlvbCols = incomingCols && !incomingCols.some(c => c.key === 'ban_goc_chinh') && (incomingCols.some(c => c.key === 'ban_chinh_sao') || incomingCols.some(c => c.key === 'tong_trang'));
-    tableColumns.mlvb = (incomingCols && !isOldMlvbCols)
-      ? incomingCols
-      : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb));
+    const incomingIsNew = incomingCols && incomingCols.some(c => c.key === 'ban_goc_chinh');
+    const incomingIsOld = incomingCols && !incomingIsNew && (incomingCols.some(c => c.key === 'ban_chinh_sao') || incomingCols.some(c => c.key === 'tong_trang'));
+    if (wantNew) {
+      tableColumns.mlvb = (incomingCols && incomingIsNew) ? incomingCols : JSON.parse(JSON.stringify(MLVB_NEW_COLUMNS));
+    } else {
+      tableColumns.mlvb = (incomingCols && !incomingIsNew) ? incomingCols : JSON.parse(JSON.stringify(MLVB_OLD_COLUMNS));
+      if (!tableColumns.mlvb.some(c => c.key === 'so_ban')) {
+        const gcIdx = tableColumns.mlvb.findIndex(c => c.key === 'ghi_chu');
+        const toAdd = [{ key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' }];
+        if (!tableColumns.mlvb.some(c => c.key === 'tong_trang')) {
+          toAdd.push({ key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' });
+        }
+        if (gcIdx >= 0) tableColumns.mlvb.splice(gcIdx, 0, ...toAdd);
+        else tableColumns.mlvb.push(...toAdd);
+      }
+    }
     renderTableHead('mlvb');
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
@@ -2909,30 +3003,42 @@ function applyPayload(mold, data) {
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
     const rawRows = data.rows && data.rows.length ? data.rows.map(x => ({ ...(x || {}) })) : [{}, {}, {}, {}, {}];
-    const shouldConvertRawPages = Boolean(data._from_raw_pages || isOldMlvbCols);
+    const shouldConvertRawPages = wantNew && Boolean(data._from_raw_pages || incomingIsOld);
     const hasAnyStoredRaw = rawRows.some(r => r && String(r._raw_pages || '').trim() !== '');
     let runningPage = 1;
     rawRows.forEach(r => {
-      // Auto-migrate legacy BC/BS + Số bản into Bản gốc/Bản chính & Bản sao
-      if (r && !String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && r.ban_chinh_sao) {
-        const bcbs = String(r.ban_chinh_sao || '').trim().toUpperCase();
-        const sb = String(r.so_ban || '').trim();
-        if (bcbs === 'BC') r.ban_goc_chinh = sb || 'x';
-        else if (bcbs === 'BS') r.ban_sao = sb || 'x';
-      }
-      // Preserve raw page count & compute cumulative "Trang số" (01, 09, 12...)
-      const hasData = Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'stt' && String(v || '').trim() !== '');
-      if (shouldConvertRawPages && hasData) {
-        const pgCnt = parseInt(String(r._raw_pages || r.so_trang || '').replace(/\D/g, ''), 10) || 0;
-        if (pgCnt > 0) r._raw_pages = String(pgCnt);
-        if (mlvbPageMode === 'cumulative') {
+      if (wantNew) {
+        if (r && r.ban_chinh_sao && !r._legacy_bcbs) r._legacy_bcbs = r.ban_chinh_sao;
+        if (r && r.so_ban && !r._legacy_so_ban) r._legacy_so_ban = r.so_ban;
+        if (r && r.tong_trang && !r._legacy_tong_trang) r._legacy_tong_trang = r.tong_trang;
+        // Auto-migrate legacy BC/BS + Số bản into Bản gốc/Bản chính & Bản sao
+        if (r && !String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && r.ban_chinh_sao) {
+          const bcbs = String(r.ban_chinh_sao || '').trim().toUpperCase();
+          const sb = String(r.so_ban || '').trim();
+          if (bcbs === 'BC') r.ban_goc_chinh = sb || 'x';
+          else if (bcbs === 'BS') r.ban_sao = sb || 'x';
+        }
+        // Preserve raw page count & compute cumulative "Trang số" (01, 09, 12...)
+        const hasData = Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'stt' && String(v || '').trim() !== '');
+        if (shouldConvertRawPages && hasData) {
+          const pgCnt = parseInt(String(r._raw_pages || r.so_trang || '').replace(/\D/g, ''), 10) || 0;
+          if (pgCnt > 0) r._raw_pages = String(pgCnt);
+          if (mlvbPageMode === 'cumulative') {
+            r.so_trang = padTwoDigit(String(runningPage));
+            if (pgCnt > 0) runningPage += pgCnt;
+          }
+        } else if (data._recalc_cumulative && hasAnyStoredRaw && hasData && mlvbPageMode === 'cumulative') {
+          const pgCnt = parseInt(String(r._raw_pages || '').replace(/\D/g, ''), 10) || 0;
           r.so_trang = padTwoDigit(String(runningPage));
           if (pgCnt > 0) runningPage += pgCnt;
         }
-      } else if (data._recalc_cumulative && hasAnyStoredRaw && hasData && mlvbPageMode === 'cumulative') {
-        const pgCnt = parseInt(String(r._raw_pages || '').replace(/\D/g, ''), 10) || 0;
-        r.so_trang = padTwoDigit(String(runningPage));
-        if (pgCnt > 0) runningPage += pgCnt;
+      } else {
+        // Old format: auto-fill tong_trang if blank
+        if (r && !String(r.tong_trang || '').trim() && r.so_trang && r.so_ban) {
+          const st = parseInt(String(r.so_trang).replace(/\D/g, ''), 10) || 0;
+          const sb = parseInt(String(r.so_ban).replace(/\D/g, ''), 10) || 0;
+          if (st > 0 && sb > 0) r.tong_trang = String(st * sb);
+        }
       }
       addMlvbRow(r, null, frag);
     });

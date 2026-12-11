@@ -627,26 +627,28 @@ def render_mlvb(data):
     _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True)
     _build_dynamic_header_row(trs[0], columns, col_widths, force_sz_val='24')
 
+    is_new_fmt = (str(data.get('mlvb_format') or '').lower() == 'new') or any(c.get('key') == 'ban_goc_chinh' for c in columns)
     proto_row = copy.deepcopy(trs[2])
     for old_tr in trs[1:]:
         tbl.remove(old_tr)
 
-    # Row 2 of repeating header: column index numbers (1, 2, 3, ..., N)
-    idx_row = _build_dynamic_data_row(
-        proto_row,
-        columns,
-        col_widths,
-        [str(i + 1) for i in range(len(columns))],
-        keep_stt_numpr=False,
-        cell_styles={c['key']: {'align': 'center', 'italic': True, 'size': 12} for c in columns},
-    )
-    idx_trPr = idx_row.find(f'{W}trPr')
-    if idx_trPr is None:
-        idx_trPr = ET.Element(f'{W}trPr')
-        idx_row.insert(0, idx_trPr)
-    if idx_trPr.find(f'{W}tblHeader') is None:
-        ET.SubElement(idx_trPr, f'{W}tblHeader')
-    tbl.append(idx_row)
+    # Row 2 of repeating header: column index numbers (1, 2, 3, ..., N) — only in Format mới
+    if is_new_fmt:
+        idx_row = _build_dynamic_data_row(
+            proto_row,
+            columns,
+            col_widths,
+            [str(i + 1) for i in range(len(columns))],
+            keep_stt_numpr=False,
+            cell_styles={c['key']: {'align': 'center', 'italic': True, 'size': 12} for c in columns},
+        )
+        idx_trPr = idx_row.find(f'{W}trPr')
+        if idx_trPr is None:
+            idx_trPr = ET.Element(f'{W}trPr')
+            idx_row.insert(0, idx_trPr)
+        if idx_trPr.find(f'{W}tblHeader') is None:
+            ET.SubElement(idx_trPr, f'{W}tblHeader')
+        tbl.append(idx_row)
 
     use_ditto = bool(data.get('use_ditto', False))
     rows = data.get('rows', [])
@@ -663,7 +665,7 @@ def render_mlvb(data):
         for col in columns:
             k = col['key']
             if col.get('is_stt'):
-                vals.append(f'{stt_idx:02d}')
+                vals.append(f'{stt_idx:02d}' if is_new_fmt else str(stt_idx))
                 continue
             v = str(r.get(k, '')).strip()
             if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
@@ -683,7 +685,8 @@ def render_mlvb(data):
             vals.append(v)
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
-    if len(tbl.findall(f'{W}tr')) == 2:
+    header_rows_cnt = 2 if is_new_fmt else 1
+    if len(tbl.findall(f'{W}tr')) == header_rows_cnt:
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, [''] * len(columns), keep_stt_numpr=False))
 
     return _save_cloned_docx(entries, root)

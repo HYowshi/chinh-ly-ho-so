@@ -206,7 +206,8 @@ def render_xlsx_mlvb(data):
     use_ditto = bool(data.get('use_ditto', False))
     data_keys = [c['key'] for c in cols if not c.get('is_stt')]
 
-    out_rows = [{'cells': [(str(i + 1), 3) for i in range(len(cols))]}]
+    is_new_fmt = (str(data.get('mlvb_format') or '').lower() == 'new') or any(c.get('key') == 'ban_goc_chinh' for c in cols)
+    out_rows = [{'cells': [(str(i + 1), 3) for i in range(len(cols))]}] if is_new_fmt else []
     prev_tg = None
     prev_ban = None
     stt = 0
@@ -218,7 +219,7 @@ def render_xlsx_mlvb(data):
         for c in cols:
             k = c['key']
             if c.get('is_stt'):
-                row_cells.append((f'{stt:02d}', 3))
+                row_cells.append((f'{stt:02d}' if is_new_fmt else str(stt), 3))
                 continue
             v = str(r.get(k, '')).strip()
             if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
