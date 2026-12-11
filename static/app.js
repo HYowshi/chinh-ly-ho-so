@@ -5146,18 +5146,16 @@ function setPrintPageOrientation(landscape) {
   const sz = `${wMm}mm ${hMm}mm`;
   const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'bia', 'biahoso'].includes(currentMold);
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
+  const pTop = isCompactMold ? 1.0 : m.top;
+  const pBot = showPageNum ? (isCompactMold ? 1.3 : Math.max(1.3, m.bottom)) : (isCompactMold ? 1.0 : m.bottom);
+  const pLeft = isCompactMold ? 1.0 : m.left;
+  const pRight = isCompactMold ? 1.0 : m.right;
+  const biaH = Math.max(120, Math.round((hMm - (pTop + pBot) * 10 - 1.5) * 10) / 10);
+  const biaPrintCss = ` .paper-bia .bia-frame { height: ${biaH}mm !important; min-height: ${biaH}mm !important; box-sizing: border-box !important; }`;
   if (showPageNum) {
-    const pTop = isCompactMold ? 1.2 : m.top;
-    const pBot = isCompactMold ? 1.4 : Math.max(1.3, m.bottom);
-    const pLeft = isCompactMold ? 1.0 : m.left;
-    const pRight = isCompactMold ? 1.0 : m.right;
-    st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; } }`;
+    st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; }${biaPrintCss} }`;
   } else {
-    const pTop = isCompactMold ? 1.2 : m.top;
-    const pBot = isCompactMold ? 1.2 : m.bottom;
-    const pLeft = isCompactMold ? 1.0 : m.left;
-    const pRight = isCompactMold ? 1.0 : m.right;
-    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
+    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; }${biaPrintCss} }`;
   }
 }
 
@@ -5992,10 +5990,11 @@ function buildCleanPrintClone(mold = currentMold) {
     }
   }
 
-  // Convert all <textarea>/<input> to crisp static <div> so Chrome/Edge USB printing NEVER clips text
+  // Convert all <textarea>/<input> to crisp static <div> (or <span> for inline inputs) so Chrome/Edge printing NEVER clips or wraps inline values
   const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
   clone.querySelectorAll('textarea, input').forEach(el => {
-    const div = document.createElement('div');
+    const isInlineInp = el.classList.contains('bia-inline') || el.classList.contains('nh2-inline') || el.classList.contains('bhs-inline-inp');
+    const div = document.createElement(isInlineInp ? 'span' : 'div');
     const rawVal = el.value || '';
     const k = el.dataset?.k || '';
     if (DATE_KEYS.has(k) && rawVal.includes('/')) {
