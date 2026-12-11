@@ -1178,8 +1178,6 @@ function switchMold(mold) {
     const lbl = document.getElementById('lblSortDocNum');
     if (lbl) lbl.textContent = mold === 'mlhs' ? 'Xếp số HS' : 'Xếp số KH';
   }
-  const btnPgMode = document.getElementById('btnMlvbPageMode');
-  if (btnPgMode) btnPgMode.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
   if (typeof syncSortButtonsUI === 'function') syncSortButtonsUI(mold);
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
   if (isTableMold && typeof renderDupColMenu === 'function') {
@@ -2104,12 +2102,10 @@ function updateSheetStats(mold = currentMold) {
     visibleNonEmpty++;
 
     if (mold === 'mlvb') {
-      const rawPg = parseNum(tr.dataset.rawPages);
       const totVal = parseNum(tr.querySelector('[data-k="tong_trang"]')?.value);
       const stVal = parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
       const sbVal = parseNum(tr.querySelector('[data-k="so_ban"]')?.value);
-      if (rawPg > 0) totalPages += rawPg;
-      else if (totVal > 0) totalPages += totVal;
+      if (totVal > 0) totalPages += totVal;
       else if (stVal > 0) totalPages += stVal * (sbVal > 0 ? sbVal : 1);
       const bgc = (tr.querySelector('[data-k="ban_goc_chinh"]')?.value || '').trim();
       const bs = (tr.querySelector('[data-k="ban_sao"]')?.value || '').trim();
@@ -2178,59 +2174,6 @@ function padTwoDigit(v) {
   return m ? ('0' + m[1] + m[2]) : s;
 }
 
-let mlvbPageMode = 'cumulative'; // 'cumulative' (Trang số: 01, 09, 12...) | 'raw' (Số trang gốc của từng VB)
-function syncMlvbPageModeUI() {
-  const btn = document.getElementById('btnMlvbPageMode');
-  const lbl = document.getElementById('lblMlvbPageMode');
-  if (btn) {
-    btn.style.display = (currentMold === 'mlvb') ? 'inline-flex' : 'none';
-    btn.classList.toggle('active', mlvbPageMode === 'raw');
-  }
-  if (lbl) lbl.textContent = mlvbPageMode === 'raw' ? 'Đang sửa Số trang gốc' : 'Trang số: 01, 09…';
-}
-
-function toggleMlvbPageMode() {
-  const rows = [...document.querySelectorAll('#mlvbBody tr')];
-  if (!rows.length) return;
-  recordSnapshot(true);
-  if (mlvbPageMode === 'cumulative') {
-    // Switch to RAW mode so user can view/edit original page counts per document
-    mlvbPageMode = 'raw';
-    rows.forEach(tr => {
-      const el = tr.querySelector('[data-k="so_trang"]');
-      if (!el) return;
-      const raw = String(tr.dataset.rawPages || '').trim();
-      if (raw) {
-        el.value = padTwoDigit(raw);
-        autoResize(el);
-      }
-    });
-    syncMlvbPageModeUI();
-    toast('Đang hiển thị Số trang gốc — sửa xong bấm lại nút này để tự tính Trang số cộng dồn (01, 09, 12…)!');
-  } else {
-    // Switch back to CUMULATIVE mode and recalculate 01, 09, 12... from raw page counts
-    mlvbPageMode = 'cumulative';
-    let running = 1;
-    rows.forEach(tr => {
-      const el = tr.querySelector('[data-k="so_trang"]');
-      if (!el) return;
-      const hasData = [...tr.querySelectorAll('textarea[data-k]')].some(t => (t.value || '').trim() !== '');
-      if (!hasData) return;
-      const rawNum = parseInt(String(el.value || tr.dataset.rawPages || '').replace(/\D/g, ''), 10) || 0;
-      if (rawNum > 0) tr.dataset.rawPages = String(rawNum);
-      el.value = padTwoDigit(String(running));
-      autoResize(el);
-      if (rawNum > 0) running += rawNum;
-    });
-    syncMlvbPageModeUI();
-    if (typeof updateSheetStats === 'function') updateSheetStats('mlvb');
-    saveLocal(true);
-    recordSnapshot(true);
-    toast('✓ Đã tự động tính Trang số cộng dồn (01, 09, 12…) từ Số trang gốc!');
-  }
-}
-document.getElementById('btnMlvbPageMode')?.addEventListener('click', toggleMlvbPageMode);
-
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
@@ -2290,10 +2233,6 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       ta.addEventListener('input', recalcTongTrang);
       ta.addEventListener('blur', () => {
         ta.value = padTwoDigit(ta.value);
-        if (ta.dataset.k === 'so_trang' && mlvbPageMode === 'raw') {
-          const n = parseInt(String(ta.value || '').replace(/\D/g, ''), 10) || 0;
-          tr.dataset.rawPages = n > 0 ? String(n) : '';
-        }
         recalcTongTrang();
         autoResize(ta);
         if (typeof updateSheetStats === 'function') updateSheetStats('mlvb');
@@ -2918,37 +2857,19 @@ function applyPayload(mold, data) {
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
     const rawRows = data.rows && data.rows.length ? data.rows.map(x => ({ ...(x || {}) })) : [{}, {}, {}, {}, {}];
-    const shouldConvertRawPages = Boolean(data._from_raw_pages || isOldMlvbCols);
-    const hasAnyStoredRaw = rawRows.some(r => r && String(r._raw_pages || '').trim() !== '');
-    let runningPage = 1;
     rawRows.forEach(r => {
-      // Auto-migrate legacy BC/BS + Số bản into Bản gốc/Bản chính & Bản sao
+      // Auto-migrate legacy BC/BS + Số bản into Bản gốc/Bản chính & Bản sao if blank
       if (r && !String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && r.ban_chinh_sao) {
         const bcbs = String(r.ban_chinh_sao || '').trim().toUpperCase();
         const sb = String(r.so_ban || '').trim();
         if (bcbs === 'BC') r.ban_goc_chinh = sb || 'x';
         else if (bcbs === 'BS') r.ban_sao = sb || 'x';
       }
-      // Preserve raw page count & compute cumulative "Trang số" (01, 09, 12...)
-      const hasData = Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'stt' && String(v || '').trim() !== '');
-      if (shouldConvertRawPages && hasData) {
-        const pgCnt = parseInt(String(r._raw_pages || r.so_trang || '').replace(/\D/g, ''), 10) || 0;
-        if (pgCnt > 0) r._raw_pages = String(pgCnt);
-        if (mlvbPageMode === 'cumulative') {
-          r.so_trang = padTwoDigit(String(runningPage));
-          if (pgCnt > 0) runningPage += pgCnt;
-        }
-      } else if (data._recalc_cumulative && hasAnyStoredRaw && hasData && mlvbPageMode === 'cumulative') {
-        const pgCnt = parseInt(String(r._raw_pages || '').replace(/\D/g, ''), 10) || 0;
-        r.so_trang = padTwoDigit(String(runningPage));
-        if (pgCnt > 0) runningPage += pgCnt;
-      }
       addMlvbRow(r, null, frag);
     });
     tbody.appendChild(frag);
     renumberMlvbs();
     batchAutoResize(tbody);
-    syncMlvbPageModeUI();
   } else if (mold === 'mlhs') {
     tableColumns.mlhs = (data.columns && data.columns.length)
       ? JSON.parse(JSON.stringify(data.columns))
@@ -4880,7 +4801,6 @@ document.getElementById('btnSortDate').onclick = () => {
     if (nonEmpty.length < 2) return toast('Cần ít nhất 2 dòng có dữ liệu để sắp xếp!');
     nonEmpty.sort((a, b) => cmpDateKey(a.dk, b.dk, dir) || cmpDocParts(a.dp, b.dp, dir) || (a.idx - b.idx));
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
-    saved._recalc_cumulative = true;
     applyPayload('mlvb', saved);
     lastDateSortByMold.mlvb = dir;
     nextDateDirByMold.mlvb = -dir;
@@ -4966,7 +4886,6 @@ document.getElementById('btnSortDocNum')?.addEventListener('click', () => {
       nonEmpty.sort((a, b) => cmpDocParts(a.dp, b.dp, dir) || cmpDateKey(a.dk, b.dk, dir) || (a.idx - b.idx));
     }
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
-    saved._recalc_cumulative = true;
     applyPayload('mlvb', saved);
     nextDocDirByMold.mlvb = -dir;
     syncSortButtonsUI('mlvb');
@@ -6301,7 +6220,6 @@ function applyImportedXlsx(result, mode = 'replace') {
   } else {
     const cur = collectPayload(currentMold);
     const merged = { ...cur, rows };
-    if (currentMold === 'mlvb') merged._from_raw_pages = true;
     if (incoming.titles && incoming.titles.length) merged.titles = incoming.titles;
     applyPayload(currentMold, merged);
   }
@@ -8023,7 +7941,6 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMo
   try {
     if (allowSwitchMold && targetMold !== currentMold) switchMold(targetMold);
     const loadObj = payload ? { ...payload } : {};
-    if (targetMold === 'mlvb' && loadObj.rows && loadObj.rows.length) loadObj._from_raw_pages = true;
     applyPayload(targetMold, loadObj);
     flushSaveLocal();
     if (focusedRowId && focusedKey) {
