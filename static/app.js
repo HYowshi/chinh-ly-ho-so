@@ -2856,7 +2856,20 @@ function applyPayload(mold, data) {
     const tbody = document.getElementById('mlvbBody');
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const rawRows = data.rows && data.rows.length ? data.rows.map(x => ({ ...(x || {}) })) : [{}, {}, {}, {}, {}];
+    const isColIdxRow = (r) => {
+      if (!r || typeof r !== 'object') return false;
+      const vals = Object.entries(r)
+        .filter(([k, v]) => !k.startsWith('_') && k !== 'stt' && String(v || '').trim() !== '')
+        .map(([, v]) => String(v || '').trim());
+      if (vals.length < 3) return false;
+      if (!vals.every(v => /^\(?\d{1,2}\)?\.?$/.test(v))) return false;
+      return String(r.so_ky_hieu || '').trim().replace(/[().]/g, '') === '2'
+        && String(r.ngay_thang || '').trim().replace(/[().]/g, '') === '3'
+        && String(r.trich_yeu || '').trim().replace(/[().]/g, '') === '4';
+    };
+    const rawRows = (data.rows && data.rows.length ? data.rows.map(x => ({ ...(x || {}) })) : [{}, {}, {}, {}, {}])
+      .filter(r => !isColIdxRow(r));
+    if (!rawRows.length) rawRows.push({}, {}, {}, {}, {});
     rawRows.forEach(r => {
       // Auto-migrate legacy BC/BS + Số bản into Bản gốc/Bản chính & Bản sao if blank
       if (r && !String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && r.ban_chinh_sao) {

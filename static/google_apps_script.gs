@@ -167,10 +167,13 @@ function mapHeaderToKey(headerText, mold) {
   if (mold === 'mlvb') {
     if (h.indexOf('ky hieu') >= 0 || h.indexOf('so hieu') >= 0 || h === 'so') return 'so_ky_hieu';
     if (h.indexOf('ngay') >= 0 || h.indexOf('thang') >= 0) return 'ngay_thang';
-    if (h.indexOf('trich yeu') >= 0 || h.indexOf('noi dung') >= 0) return 'trich_yeu';
+    if (h.indexOf('trich yeu') >= 0 || h.indexOf('noi dung') >= 0 || h.indexOf('ten loai') >= 0) return 'trich_yeu';
     if (h.indexOf('tac gia') >= 0 || h.indexOf('co quan') >= 0) return 'tac_gia';
     if (h.indexOf('tong so trang') >= 0 || h.indexOf('tong trang') >= 0) return 'tong_trang';
-    if (h.indexOf('so trang') >= 0 || h === 'trang') return 'so_trang';
+    if (h.indexOf('so trang') >= 0 || h.indexOf('trang so') >= 0 || h === 'trang') return 'so_trang';
+    if (h.indexOf('ban goc') >= 0 || (h.indexOf('ban chinh') >= 0 && h.indexOf('ban sao') < 0)) return 'ban_goc_chinh';
+    if (h === 'ban sao' || (h.indexOf('ban sao') >= 0 && h.indexOf('ban chinh') < 0)) return 'ban_sao';
+    if (h.indexOf('do mat') >= 0 || h === 'mat') return 'do_mat';
     if (h.indexOf('ban chinh') >= 0 || h.indexOf('ban sao') >= 0 || h === 'bc bs') return 'ban_chinh_sao';
     if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
     if (h.indexOf('so ban') >= 0 || h === 'ban') return 'so_ban';
@@ -668,6 +671,20 @@ function handleCreateSheet(body) {
   }
 }
 
+function isColIndexRow(arr) {
+  if (!arr || !arr.length) return false;
+  var nonEmpty = [];
+  for (var i = 0; i < arr.length; i++) {
+    var s = String(arr[i] || '').trim();
+    if (s) nonEmpty.push(s);
+  }
+  if (nonEmpty.length < 3) return false;
+  for (var j = 0; j < nonEmpty.length; j++) {
+    if (!/^\(?\d{1,2}\)?\.?$/.test(nonEmpty[j])) return false;
+  }
+  return true;
+}
+
 function readSheetData(sh) {
   var meta = loadSheetMeta(sh);
   var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
@@ -712,6 +729,7 @@ function readSheetData(sh) {
     var values = sh.getRange(headerRow + 1, 1, lastRow - headerRow, lastCol).getDisplayValues();
     for (var r = 0; r < values.length; r++) {
       var arr = values[r];
+      if (r === 0 && isColIndexRow(arr)) continue;
       var obj = { _sheet_row: headerRow + 1 + r };
       var hasContent = false;
       for (var key in colMap) {
@@ -1083,16 +1101,23 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   }
 
   var prevLast = sh.getLastRow();
+  var dataStartRow = headerRow + 1;
+  if (prevLast >= headerRow + 1) {
+    try {
+      var subHdr = sh.getRange(headerRow + 1, 1, 1, Math.min(totalCols, sh.getLastColumn() || 1)).getDisplayValues()[0];
+      if (isColIndexRow(subHdr)) dataStartRow = headerRow + 2;
+    } catch (_) {}
+  }
 
   // BƯỚC 1: GHI DỮ LIỆU MỚI TRƯỚC (nếu Google Sheets Table báo lỗi thì 0 dòng nào bị xóa!)
   if (matrix.length > 0) {
-    var rng = sh.getRange(headerRow + 1, 1, matrix.length, totalCols);
+    var rng = sh.getRange(dataStartRow, 1, matrix.length, totalCols);
     try {
       var textKeys = ['so_ky_hieu', 'ngay_thang', 'ngay'];
       for (var tk = 0; tk < textKeys.length; tk++) {
         var tc = colMap[textKeys[tk]];
         if (tc !== undefined) {
-          sh.getRange(headerRow + 1, tc + 1, matrix.length, 1).setNumberFormat('@');
+          sh.getRange(dataStartRow, tc + 1, matrix.length, 1).setNumberFormat('@');
         }
       }
     } catch (_) {}
@@ -1100,7 +1125,7 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
   }
 
   // BƯỚC 2: CHỈ XÓA CÁC DÒNG DƯ NẰM STRICTLY BÊN DƯỚI DỮ LIỆU VỪA GHI THÀNH CÔNG
-  var newLast = headerRow + matrix.length;
+  var newLast = (dataStartRow - 1) + matrix.length;
   if (prevLast > newLast) {
     sh.getRange(newLast + 1, 1, prevLast - newLast, totalCols).clearContent();
   }
