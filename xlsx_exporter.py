@@ -218,7 +218,7 @@ def render_xlsx_mlvb(data):
         for c in cols:
             k = c['key']
             if c.get('is_stt'):
-                row_cells.append((str(stt), 3))
+                row_cells.append((f'{stt:02d}', 3))
                 continue
             v = str(r.get(k, '')).strip()
             if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):

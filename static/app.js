@@ -2231,7 +2231,7 @@ document.getElementById('btnMlvbPageMode')?.addEventListener('click', toggleMlvb
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
-    if (c) c.textContent = `${i + 1}`;
+    if (c) c.textContent = String(i + 1).padStart(2, '0');
   });
   checkDuplicates('mlvb');
 }

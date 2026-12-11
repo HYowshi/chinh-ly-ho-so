@@ -663,7 +663,7 @@ def render_mlvb(data):
         for col in columns:
             k = col['key']
             if col.get('is_stt'):
-                vals.append(str(stt_idx))
+                vals.append(f'{stt_idx:02d}')
                 continue
             v = str(r.get(k, '')).strip()
             if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
