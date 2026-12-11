@@ -8005,9 +8005,18 @@ async function gsLoadActiveSheet(sheetName, silent = false) {
     gsSaveConfig();
     if (data.mold === 'mlvb') {
       if (Array.isArray(data.sheet_columns) && data.sheet_columns.length >= 4) {
-        // Mirror the EXACT column order & headers from the Google Sheet (e.g. Số bản -> Tổng số trang -> Ghi chú)!
+        // Mirror exact column order & headers from Google Sheet, and normalize new 10-col MLVB keys even from older Apps Script deployments
+        const normKeyFromLabel = (lbl, fallbackKey) => {
+          const h = String(lbl || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
+          if (h.includes('ban goc') || (h.includes('ban chinh') && !h.includes('ban sao'))) return 'ban_goc_chinh';
+          if (h === 'ban sao' || (h.includes('ban sao') && !h.includes('ban chinh'))) return 'ban_sao';
+          if (h.includes('do mat') || h === 'mat') return 'do_mat';
+          if (h.includes('trang so') || h.includes('so trang') || h === 'trang') return 'so_trang';
+          if (h.includes('ten loai') || h.includes('trich yeu')) return 'trich_yeu';
+          return fallbackKey;
+        };
         data.payload.columns = data.sheet_columns.map(sc => ({
-          key: sc.key,
+          key: normKeyFromLabel(sc.label, sc.key),
           label: sc.label,
           width_pct: 10,
           align: sc.align || 'center',

@@ -15,8 +15,8 @@ var DUP_FG_COLOR = '#991b1b';
 
 var MOLD_SCHEMAS = {
   mlvb: {
-    headers: ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Số, ký hiệu', 'Ngày tháng', 'Tên loại và trích yếu', 'Tác giả', 'Bản gốc/Bản chính', 'Bản sao', 'Độ mật', 'Trang số', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'ban_goc_chinh', 'ban_sao', 'do_mat', 'so_trang', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
   },
   mlhs: {
     headers: ['Hộp', 'Số hồ sơ', 'Nhiệm kỳ và tiêu đề hồ sơ', 'Thời gian bắt đầu và kết thúc', 'Số trang', 'Số tài liệu', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
@@ -556,7 +556,7 @@ function hideSystemColumns(sh, colMap) {
 
 function applyPrettyColumnWidths(sh, mold, includeSourceCol) {
   var widthsByMold = {
-    mlvb: [52, 120, 105, 470, 125, 74, 96, 68, 94, 135],
+    mlvb: [55, 130, 105, 380, 105, 115, 80, 95, 80, 150],
     mlhs: [64, 92, 460, 145, 80, 86, 150],
     hop: [56, 480, 150],
     bangke: [78, 86, 410, 135, 74, 96, 78, 140]
@@ -611,8 +611,20 @@ function initSheetStructure(sh, mold, payload, userName) {
     .setVerticalAlignment('middle')
     .setWrap(true)
     .setBorder(true, true, true, true, true, true, '#1e3a2f', SpreadsheetApp.BorderStyle.SOLID);
-  sh.setFrozenRows(2);
+  sh.setFrozenRows(mold === 'mlvb' ? 3 : 2);
   sh.setRowHeight(2, 38);
+  if (mold === 'mlvb') {
+    var idxNums = [];
+    for (var n = 1; n <= visibleCols; n++) idxNums.push(String(n));
+    sh.getRange(3, 1, 1, visibleCols).setValues([idxNums])
+      .setFontFamily('Times New Roman')
+      .setFontStyle('italic')
+      .setFontSize(11)
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setBorder(true, true, true, true, true, true, '#1e3a2f', SpreadsheetApp.BorderStyle.SOLID);
+    sh.setRowHeight(3, 22);
+  }
 
   applyPrettyColumnWidths(sh, mold, false);
 
