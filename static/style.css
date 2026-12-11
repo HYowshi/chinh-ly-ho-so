@@ -1489,7 +1489,7 @@ body.is-selecting-cells {
 }
 .nh2-grid {
   --nh2-w: 9cm;
-  --nh2-h: 10cm;
+  --nh2-h: 11cm;
   --nh2-cols: 2;
   display: grid;
   grid-template-columns: repeat(var(--nh2-cols), var(--nh2-w));
@@ -3713,7 +3713,7 @@ body.col-resizing, body.col-resizing * {
   .paper-nh2 .nh2-card,
   .paper-nh2.paper-landscape .nh2-card {
     width: var(--nh2-w, 9cm) !important;
-    min-height: var(--nh2-h, 10cm) !important;
+    min-height: var(--nh2-h, 11cm) !important;
     height: auto !important;
     max-height: none !important;
     padding: 13px 14px 11px !important;
