@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261211d" />
+  <link rel="stylesheet" href="/static/style.css?v=20261211e" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -358,6 +358,10 @@
         <button class="strip-btn strip-sort" id="btnSortDocNum" title="Bấm để sắp xếp theo Số, ký hiệu văn bản (tăng dần ↑ / giảm dần ↓; tự thích ứng theo ngày nếu vừa bấm Xếp ngày)">
           <svg class="ic-sm" viewBox="0 0 24 24"><path d="M3 8h4"/><path d="M5 4v16"/><path d="M11 5h10"/><path d="M11 12h7"/><path d="M11 19h4"/></svg>
           <span id="lblSortDocNum">Xếp số KH ↑</span>
+        </button>
+        <button class="strip-btn strip-sort" id="btnMlvbPageMode" title="Chuyển đổi qua lại giữa Trang số cộng dồn (01, 09, 12...) và Số trang gốc của từng văn bản để chỉnh sửa">
+          <svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h14"/><path d="M18 14v6"/><path d="M16 16l2-2 2 2"/></svg>
+          <span id="lblMlvbPageMode">Trang số: 01, 09…</span>
         </button>
         <div class="dup-picker-wrap strip-slot" id="dupPickerWrap">
           <button class="strip-btn strip-dup" id="btnDupPicker" title="Chọn cột lọc trùng & tô đỏ các hàng bị trùng">
@@ -1461,6 +1465,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261211d"></script>
+  <script src="/static/app.js?v=20261211e"></script>
 </body>
 </html>

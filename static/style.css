@@ -1334,6 +1334,16 @@ body.is-selecting-cells {
 }
 .center { text-align: center; }
 
+.word-table thead th.col-num-cell {
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+  font-weight: 400;
+  font-style: italic;
+  text-align: center;
+  padding: 2px 4px;
+  background: #fff;
+  line-height: 1.2;
+}
 .group-row td {
   font-weight: 700;
   background: #f8fafc;

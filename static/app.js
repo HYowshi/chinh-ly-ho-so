@@ -201,7 +201,7 @@ document.addEventListener('focusout', (e) => {
   }
 });
 
-const MIDDLE_VALIGN_KEYS = new Set(['so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang']);
+const MIDDLE_VALIGN_KEYS = new Set(['so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ban_goc_chinh', 'ban_sao', 'do_mat']);
 
 function rgbToHexColor(rgb) {
   const s = String(rgb || '').trim();
@@ -1178,6 +1178,8 @@ function switchMold(mold) {
     const lbl = document.getElementById('lblSortDocNum');
     if (lbl) lbl.textContent = mold === 'mlhs' ? 'Xếp số HS' : 'Xếp số KH';
   }
+  const btnPgMode = document.getElementById('btnMlvbPageMode');
+  if (btnPgMode) btnPgMode.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
   if (typeof syncSortButtonsUI === 'function') syncSortButtonsUI(mold);
   document.getElementById('dupPickerWrap').style.display = isTableMold ? 'inline-flex' : 'none';
   if (isTableMold && typeof renderDupColMenu === 'function') {
@@ -1232,16 +1234,16 @@ document.querySelectorAll('.mold-tab').forEach(b => {
 // ---- Smart Dynamic Column Engine (mlvb, hop, bangke) ----
 const DEFAULT_COLUMNS = {
   mlvb: [
-    { key: 'stt', label: 'Số\nTT', width_pct: 5.2, align: 'center', is_stt: true },
-    { key: 'so_ky_hieu', label: 'Số, ký hiệu\nvăn bản', width_pct: 12.5, align: 'center' },
-    { key: 'ngay_thang', label: 'Ngày tháng\nvăn bản', width_pct: 11.5, align: 'center' },
-    { key: 'trich_yeu', label: 'Trích yếu nội dung văn bản', width_pct: 28.0, align: 'left' },
-    { key: 'tac_gia', label: 'Tác giả', width_pct: 8.2, align: 'center' },
-    { key: 'so_trang', label: 'Số\ntrang', width_pct: 6.6, align: 'center' },
-    { key: 'ban_chinh_sao', label: 'Bản chính\n/Bản sao', width_pct: 7.8, align: 'center' },
-    { key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' },
-    { key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.6, align: 'center' },
+    { key: 'stt', label: 'STT', width_pct: 5.0, align: 'center', is_stt: true },
+    { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 11.5, align: 'center' },
+    { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 11.5, align: 'center' },
+    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 28.5, align: 'left' },
+    { key: 'tac_gia', label: 'Tác giả', width_pct: 8.5, align: 'center' },
+    { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.5, align: 'center' },
+    { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.5, align: 'center' },
+    { key: 'do_mat', label: 'Độ\nmật', width_pct: 6.5, align: 'center' },
+    { key: 'so_trang', label: 'Trang\nsố', width_pct: 7.0, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
   ],
   mlhs: [
     { key: 'hop', label: 'Hộp', width_pct: 7.5, align: 'center' },
@@ -1328,7 +1330,7 @@ function autoFitColumnWidths(mold = currentMold, silent = false) {
   const padPx = dense ? 10 : 14; // cell padding + border safety buffer
 
   const FLEX_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
-  const COMPACT_NUM_KEYS = new Set(['stt', 'hop', 'so_hoso', 'so_trang', 'so_ban', 'tong_trang', 'so_tailieu', 'so_to', 'so_hop', 'so_dvbq']);
+  const COMPACT_NUM_KEYS = new Set(['stt', 'hop', 'so_hoso', 'so_trang', 'so_ban', 'tong_trang', 'so_tailieu', 'so_to', 'so_hop', 'so_dvbq', 'ban_goc_chinh', 'ban_sao', 'do_mat']);
   const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
 
   const rows = tbody ? [...tbody.querySelectorAll('tr:not(.group-row)')] : [];
@@ -1509,12 +1511,15 @@ function renderTableHead(mold) {
   rebalanceColumnWidths(cols);
   const tblEl = thead.closest('table');
   if (tblEl) tblEl.classList.toggle('dense-cols', cols.length >= 9);
+  const colNumRowHtml = (mold === 'mlvb')
+    ? `<tr class="col-num-row">${cols.map((_, idx) => `<th class="col-num-cell">${idx + 1}</th>`).join('')}<th class="col-act no-print"></th></tr>`
+    : '';
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
     <th style="width:${c.width_pct}%" data-col-idx="${idx}" data-col-key="${esc(c.key)}">
       <div class="col-drag-handle no-print" draggable="true" data-col-idx="${idx}" title="Kéo thả để di chuyển nguyên cột này">⋮⋮</div>
       <textarea rows="1" class="th-area" data-col-idx="${idx}">${esc(c.label)}</textarea>
       ${idx < cols.length - 1 ? `<div class="col-resizer no-print" data-col-idx="${idx}" title="Kéo sang trái/phải để chỉnh độ rộng cột (tổng luôn khớp 100% khổ A4)"></div>` : ''}
-    </th>`).join('')}<th class="col-act no-print" style="width:40px"></th></tr>`;
+    </th>`).join('')}<th class="col-act no-print" style="width:40px"></th></tr>${colNumRowHtml}`;
 
   // Interactive print-safe column border resizer (trades width only between adjacent cols -> sum stays 100%!)
   thead.querySelectorAll('.col-resizer').forEach(resizer => {
@@ -2099,14 +2104,18 @@ function updateSheetStats(mold = currentMold) {
     visibleNonEmpty++;
 
     if (mold === 'mlvb') {
+      const rawPg = parseNum(tr.dataset.rawPages);
       const totVal = parseNum(tr.querySelector('[data-k="tong_trang"]')?.value);
       const stVal = parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
       const sbVal = parseNum(tr.querySelector('[data-k="so_ban"]')?.value);
-      if (totVal > 0) totalPages += totVal;
+      if (rawPg > 0) totalPages += rawPg;
+      else if (totVal > 0) totalPages += totVal;
       else if (stVal > 0) totalPages += stVal * (sbVal > 0 ? sbVal : 1);
+      const bgc = (tr.querySelector('[data-k="ban_goc_chinh"]')?.value || '').trim();
+      const bs = (tr.querySelector('[data-k="ban_sao"]')?.value || '').trim();
       const bcbs = (tr.querySelector('[data-k="ban_chinh_sao"]')?.value || '').trim().toUpperCase();
-      if (bcbs === 'BC') bcCount++;
-      else if (bcbs === 'BS') bsCount++;
+      if (bgc || bcbs === 'BC') bcCount++;
+      if (bs || bcbs === 'BS') bsCount++;
     } else if (mold === 'mlhs') {
       totalPages += parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
     } else if (mold === 'bangke') {
@@ -2169,6 +2178,56 @@ function padTwoDigit(v) {
   return m ? ('0' + m[1] + m[2]) : s;
 }
 
+let mlvbPageMode = 'cumulative'; // 'cumulative' (Trang số: 01, 09, 12...) | 'raw' (Số trang gốc của từng VB)
+function syncMlvbPageModeUI() {
+  const btn = document.getElementById('btnMlvbPageMode');
+  const lbl = document.getElementById('lblMlvbPageMode');
+  if (btn) btn.classList.toggle('active', mlvbPageMode === 'raw');
+  if (lbl) lbl.textContent = mlvbPageMode === 'raw' ? 'Đang sửa Số trang gốc' : 'Trang số: 01, 09…';
+}
+
+function toggleMlvbPageMode() {
+  const rows = [...document.querySelectorAll('#mlvbBody tr')];
+  if (!rows.length) return;
+  recordSnapshot(true);
+  if (mlvbPageMode === 'cumulative') {
+    // Switch to RAW mode so user can view/edit original page counts per document
+    mlvbPageMode = 'raw';
+    rows.forEach(tr => {
+      const el = tr.querySelector('[data-k="so_trang"]');
+      if (!el) return;
+      const raw = String(tr.dataset.rawPages || '').trim();
+      if (raw) {
+        el.value = padTwoDigit(raw);
+        autoResize(el);
+      }
+    });
+    syncMlvbPageModeUI();
+    toast('Đang hiển thị Số trang gốc — sửa xong bấm lại nút này để tự tính Trang số cộng dồn (01, 09, 12…)!');
+  } else {
+    // Switch back to CUMULATIVE mode and recalculate 01, 09, 12... from raw page counts
+    mlvbPageMode = 'cumulative';
+    let running = 1;
+    rows.forEach(tr => {
+      const el = tr.querySelector('[data-k="so_trang"]');
+      if (!el) return;
+      const hasData = [...tr.querySelectorAll('textarea[data-k]')].some(t => (t.value || '').trim() !== '');
+      if (!hasData) return;
+      const rawNum = parseInt(String(el.value || tr.dataset.rawPages || '').replace(/\D/g, ''), 10) || 0;
+      if (rawNum > 0) tr.dataset.rawPages = String(rawNum);
+      el.value = padTwoDigit(String(running));
+      autoResize(el);
+      if (rawNum > 0) running += rawNum;
+    });
+    syncMlvbPageModeUI();
+    if (typeof updateSheetStats === 'function') updateSheetStats('mlvb');
+    saveLocal(true);
+    recordSnapshot(true);
+    toast('✓ Đã tự động tính Trang số cộng dồn (01, 09, 12…) từ Số trang gốc!');
+  }
+}
+document.getElementById('btnMlvbPageMode')?.addEventListener('click', toggleMlvbPageMode);
+
 function renumberMlvbs() {
   document.querySelectorAll('#mlvbBody tr').forEach((tr, i) => {
     const c = tr.querySelector('.stt-cell');
@@ -2228,8 +2287,13 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       ta.addEventListener('input', recalcTongTrang);
       ta.addEventListener('blur', () => {
         ta.value = padTwoDigit(ta.value);
+        if (ta.dataset.k === 'so_trang' && mlvbPageMode === 'raw') {
+          const n = parseInt(String(ta.value || '').replace(/\D/g, ''), 10) || 0;
+          tr.dataset.rawPages = n > 0 ? String(n) : '';
+        }
         recalcTongTrang();
         autoResize(ta);
+        if (typeof updateSheetStats === 'function') updateSheetStats('mlvb');
         saveLocal();
       });
     }
@@ -2318,6 +2382,7 @@ function readRowWithStyles(tr) {
   const obj = { _row_id: tr.dataset.rowId };
   if (tr.dataset.updatedBy) obj._updated_by = tr.dataset.updatedBy;
   if (tr.dataset.updatedAt) obj._updated_at = tr.dataset.updatedAt;
+  if (tr.dataset.rawPages) obj._raw_pages = tr.dataset.rawPages;
   const styles = {};
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
@@ -2345,6 +2410,9 @@ function applyRowStyles(tr, data) {
   tr.dataset.rowId = (data && data._row_id) ? data._row_id : gsGenRowId();
   if (data && data._updated_by) tr.dataset.updatedBy = data._updated_by;
   if (data && data._updated_at) tr.dataset.updatedAt = data._updated_at;
+  if (data && data._raw_pages !== undefined && String(data._raw_pages).trim() !== '') {
+    tr.dataset.rawPages = String(data._raw_pages).trim();
+  }
   const styles = data && data._styles;
   if (!styles) return;
   Object.entries(styles).forEach(([k, st]) => {
@@ -2825,19 +2893,11 @@ function collectPayload(mold = currentMold) {
 
 function applyPayload(mold, data) {
   if (mold === 'mlvb') {
-    tableColumns.mlvb = (data.columns && data.columns.length)
-      ? JSON.parse(JSON.stringify(data.columns))
+    const incomingCols = (data.columns && data.columns.length) ? JSON.parse(JSON.stringify(data.columns)) : null;
+    const isOldMlvbCols = incomingCols && !incomingCols.some(c => c.key === 'ban_goc_chinh') && (incomingCols.some(c => c.key === 'ban_chinh_sao') || incomingCols.some(c => c.key === 'tong_trang'));
+    tableColumns.mlvb = (incomingCols && !isOldMlvbCols)
+      ? incomingCols
       : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb));
-    // Ensure "Số bản" & "Tổng số trang" are always present by default on Mục lục VB (migrates old 8-col drafts)
-    if (!tableColumns.mlvb.some(c => c.key === 'so_ban')) {
-      const gcIdx = tableColumns.mlvb.findIndex(c => c.key === 'ghi_chu');
-      const toAdd = [{ key: 'so_ban', label: 'Số\nbản', width_pct: 6.4, align: 'center' }];
-      if (!tableColumns.mlvb.some(c => c.key === 'tong_trang')) {
-        toAdd.push({ key: 'tong_trang', label: 'Tổng số\ntrang', width_pct: 7.2, align: 'center' });
-      }
-      if (gcIdx >= 0) tableColumns.mlvb.splice(gcIdx, 0, ...toAdd);
-      else tableColumns.mlvb.push(...toAdd);
-    }
     renderTableHead('mlvb');
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
@@ -2848,19 +2908,38 @@ function applyPayload(mold, data) {
     const tbody = document.getElementById('mlvbBody');
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}, {}];
-    rows.forEach(r => {
-      // Auto-fill tong_trang if blank (e.g. formula column from Google Sheets / Excel)
-      if (r && !String(r.tong_trang || '').trim() && r.so_trang && r.so_ban) {
-        const st = parseInt(String(r.so_trang).replace(/\D/g, ''), 10) || 0;
-        const sb = parseInt(String(r.so_ban).replace(/\D/g, ''), 10) || 0;
-        if (st > 0 && sb > 0) r.tong_trang = String(st * sb);
+    const rawRows = data.rows && data.rows.length ? data.rows.map(x => ({ ...(x || {}) })) : [{}, {}, {}, {}, {}];
+    const shouldConvertRawPages = Boolean(data._from_raw_pages || isOldMlvbCols);
+    const hasAnyStoredRaw = rawRows.some(r => r && String(r._raw_pages || '').trim() !== '');
+    let runningPage = 1;
+    rawRows.forEach(r => {
+      // Auto-migrate legacy BC/BS + Số bản into Bản gốc/Bản chính & Bản sao
+      if (r && !String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && r.ban_chinh_sao) {
+        const bcbs = String(r.ban_chinh_sao || '').trim().toUpperCase();
+        const sb = String(r.so_ban || '').trim();
+        if (bcbs === 'BC') r.ban_goc_chinh = sb || 'x';
+        else if (bcbs === 'BS') r.ban_sao = sb || 'x';
+      }
+      // Preserve raw page count & compute cumulative "Trang số" (01, 09, 12...)
+      const hasData = Object.entries(r).some(([k, v]) => !k.startsWith('_') && k !== 'stt' && String(v || '').trim() !== '');
+      if (shouldConvertRawPages && hasData) {
+        const pgCnt = parseInt(String(r._raw_pages || r.so_trang || '').replace(/\D/g, ''), 10) || 0;
+        if (pgCnt > 0) r._raw_pages = String(pgCnt);
+        if (mlvbPageMode === 'cumulative') {
+          r.so_trang = padTwoDigit(String(runningPage));
+          if (pgCnt > 0) runningPage += pgCnt;
+        }
+      } else if (data._recalc_cumulative && hasAnyStoredRaw && hasData && mlvbPageMode === 'cumulative') {
+        const pgCnt = parseInt(String(r._raw_pages || '').replace(/\D/g, ''), 10) || 0;
+        r.so_trang = padTwoDigit(String(runningPage));
+        if (pgCnt > 0) runningPage += pgCnt;
       }
       addMlvbRow(r, null, frag);
     });
     tbody.appendChild(frag);
     renumberMlvbs();
     batchAutoResize(tbody);
+    syncMlvbPageModeUI();
   } else if (mold === 'mlhs') {
     tableColumns.mlhs = (data.columns && data.columns.length)
       ? JSON.parse(JSON.stringify(data.columns))
@@ -4792,6 +4871,7 @@ document.getElementById('btnSortDate').onclick = () => {
     if (nonEmpty.length < 2) return toast('Cần ít nhất 2 dòng có dữ liệu để sắp xếp!');
     nonEmpty.sort((a, b) => cmpDateKey(a.dk, b.dk, dir) || cmpDocParts(a.dp, b.dp, dir) || (a.idx - b.idx));
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
+    saved._recalc_cumulative = true;
     applyPayload('mlvb', saved);
     lastDateSortByMold.mlvb = dir;
     nextDateDirByMold.mlvb = -dir;
@@ -4877,6 +4957,7 @@ document.getElementById('btnSortDocNum')?.addEventListener('click', () => {
       nonEmpty.sort((a, b) => cmpDocParts(a.dp, b.dp, dir) || cmpDateKey(a.dk, b.dk, dir) || (a.idx - b.idx));
     }
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
+    saved._recalc_cumulative = true;
     applyPayload('mlvb', saved);
     nextDocDirByMold.mlvb = -dir;
     syncSortButtonsUI('mlvb');
@@ -5912,7 +5993,7 @@ function optimizePrintTableColumns(clone, mold) {
   };
 
   const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
-  const SHORT_WORD_KEYS = new Set(['tac_gia', 'ghi_chu', 'so_trang', 'so_ban', 'tong_trang', 'ban_chinh_sao', 'stt', 'hop', 'so_hoso', 'so_to', 'so_hop', 'so_dvbq']);
+  const SHORT_WORD_KEYS = new Set(['tac_gia', 'ghi_chu', 'so_trang', 'so_ban', 'tong_trang', 'ban_chinh_sao', 'ban_goc_chinh', 'ban_sao', 'do_mat', 'stt', 'hop', 'so_hoso', 'so_to', 'so_hop', 'so_dvbq']);
   const FLEX_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
 
   const tbodyRows = [...tbl.querySelectorAll('tbody tr:not(.group-row)')];
@@ -6211,6 +6292,7 @@ function applyImportedXlsx(result, mode = 'replace') {
   } else {
     const cur = collectPayload(currentMold);
     const merged = { ...cur, rows };
+    if (currentMold === 'mlvb') merged._from_raw_pages = true;
     if (incoming.titles && incoming.titles.length) merged.titles = incoming.titles;
     applyPayload(currentMold, merged);
   }
@@ -7903,7 +7985,9 @@ function gsApplyRemotePayload(mold, payload, preserveFocus = true, allowSwitchMo
   gsState.isApplyingRemote = true;
   try {
     if (allowSwitchMold && targetMold !== currentMold) switchMold(targetMold);
-    applyPayload(targetMold, payload || {});
+    const loadObj = payload ? { ...payload } : {};
+    if (targetMold === 'mlvb' && loadObj.rows && loadObj.rows.length) loadObj._from_raw_pages = true;
+    applyPayload(targetMold, loadObj);
     flushSaveLocal();
     if (focusedRowId && focusedKey) {
       const targetTr = document.querySelector(`#sheet-${currentMold} tr[data-row-id="${CSS.escape(focusedRowId)}"]`);

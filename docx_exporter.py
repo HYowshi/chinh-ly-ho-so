@@ -523,7 +523,7 @@ def _set_tc_valign(tc, valign):
     va.set(f'{W}val', wval)
 
 
-MIDDLE_VALIGN_KEYS = {'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang'}
+MIDDLE_VALIGN_KEYS = {'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ban_goc_chinh', 'ban_sao', 'do_mat'}
 
 
 def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt_numpr=True, cell_styles=None):
@@ -560,16 +560,16 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
 # Dynamic columns supported (add/delete/rename) | Auto STT (<w:numPr>) + Footer
 # ==============================================================================
 DEFAULT_MLVB_COLS = [
-    {'key': 'stt', 'label': 'Số\nTT', 'width_pct': 5.2, 'align': 'center', 'is_stt': True},
-    {'key': 'so_ky_hieu', 'label': 'Số, ký hiệu\nvăn bản', 'width_pct': 12.5, 'align': 'center'},
-    {'key': 'ngay_thang', 'label': 'Ngày tháng\nvăn bản', 'width_pct': 11.5, 'align': 'center'},
-    {'key': 'trich_yeu', 'label': 'Trích yếu nội dung văn bản', 'width_pct': 28.0, 'align': 'left'},
-    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 8.2, 'align': 'center'},
-    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 6.6, 'align': 'center'},
-    {'key': 'ban_chinh_sao', 'label': 'Bản chính\n/Bản sao', 'width_pct': 7.8, 'align': 'center'},
-    {'key': 'so_ban', 'label': 'Số\nbản', 'width_pct': 6.4, 'align': 'center'},
-    {'key': 'tong_trang', 'label': 'Tổng số\ntrang', 'width_pct': 7.2, 'align': 'center'},
-    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 6.6, 'align': 'center'},
+    {'key': 'stt', 'label': 'STT', 'width_pct': 5.0, 'align': 'center', 'is_stt': True},
+    {'key': 'so_ky_hieu', 'label': 'Số,\nký hiệu', 'width_pct': 11.5, 'align': 'center'},
+    {'key': 'ngay_thang', 'label': 'Ngày\ntháng', 'width_pct': 11.5, 'align': 'center'},
+    {'key': 'trich_yeu', 'label': 'Tên loại và trích yếu', 'width_pct': 28.5, 'align': 'left'},
+    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 8.5, 'align': 'center'},
+    {'key': 'ban_goc_chinh', 'label': 'Bản gốc/\nBản chính', 'width_pct': 7.5, 'align': 'center'},
+    {'key': 'ban_sao', 'label': 'Bản\nsao', 'width_pct': 6.5, 'align': 'center'},
+    {'key': 'do_mat', 'label': 'Độ\nmật', 'width_pct': 6.5, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Trang\nsố', 'width_pct': 7.0, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 7.5, 'align': 'center'},
 ]
 
 
@@ -631,6 +631,23 @@ def render_mlvb(data):
     for old_tr in trs[1:]:
         tbl.remove(old_tr)
 
+    # Row 2 of repeating header: column index numbers (1, 2, 3, ..., N)
+    idx_row = _build_dynamic_data_row(
+        proto_row,
+        columns,
+        col_widths,
+        [str(i + 1) for i in range(len(columns))],
+        keep_stt_numpr=False,
+        cell_styles={c['key']: {'align': 'center', 'italic': True, 'size': 12} for c in columns},
+    )
+    idx_trPr = idx_row.find(f'{W}trPr')
+    if idx_trPr is None:
+        idx_trPr = ET.Element(f'{W}trPr')
+        idx_row.insert(0, idx_trPr)
+    if idx_trPr.find(f'{W}tblHeader') is None:
+        ET.SubElement(idx_trPr, f'{W}tblHeader')
+    tbl.append(idx_row)
+
     use_ditto = bool(data.get('use_ditto', False))
     rows = data.get('rows', [])
     prev_tg = None
@@ -666,7 +683,7 @@ def render_mlvb(data):
             vals.append(v)
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
-    if len(tbl.findall(f'{W}tr')) == 1:
+    if len(tbl.findall(f'{W}tr')) == 2:
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, [''] * len(columns), keep_stt_numpr=False))
 
     return _save_cloned_docx(entries, root)

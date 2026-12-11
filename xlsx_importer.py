@@ -187,8 +187,14 @@ def _map_header_to_key(header_text, mold):
             return 'tac_gia'
         if 'tong so trang' in h or 'tong trang' in h:
             return 'tong_trang'
-        if 'so trang' in h or 'so to' in h or 'to so' in h or h == 'trang':
+        if 'so trang' in h or 'trang so' in h or 'so to' in h or 'to so' in h or h == 'trang':
             return 'so_trang'
+        if 'ban goc' in h or ('ban chinh' in h and 'ban sao' not in h):
+            return 'ban_goc_chinh'
+        if h == 'ban sao' or ('ban sao' in h and 'ban chinh' not in h):
+            return 'ban_sao'
+        if 'do mat' in h or h == 'mat':
+            return 'do_mat'
         if 'ban chinh' in h or 'ban sao' in h or 'bc/bs' in h or 'bc' == h:
             return 'ban_chinh_sao'
         if 'ghi chu' in h:
