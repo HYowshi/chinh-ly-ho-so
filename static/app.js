@@ -5144,7 +5144,7 @@ function setPrintPageOrientation(landscape) {
   const wMm = Math.round((landscape ? p.hCm : p.wCm) * 100) / 10;
   const hMm = Math.round((landscape ? p.wCm : p.hCm) * 100) / 10;
   const sz = `${wMm}mm ${hMm}mm`;
-  const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'bia', 'biahoso'].includes(currentMold);
+  const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'biahoso'].includes(currentMold);
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
   const pTop = isCompactMold ? 1.0 : m.top;
   const pBot = showPageNum ? (isCompactMold ? 1.3 : Math.max(1.3, m.bottom)) : (isCompactMold ? 1.0 : m.bottom);
@@ -5153,14 +5153,16 @@ function setPrintPageOrientation(landscape) {
   const biaW = Math.max(120, Math.round((wMm - (pLeft + pRight) * 10) * 10) / 10);
   const biaH = Math.max(120, Math.round((hMm - (pTop + pBot) * 10) * 10) / 10);
   if (currentMold === 'bia' && !showPageNum) {
-    // Mathematically dead-center Bìa ML on the physical sheet so Left === Right === Top === Bottom (10mm each)
-    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { html, body { width: ${wMm}mm !important; height: ${hMm}mm !important; overflow: hidden !important; } body.printing-stage #printStageRoot { width: ${wMm}mm !important; height: ${hMm}mm !important; padding: 0 !important; margin: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; box-sizing: border-box !important; } .paper-bia { width: ${biaW}mm !important; height: ${biaH}mm !important; padding: 0 !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; } }`;
+    // Honor exact Page Setup margins (pTop/pRight/pBot/pLeft) on the physical sheet so Bìa ML matches Page Setup 1:1
+    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { html, body { width: ${wMm}mm !important; height: ${hMm}mm !important; overflow: hidden !important; } body.printing-stage #printStageRoot { width: ${wMm}mm !important; height: ${hMm}mm !important; padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia { width: 100% !important; height: 100% !important; padding: 0 !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; } }`;
   } else if (showPageNum) {
     const biaPrintCss = currentMold === 'bia' ? ` .paper-bia { width: 100% !important; height: ${biaH}mm !important; display: flex !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; }` : '';
     st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; }${biaPrintCss} }`;
   } else {
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
   }
+  const biaEl = document.getElementById('sheet-bia');
+  if (biaEl) biaEl.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
 }
 
 let currentTotalPages = 1;
@@ -5686,17 +5688,31 @@ function syncPageSetupPresetHighlight(m) {
 }
 
 function savePageMarginsCm(next) {
-  try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(next)); } catch (_) {}
+  const clean = {
+    top: Math.max(0.3, Math.min(5.0, Math.round((parseFloat(next.top) || 1.5) * 10) / 10)),
+    bottom: Math.max(0.3, Math.min(5.0, Math.round((parseFloat(next.bottom) || 1.5) * 10) / 10)),
+    left: Math.max(0.3, Math.min(5.0, Math.round((parseFloat(next.left) || 1.5) * 10) / 10)),
+    right: Math.max(0.3, Math.min(5.0, Math.round((parseFloat(next.right) || 1.5) * 10) / 10)),
+  };
+  pageMarginsCm = { ...clean };
+  try { localStorage.setItem('chinhly_margins_cm', JSON.stringify(clean)); } catch (_) {}
   const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-  setV('psMarTop', next.top);
-  setV('psMarBottom', next.bottom);
-  setV('psMarLeft', next.left);
-  setV('psMarRight', next.right);
-  setV('marTop', next.top);
-  setV('marBottom', next.bottom);
-  setV('marLeft', next.left);
-  setV('marRight', next.right);
-  syncPageSetupPresetHighlight(next);
+  setV('psMarTop', clean.top);
+  setV('psMarBottom', clean.bottom);
+  setV('psMarLeft', clean.left);
+  setV('psMarRight', clean.right);
+  setV('inpMarginTop', clean.top);
+  setV('inpMarginBottom', clean.bottom);
+  setV('inpMarginLeft', clean.left);
+  setV('inpMarginRight', clean.right);
+  setV('marTop', clean.top);
+  setV('marBottom', clean.bottom);
+  setV('marLeft', clean.left);
+  setV('marRight', clean.right);
+  syncPageSetupPresetHighlight(clean);
+  setPrintPageOrientation(getMoldOrientation(currentMold) === 'landscape');
+  const biaSheet = document.getElementById('sheet-bia');
+  if (biaSheet) biaSheet.style.padding = `${clean.top}cm ${clean.right}cm ${clean.bottom}cm ${clean.left}cm`;
 }
 
 function syncPageSetupPopoverUI() {
@@ -5850,7 +5866,20 @@ document.getElementById('btnPsPageNumToggle')?.addEventListener('click', () => {
   toast(next ? 'Đã bật đánh số trang (1, 2, 3...) khi in & xuất Word' : 'Đã tắt đánh số trang cho khuôn này');
 });
 
-document.getElementById('btnPsPrintNow')?.addEventListener('click', triggerDirectPrint);
+document.getElementById('btnPsPrintNow')?.addEventListener('click', () => {
+  const g = (elId, def) => {
+    const v = parseFloat(document.getElementById(elId)?.value);
+    return (!isNaN(v) && v >= 0.3 && v <= 5) ? v : def;
+  };
+  const cur = getPageMarginsCm();
+  savePageMarginsCm({
+    top: g('psMarTop', cur.top),
+    bottom: g('psMarBottom', cur.bottom),
+    left: g('psMarLeft', cur.left),
+    right: g('psMarRight', cur.right),
+  });
+  triggerDirectPrint();
+});
 
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#pageSetupWrap')) closePageSetupPopover();
