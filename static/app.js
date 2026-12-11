@@ -5150,12 +5150,16 @@ function setPrintPageOrientation(landscape) {
   const pBot = showPageNum ? (isCompactMold ? 1.3 : Math.max(1.3, m.bottom)) : (isCompactMold ? 1.0 : m.bottom);
   const pLeft = isCompactMold ? 1.0 : m.left;
   const pRight = isCompactMold ? 1.0 : m.right;
-  const biaH = Math.max(120, Math.round((hMm - (pTop + pBot) * 10 - 1.5) * 10) / 10);
-  const biaPrintCss = ` .paper-bia .bia-frame { height: ${biaH}mm !important; min-height: ${biaH}mm !important; box-sizing: border-box !important; }`;
-  if (showPageNum) {
+  const biaW = Math.max(120, Math.round((wMm - (pLeft + pRight) * 10) * 10) / 10);
+  const biaH = Math.max(120, Math.round((hMm - (pTop + pBot) * 10) * 10) / 10);
+  if (currentMold === 'bia' && !showPageNum) {
+    // Mathematically dead-center Bìa ML on the physical sheet so Left === Right === Top === Bottom (10mm each)
+    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { html, body { width: ${wMm}mm !important; height: ${hMm}mm !important; overflow: hidden !important; } body.printing-stage #printStageRoot { width: ${wMm}mm !important; height: ${hMm}mm !important; padding: 0 !important; margin: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; box-sizing: border-box !important; } .paper-bia { width: ${biaW}mm !important; height: ${biaH}mm !important; padding: 0 !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; } }`;
+  } else if (showPageNum) {
+    const biaPrintCss = currentMold === 'bia' ? ` .paper-bia { width: 100% !important; height: ${biaH}mm !important; display: flex !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; }` : '';
     st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; }${biaPrintCss} }`;
   } else {
-    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; }${biaPrintCss} }`;
+    st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
   }
 }
 

@@ -1357,7 +1357,7 @@ body.is-selecting-cells {
 .btn-del-row:hover { color: #dc2626; }
 
 /* BIA */
-.paper-bia { padding: 10mm 12mm; display: none; }
+.paper-bia { padding: 10mm; display: none; }
 .paper-bia.active { display: flex; }
 .bia-frame {
   position: relative;
