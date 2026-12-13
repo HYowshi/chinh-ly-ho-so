@@ -4041,6 +4041,15 @@ function isDateListInTerm(allDates, targetStart, targetEnd) {
   return inTerm * 2 >= allDates.length;
 }
 
+function isGreenTabHex(hex) {
+  const h = gsNormHex(hex);
+  if (!h || h.length !== 7) return false;
+  const r = parseInt(h.slice(1, 3), 16);
+  const g = parseInt(h.slice(3, 5), 16);
+  const b = parseInt(h.slice(5, 7), 16);
+  return g >= 90 && (g - r) >= 25 && (g - b) >= 25;
+}
+
 async function bulkImportFromSheetToBangke() {
   if (_dsPickBusy) return;
   if (currentMold !== 'bangke') return toast('Chức năng này dùng cho Bảng kê ĐVBQ!');
@@ -4060,24 +4069,41 @@ async function bulkImportFromSheetToBangke() {
     return;
   }
 
+  const greenTabs = (gsState.sheets || []).filter(s => isGreenTabHex(s.tab_color));
+  if (!greenTabs.length) {
+    return toast('Không tìm thấy Tab nào được tô màu xanh lá trên Google Sheets!');
+  }
+
   _dsPickBusy = true;
   openModal('modalPickSheetDate');
-  dsShowLoading(`Nhiệm kỳ ${term.label}`);
-  dsSetLoadingStep(1, 10, `Đang quét danh sách Tab nhiệm kỳ ${term.label}...`, false);
+  dsShowLoading(`Nhiệm kỳ ${term.label} · ${greenTabs.length} Tab xanh`);
+  dsSetLoadingStep(1, 10, `Đang quét ${greenTabs.length} Tab màu xanh (nhiệm kỳ ${term.label})...`, false);
 
   try {
     const matched = [];
-    let offset = 0;
-    const limit = 25;
-    let totalTabs = 0;
+    const totalTabs = greenTabs.length;
+    let doneCnt = 0;
 
-    while (true) {
-      const res = await gsCallApi({ action: 'export_tabs_batch', offset, limit });
-      const items = Array.isArray(res.items) ? res.items : [];
-      totalTabs = Number(res.total || totalTabs || items.length || 1);
+    // Fetch only GREEN tabs directly in small batches of 3 for speed & reliability
+    for (let i = 0; i < greenTabs.length; i += 3) {
+      const slice = greenTabs.slice(i, i + 3);
+      const results = await Promise.all(slice.map(async (sh) => {
+        try {
+          const d = await gsCallApi({
+            action: 'load_sheet',
+            sheet_name: sh.name,
+            sheet_id: sh.sheet_id,
+          });
+          return { sh, data: d };
+        } catch (_) {
+          return { sh, data: null };
+        }
+      }));
 
-      for (const item of items) {
-        const tabName = String(item?.name || '').trim();
+      for (const { sh, data: item } of results) {
+        doneCnt++;
+        if (!item || !item.ok) continue;
+        const tabName = String(sh.name || '').trim();
         const hint = matchTabTermHint(tabName, term.start, term.end);
         if (hint === 'no') continue;
 
@@ -4099,7 +4125,8 @@ async function bulkImportFromSheetToBangke() {
           if (pm) sumSoTrang += parseFloat(pm[0]);
 
           const gc = String(r.ghi_chu || '').normalize('NFC').toLowerCase();
-          if (gc.includes('mật')) matCount++;
+          const dm = String(r.do_mat || '').normalize('NFC').toLowerCase();
+          if (gc.includes('mật') || dm.includes('mật')) matCount++;
         });
 
         if (hint === 'maybe' && !isDateListInTerm(allDates, term.start, term.end)) {
@@ -4125,21 +4152,17 @@ async function bulkImportFromSheetToBangke() {
         });
       }
 
-      const doneCnt = Math.min(totalTabs, Number(res.next_offset || (offset + items.length)));
       const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, totalTabs)) * 90)));
-      dsSetLoadingStep(2, pct, `Đã quét ${doneCnt}/${totalTabs} Tab · Tìm thấy ${matched.length} Tab (${term.label})`, false);
-
-      if (!res.has_more || !items.length) break;
-      offset = Number(res.next_offset || (offset + items.length));
+      dsSetLoadingStep(2, pct, `Đã quét ${doneCnt}/${totalTabs} Tab xanh · Khớp ${matched.length} Tab (${term.label})`, false);
     }
 
-    dsSetLoadingStep(3, 100, `Hoàn tất quét! Tìm thấy ${matched.length} Tab thuộc nhiệm kỳ ${term.label}`, true);
+    dsSetLoadingStep(3, 100, `Hoàn tất quét! Tìm thấy ${matched.length} Tab màu xanh thuộc nhiệm kỳ ${term.label}`, true);
     await new Promise(r => setTimeout(r, 300));
     dsHideLoading();
     closeModal('modalPickSheetDate');
 
     if (!matched.length) {
-      return toast(`Không tìm thấy Tab nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
+      return toast(`Không tìm thấy Tab màu xanh nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
     }
 
     matched.sort((a, b) =>
@@ -4148,8 +4171,7 @@ async function bulkImportFromSheetToBangke() {
       || (a.minTs - b.minTs)
     );
 
-    const totalBoxes = Math.ceil(matched.length / 5);
-    if (!confirm(`Tìm thấy ${matched.length} Tab thuộc nhiệm kỳ ${term.label} (tự chia thành ${totalBoxes} hộp, 5 tab = 1 hộp).\n\nBạn có muốn đổ toàn bộ vào Mục III không?`)) {
+    if (!confirm(`Tìm thấy ${matched.length} Tab màu xanh thuộc nhiệm kỳ ${term.label}.\n\nBạn có muốn đổ toàn bộ vào Mục III (để trống Số hộp) không?`)) {
       return;
     }
 
@@ -4190,14 +4212,13 @@ async function bulkImportFromSheetToBangke() {
 
     let anchor = sec3Row;
     matched.forEach((item, idx) => {
-      const boxNum = Math.floor(idx / 5) + 1;
       addBkRow({
         so_dvbq: String(lastDvbq + idx + 1),
         ten_dvbq: item.ten_dvbq,
         ngay: item.ngay,
         so_to: item.so_to,
         thoi_han: appSettings.defaultThoiHan || 'Vĩnh viễn',
-        so_hop: (idx % 5 === 0) ? String(boxNum) : '',
+        so_hop: '',
         ghi_chu: item.isMat ? 'Mật' : '',
       }, false);
       const newTr = tbody.lastElementChild;
@@ -4208,7 +4229,7 @@ async function bulkImportFromSheetToBangke() {
     if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
     saveLocal(true);
     recordSnapshot(true);
-    toast(`Đã nhập ${matched.length} Tab (${term.label}) vào Mục III · Tự đánh ${totalBoxes} hộp (5 tab = 1 hộp)!`);
+    toast(`Đã nhập ${matched.length} Tab màu xanh (${term.label}) vào Mục III!`);
   } catch (err) {
     dsHideLoading();
     closeModal('modalPickSheetDate');
