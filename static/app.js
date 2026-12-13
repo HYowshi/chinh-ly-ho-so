@@ -2485,6 +2485,27 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
 }
 
 // ---- KHUÔN 3: BANG KE ----
+function renumberBkDvbq() {
+  const rows = [...document.querySelectorAll('#bkBody tr:not(.group-row)')];
+  let idx = 0;
+  rows.forEach(tr => {
+    const dvbqEl = tr.querySelector('[data-k="so_dvbq"]');
+    if (!dvbqEl) return;
+    const hasContent = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => {
+      return String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '';
+    });
+    const curDvbq = String(dvbqEl.value || '').trim();
+    if (hasContent || curDvbq) {
+      idx++;
+      const nextVal = String(idx).padStart(2, '0');
+      if (dvbqEl.value !== nextVal) {
+        dvbqEl.value = nextVal;
+        autoResize(dvbqEl);
+      }
+    }
+  });
+}
+
 function addBkRow(data = {}, focus = false, targetParent = null) {
   const tbody = document.getElementById('bkBody');
   const cols = tableColumns.bangke;
@@ -2531,8 +2552,14 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
         if (fmt !== ta.value) {
           ta.value = fmt;
           autoResize(ta);
-          saveLocal();
         }
+        renumberBkDvbq();
+        saveLocal();
+      });
+    } else if (k === 'ten_dvbq' || k === 'ghi_chu') {
+      ta.addEventListener('blur', () => {
+        renumberBkDvbq();
+        saveLocal();
       });
     }
   });
@@ -2543,12 +2570,13 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
         e.preventDefault();
         recordSnapshot(true);
         addBkRow({}, true);
+        renumberBkDvbq();
         saveLocal();
         recordSnapshot(true);
       }
     });
   }
-  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); saveLocal(); recordSnapshot(true); };
+  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); renumberBkDvbq(); saveLocal(); recordSnapshot(true); };
   if (focus) (tr.querySelector('[data-k="ten_dvbq"]') || textareas[0])?.focus();
 }
 
@@ -2974,6 +3002,7 @@ function applyPayload(mold, data) {
     const rows = (data.rows && data.rows.length && !isOldBlankBkDefault) ? data.rows : DEFAULT_BK_ROWS;
     rows.forEach(r => addBkRow(r, false, frag));
     tbody.appendChild(frag);
+    renumberBkDvbq();
     batchAutoResize(tbody);
     checkDuplicates('bangke');
   } else if (mold === 'bia') {
@@ -3116,7 +3145,10 @@ window.addEventListener('beforeunload', flushSaveLocal);
 function finalizeRowMove(tbody, movedTr, focusEl = null) {
   if (tbody.id === 'mlvbBody') renumberMlvbs();
   else if (tbody.id === 'hopBody') renumberHops();
-  else if (tbody.id === 'bkBody' && movedTr.dataset.group === '1') renumberAllGroups();
+  else if (tbody.id === 'bkBody') {
+    if (movedTr.dataset.group === '1') renumberAllGroups();
+    renumberBkDvbq();
+  }
   if (movedTr.dataset.rowId && typeof gsState !== 'undefined') gsState.dirtyIds.add(movedTr.dataset.rowId);
   saveLocal(true);
   recordSnapshot(true);
@@ -4214,10 +4246,11 @@ async function bulkImportFromSheetToBangke() {
       anchor = newTr;
     });
 
+    renumberBkDvbq();
     if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
     saveLocal(true);
     recordSnapshot(true);
-    toast(`Đã nhập ${matched.length} Tab màu xanh (${term.label}) vào Mục III!`);
+    toast(`Đã nhập ${matched.length} Tab màu xanh (${term.label}) vào Mục III & tự đánh lại Số ĐVBQ!`);
   } catch (err) {
     dsHideLoading();
     closeModal('modalPickSheetDate');
