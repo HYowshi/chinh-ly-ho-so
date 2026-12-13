@@ -1218,6 +1218,7 @@ function switchMold(mold) {
   document.getElementById('headerRibbon').style.display = 'inline-flex';
   const fmtSep = document.getElementById('fmtSep');
   if (fmtSep) fmtSep.style.display = 'block';
+  if (typeof applyOrientationUI === 'function') applyOrientationUI(mold);
   // Recalculate textarea heights now that the active sheet is visible
   requestAnimationFrame(() => {
     document.querySelectorAll(`#sheet-${mold} textarea`).forEach(autoResize);
@@ -5124,7 +5125,7 @@ document.querySelectorAll('#orientMenu .orient-opt').forEach(btn => {
   btn.onclick = () => {
     const ori = btn.dataset.orient;
     moldOrientations[currentMold] = ori;
-    try { localStorage.setItem('chinhly_orientations', JSON.stringify(moldOrientations)); } catch (_) {}
+    try { localStorage.setItem(ORIENT_STORE_KEY, JSON.stringify(moldOrientations)); } catch (_) {}
     document.getElementById('orientMenu').classList.add('hidden');
     applyOrientationUI(currentMold);
     loadPrintPreviewAndInfo();
