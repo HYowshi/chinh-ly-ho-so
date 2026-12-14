@@ -4071,6 +4071,137 @@ function isGreenTabHex(hex) {
   return g >= 90 && (g - r) >= 25 && (g - b) >= 25;
 }
 
+const BULK_CAT_ORDER_KEY = 'chinhly_bulk_cat_order_v1';
+
+function getSavedBulkCatOrder() {
+  const def = typeof DEFAULT_REORG_CATEGORIES !== 'undefined' ? [...DEFAULT_REORG_CATEGORIES] : [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(BULK_CAT_ORDER_KEY) || 'null');
+    if (Array.isArray(raw) && raw.length) {
+      const valid = raw.filter(c => def.includes(c));
+      def.forEach(c => { if (!valid.includes(c)) valid.push(c); });
+      return valid;
+    }
+  } catch (_) {}
+  return def;
+}
+
+function saveBulkCatOrder(order) {
+  try { localStorage.setItem(BULK_CAT_ORDER_KEY, JSON.stringify(order)); } catch (_) {}
+}
+
+function openBulkCatOrderModal(matched, termLabel) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('modalBulkCatOrder');
+    const listEl = document.getElementById('bulkCatOrderList');
+    const badge = document.getElementById('bulkCatSummaryBadge');
+    const chkMat = document.getElementById('chkBulkMatLast');
+    const btnOk = document.getElementById('btnBulkCatConfirm');
+    const btnCancel = document.getElementById('btnBulkCatCancel');
+    const btnClose = document.getElementById('btnBulkCatClose');
+    const btnReset = document.getElementById('btnBulkCatReset');
+    if (!modal || !listEl || !btnOk) {
+      return resolve({ order: getSavedBulkCatOrder(), matLast: true });
+    }
+
+    const counts = {};
+    matched.forEach(m => { counts[m.catName] = (counts[m.catName] || 0) + 1; });
+    if (badge) badge.textContent = `${matched.length} Tab · ${termLabel}`;
+
+    let order = getSavedBulkCatOrder();
+    let dragSrcIdx = -1;
+
+    const renderList = () => {
+      listEl.innerHTML = '';
+      order.forEach((cat, idx) => {
+        const cnt = counts[cat] || 0;
+        const item = document.createElement('div');
+        item.className = 'bulk-cat-item' + (cnt === 0 ? ' is-empty' : '');
+        item.draggable = true;
+        item.dataset.idx = String(idx);
+        item.innerHTML = `
+          <span class="bulk-cat-drag" title="Kéo để đổi vị trí">⋮⋮</span>
+          <span class="bulk-cat-num">${idx + 1}.</span>
+          <span class="bulk-cat-name">${esc(cat)}</span>
+          <span class="bulk-cat-count">${cnt} tab</span>
+          <span class="bulk-cat-actions">
+            <button type="button" class="bulk-cat-move-btn" data-dir="-1" title="Đưa lên" ${idx === 0 ? 'disabled' : ''}>↑</button>
+            <button type="button" class="bulk-cat-move-btn" data-dir="1" title="Đưa xuống" ${idx === order.length - 1 ? 'disabled' : ''}>↓</button>
+          </span>
+        `;
+
+        item.querySelectorAll('.bulk-cat-move-btn').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const dir = parseInt(btn.dataset.dir, 10);
+            const target = idx + dir;
+            if (target < 0 || target >= order.length) return;
+            const [moved] = order.splice(idx, 1);
+            order.splice(target, 0, moved);
+            saveBulkCatOrder(order);
+            renderList();
+          });
+        });
+
+        item.addEventListener('dragstart', (e) => {
+          dragSrcIdx = idx;
+          item.classList.add('dragging');
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        });
+        item.addEventListener('dragend', () => {
+          item.classList.remove('dragging');
+          listEl.querySelectorAll('.bulk-cat-item').forEach(el => el.classList.remove('drag-over'));
+        });
+        item.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          item.classList.add('drag-over');
+        });
+        item.addEventListener('dragleave', () => {
+          item.classList.remove('drag-over');
+        });
+        item.addEventListener('drop', (e) => {
+          e.preventDefault();
+          item.classList.remove('drag-over');
+          if (dragSrcIdx < 0 || dragSrcIdx === idx) return;
+          const [moved] = order.splice(dragSrcIdx, 1);
+          order.splice(idx, 0, moved);
+          dragSrcIdx = -1;
+          saveBulkCatOrder(order);
+          renderList();
+        });
+
+        listEl.appendChild(item);
+      });
+    };
+
+    renderList();
+    openModal('modalBulkCatOrder');
+
+    const cleanup = (val) => {
+      closeModal('modalBulkCatOrder');
+      btnOk.onclick = null;
+      btnCancel.onclick = null;
+      btnClose.onclick = null;
+      btnReset.onclick = null;
+      resolve(val);
+    };
+
+    btnReset.onclick = () => {
+      order = [...DEFAULT_REORG_CATEGORIES];
+      saveBulkCatOrder(order);
+      renderList();
+      toast('Đã khôi phục thứ tự chủ đề mặc định');
+    };
+    btnOk.onclick = () => {
+      saveBulkCatOrder(order);
+      cleanup({ order, matLast: chkMat ? chkMat.checked : true });
+    };
+    btnCancel.onclick = () => cleanup(null);
+    btnClose.onclick = () => cleanup(null);
+  });
+}
+
 async function bulkImportFromSheetToBangke() {
   if (_dsPickBusy) return;
   if (currentMold !== 'bangke') return toast('Chức năng này dùng cho Bảng kê ĐVBQ!');
@@ -4163,12 +4294,14 @@ async function bulkImportFromSheetToBangke() {
         const isMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && matCount === dataRows.length);
 
         const rawTitle = String(item.payload?.sheet_title || '').trim();
+        const catInfo = reorgGetCategory(rawTitle || tabName);
         matched.push({
           ten_dvbq: rawTitle || tabName,
           ngay: ngayStr,
           so_to: String(Math.round(sumSoTrang)),
           isMat,
-          catIdx: reorgGetCategory(rawTitle || tabName).idx,
+          catIdx: catInfo.idx,
+          catName: catInfo.name,
           minTs: allDates.length ? allDates[0].ts : Number.MAX_SAFE_INTEGER,
         });
       }
@@ -4186,15 +4319,17 @@ async function bulkImportFromSheetToBangke() {
       return toast(`Không tìm thấy Tab màu xanh nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
     }
 
-    matched.sort((a, b) =>
-      (a.catIdx - b.catIdx)
-      || ((a.isMat ? 1 : 0) - (b.isMat ? 1 : 0))
-      || (a.minTs - b.minTs)
-    );
+    const sortChoice = await openBulkCatOrderModal(matched, term.label);
+    if (!sortChoice) return;
 
-    if (!confirm(`Tìm thấy ${matched.length} Tab màu xanh thuộc nhiệm kỳ ${term.label}.\n\nBạn có muốn đổ toàn bộ vào Mục III (để trống Số hộp) không?`)) {
-      return;
-    }
+    const catOrderMap = new Map(sortChoice.order.map((c, i) => [c, i]));
+    matched.sort((a, b) => {
+      const oa = catOrderMap.has(a.catName) ? catOrderMap.get(a.catName) : 999;
+      const ob = catOrderMap.has(b.catName) ? catOrderMap.get(b.catName) : 999;
+      if (oa !== ob) return oa - ob;
+      if (sortChoice.matLast && a.isMat !== b.isMat) return (a.isMat ? 1 : 0) - (b.isMat ? 1 : 0);
+      return a.minTs - b.minTs;
+    });
 
     recordSnapshot(true);
     const tbody = document.getElementById('bkBody');
@@ -8994,23 +9129,42 @@ document.getElementById('btnGsScanCrossDup').onclick = async () => {
   }
 };
 
+const DEFAULT_REORG_CATEGORIES = [
+  'BIÊN BẢN',
+  'NGHỊ QUYẾT',
+  'HƯỚNG DẪN',
+  'QUY CHẾ - QUY ĐỊNH',
+  'QUYẾT ĐỊNH',
+  'KẾT LUẬN',
+  'THÔNG BÁO',
+  'BÁO CÁO',
+  'KẾ HOẠCH',
+  'CHƯƠNG TRÌNH',
+  'TỜ TRÌNH',
+  'CÔNG VĂN',
+  'ĐỀ ÁN',
+  'GIẤY MỜI',
+  'VĂN BẢN KHÁC',
+];
+
 function reorgGetCategory(sheetName) {
-  const up = String(sheetName || '').normalize('NFC').toUpperCase().trim();
+  let up = String(sheetName || '').normalize('NFC').toUpperCase().trim();
+  up = up.replace(/^["'“”]+/, '').replace(/^(LAMHA|MAIANH)\s*[-–]\s*/i, '').trim();
   const cats = [
-    ['BIÊN BẢN', ['BIÊN BẢN']],
-    ['NGHỊ QUYẾT', ['NGHỊ QUYẾT']],
-    ['HƯỚNG DẪN', ['HƯỚNG DẪN']],
-    ['QUY CHẾ - QUY ĐỊNH', ['QUY CHẾ', 'QUY ĐỊNH', 'BCĐ35 QUY CHẾ']],
-    ['QUYẾT ĐỊNH', ['QUYẾT ĐỊNH']],
-    ['KẾT LUẬN', ['KẾT LUẬN']],
-    ['THÔNG BÁO', ['THÔNG BÁO']],
-    ['BÁO CÁO', ['BÁO CÁO', 'BÁO KIỂM ĐIỂM', '`BÁO CÁO', 'BẢNG TỔNG HỢP VĂN BẢN BÁO CÁO', 'VĂN BẢN BÁO CÁO', 'DANH MỤC BÁO CÁO', 'BCĐ35 BÁO CÁO']],
-    ['KẾ HOẠCH', ['KẾ HOẠCH']],
-    ['CHƯƠNG TRÌNH', ['CHƯƠNG TRÌNH']],
-    ['TỜ TRÌNH', ['TỜ TRÌNH']],
-    ['CÔNG VĂN', ['CÔNG VĂN']],
-    ['ĐỀ ÁN', ['ĐỀ ÁN']],
-    ['GIẤY MỜI', ['GIẤY MỜI']],
+    ['BIÊN BẢN', ['BIÊN BẢN', 'BB ']],
+    ['NGHỊ QUYẾT', ['NGHỊ QUYẾT', 'NQ ']],
+    ['HƯỚNG DẪN', ['HƯỚNG DẪN', 'HD ']],
+    ['QUY CHẾ - QUY ĐỊNH', ['QUY CHẾ', 'QUY ĐỊNH', 'BCĐ35 QUY CHẾ', 'QC ']],
+    ['QUYẾT ĐỊNH', ['QUYẾT ĐỊNH', 'QĐ ', 'QD ']],
+    ['KẾT LUẬN', ['KẾT LUẬN', 'KL ']],
+    ['THÔNG BÁO', ['THÔNG BÁO', 'TB ']],
+    ['BÁO CÁO', ['BÁO CÁO', 'BÁO KIỂM ĐIỂM', '`BÁO CÁO', 'BẢNG TỔNG HỢP VĂN BẢN BÁO CÁO', 'VĂN BẢN BÁO CÁO', 'DANH MỤC BÁO CÁO', 'BCĐ35 BÁO CÁO', 'BC ']],
+    ['KẾ HOẠCH', ['KẾ HOẠCH', 'KH ']],
+    ['CHƯƠNG TRÌNH', ['CHƯƠNG TRÌNH', 'CTR ']],
+    ['TỜ TRÌNH', ['TỜ TRÌNH', 'TTR ']],
+    ['CÔNG VĂN', ['CÔNG VĂN', 'CV ']],
+    ['ĐỀ ÁN', ['ĐỀ ÁN', 'ĐA ']],
+    ['GIẤY MỜI', ['GIẤY MỜI', 'GM ']],
     ['VĂN BẢN KHÁC', ['VĂN BẢN', 'KHỐI']],
   ];
   for (let i = 0; i < cats.length; i++) {
@@ -9018,7 +9172,7 @@ function reorgGetCategory(sheetName) {
       if (up.startsWith(p)) return { idx: i, name: cats[i][0] };
     }
   }
-  return { idx: cats.length, name: 'VĂN BẢN KHÁC' };
+  return { idx: cats.length - 1, name: 'VĂN BẢN KHÁC' };
 }
 
 function reorgInferDefaultTerm(sheetName) {
