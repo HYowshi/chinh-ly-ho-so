@@ -6572,9 +6572,13 @@ function openBatchPrintMlvbModal() {
   openModal('modalBatchPrintMlvb');
 }
 
+let _batchPrintBusy = false;
 async function executeBatchPrintMlvb() {
+  if (_batchPrintBusy) return;
   const tabs = getBatchPrintFilteredTabs();
   const listEl = document.getElementById('batchPrintTabList');
+  const btnGo = document.getElementById('btnBatchPrintGo');
+  const hintEl = document.getElementById('batchPrintStatusHint');
   if (!listEl) return;
   const selected = [];
   listEl.querySelectorAll('.bp-tab-chk').forEach(chk => {
@@ -6585,8 +6589,12 @@ async function executeBatchPrintMlvb() {
   });
   if (!selected.length) return toast('Hãy tích chọn ít nhất 1 Tab để in!');
 
-  closeModal('modalBatchPrintMlvb');
-  gsShowLoading(true, `Đang tải ${selected.length} Tab để gộp in...`, 'Đang đọc dữ liệu từ Google Sheets...');
+  _batchPrintBusy = true;
+  const origBtnHtml = btnGo ? btnGo.innerHTML : '';
+  if (btnGo) { btnGo.disabled = true; btnGo.textContent = `Đang tải 0/${selected.length} Tab...`; }
+  if (hintEl) hintEl.textContent = `Đang tải ${selected.length} Tab từ Google Sheets, vui lòng chờ...`;
+  toast(`Đang tải ${selected.length} Tab để gộp in...`);
+
   const origPayload = collectPayload('mlvb');
   const isLand = getMoldOrientation('mlvb') === 'landscape';
   const clones = [];
@@ -6604,14 +6612,16 @@ async function executeBatchPrintMlvb() {
         }
       }));
       resArr.forEach(x => { if (x.data && x.data.ok && x.data.payload) fetched.push(x); });
-      const msgEl = document.getElementById('gsLoadTitle');
-      if (msgEl) msgEl.textContent = `Đang tải ${Math.min(selected.length, i + 3)}/${selected.length} Tab...`;
+      const done = Math.min(selected.length, i + 3);
+      if (btnGo) btnGo.textContent = `Đang tải ${done}/${selected.length} Tab...`;
+      if (hintEl) hintEl.textContent = `Đã tải ${done}/${selected.length} Tab (${fetched.length} hợp lệ)...`;
     }
 
     if (!fetched.length) {
       return toast('Không tải được dữ liệu từ các Tab đã chọn!');
     }
 
+    if (btnGo) btnGo.textContent = 'Đang dựng bản in...';
     gsState.isApplyingRemote = true;
     try {
       for (const { data: item } of fetched) {
@@ -6624,12 +6634,15 @@ async function executeBatchPrintMlvb() {
       gsState.isApplyingRemote = false;
     }
   } catch (err) {
+    console.error('executeBatchPrintMlvb error:', err);
     return toast('Lỗi tải dữ liệu in hàng loạt: ' + (err.message || err));
   } finally {
-    gsShowLoading(false);
+    _batchPrintBusy = false;
+    if (btnGo) { btnGo.disabled = false; btnGo.innerHTML = origBtnHtml || '🖨 Tải &amp; In toàn bộ'; }
   }
 
   if (!clones.length) return toast('Không có nội dung hợp lệ để in!');
+  closeModal('modalBatchPrintMlvb');
 
   let stage = document.getElementById('printStageRoot');
   if (!stage) {
