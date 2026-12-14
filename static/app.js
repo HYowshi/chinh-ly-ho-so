@@ -6501,6 +6501,36 @@ function triggerBrowserPrint(guideToast = '') {
   }, 80);
 }
 
+function extractTabSortTs(tabName) {
+  const s = String(tabName || '').normalize('NFC').toUpperCase();
+  // Try mm/yyyy or Tmm/yyyy or Tmm_yyyy
+  const mMy = s.match(/\bT?(\d{1,2})\s*[/_\-.]\s*(20\d{2}|199\d)\b/);
+  if (mMy) {
+    const mo = Math.min(12, Math.max(1, parseInt(mMy[1], 10)));
+    const yr = parseInt(mMy[2], 10);
+    return new Date(yr, mo - 1, 1).getTime();
+  }
+  // Try Tmm/yy or mm/yy (e.g. T1/25, 3/24, 10/22)
+  const mShort = s.match(/\bT?(\d{1,2})\s*[/_\-.]\s*(2[0-9]|1[0-9]|0[0-9])\b/);
+  if (mShort) {
+    const mo = Math.min(12, Math.max(1, parseInt(mShort[1], 10)));
+    const yr = 2000 + parseInt(mShort[2], 10);
+    return new Date(yr, mo - 1, 1).getTime();
+  }
+  // Try 4-digit year (smallest non-term-end year or first year)
+  const yrs = (s.match(/\b(199\d|20\d{2})\b/g) || []).map(Number);
+  if (yrs.length) {
+    // If tab has 2020-2025 plus a specific year like 2022, prefer the specific year
+    const specific = yrs.filter(y => y !== 2020 && y !== 2025);
+    const pick = specific.length ? Math.min(...specific) : Math.min(...yrs);
+    return new Date(pick, 0, 1).getTime();
+  }
+  // Try 2-digit year range like 21-22, 23-24
+  const m2 = s.match(/\b(2[0-5])\s*[-–]\s*(2[0-5])\b/);
+  if (m2) return new Date(2000 + parseInt(m2[1], 10), 0, 1).getTime();
+  return Number.MAX_SAFE_INTEGER;
+}
+
 // ---- Batch Print Mục lục VB by Term & Topic ----
 function getBatchPrintFilteredTabs() {
   const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
@@ -6510,7 +6540,7 @@ function getBatchPrintFilteredTabs() {
   const tm = termVal.match(/^(20\d{2}|199\d)-(20\d{2})$/);
   if (tm) { tStart = parseInt(tm[1], 10); tEnd = parseInt(tm[2], 10); }
 
-  return (gsState.sheets || []).filter(sh => {
+  const list = (gsState.sheets || []).filter(sh => {
     const nm = String(sh.name || '').trim();
     if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
     if (greenOnly && !isGreenTabHex(sh.tab_color)) return false;
@@ -6524,6 +6554,8 @@ function getBatchPrintFilteredTabs() {
     }
     return true;
   });
+  list.sort((a, b) => extractTabSortTs(a.name) - extractTabSortTs(b.name));
+  return list;
 }
 
 function renderBatchPrintTabList() {
@@ -6620,6 +6652,19 @@ async function executeBatchPrintMlvb() {
     if (!fetched.length) {
       return toast('Không tải được dữ liệu từ các Tab đã chọn!');
     }
+
+    // Sort fetched tabs chronologically ascending (2020 -> 2025) by earliest document date inside each tab
+    fetched.forEach(item => {
+      const rows = (item.data.payload && Array.isArray(item.data.payload.rows)) ? item.data.payload.rows : [];
+      let minTs = Number.MAX_SAFE_INTEGER;
+      rows.forEach(r => {
+        if (!r || r.is_group) return;
+        const ds = extractDatesFromCellText(r.ngay_thang || r.ngay || r.thoi_gian || '');
+        ds.forEach(d => { if (d.ts < minTs) minTs = d.ts; });
+      });
+      item._sortTs = (minTs < Number.MAX_SAFE_INTEGER) ? minTs : extractTabSortTs(item.sh.name);
+    });
+    fetched.sort((a, b) => a._sortTs - b._sortTs);
 
     if (btnGo) btnGo.textContent = 'Đang dựng bản in...';
     gsState.isApplyingRemote = true;
