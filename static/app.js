@@ -3925,7 +3925,7 @@ async function applyDatesFromSheet(tabName) {
     allDates.sort((a, b) => a.ts - b.ts);
     const minD = allDates[0];
     const maxD = allDates[allDates.length - 1];
-    const formattedDate = (minD.label === maxD.label) ? minD.label : `${minD.label} - ${maxD.label}`;
+    const formattedDate = (minD.label === maxD.label) ? minD.label : `${minD.label} -\n${maxD.label}`;
 
     // Extract sheet title from Row 1 (payload.sheet_title / titles[1] / fallback tabName without person tag)
     const p = data.payload || {};
@@ -4364,7 +4364,7 @@ async function bulkImportFromSheetToBangke() {
           arr.sort((a, b) => a.ts - b.ts);
           return arr[0].label === arr[arr.length - 1].label
             ? arr[0].label
-            : `${arr[0].label} - ${arr[arr.length - 1].label}`;
+            : `${arr[0].label} -\n${arr[arr.length - 1].label}`;
         };
         const ngayStr = fmtRange(allDates);
         const matNgayStr = fmtRange(matDates) || ngayStr;
@@ -4549,7 +4549,14 @@ async function sortBangkeByCategoryOrder() {
       if (sortChoice.matLast && a.isMat !== b2.isMat) return (a.isMat ? 1 : 0) - (b2.isMat ? 1 : 0);
       return a.minTs - b2.minTs;
     });
-    filled.forEach(x => frag.appendChild(x.tr));
+    filled.forEach(x => {
+      const ngayEl = x.tr.querySelector('[data-k="ngay"]');
+      if (ngayEl && /^\s*\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}\s*$/.test(ngayEl.value)) {
+        ngayEl.value = ngayEl.value.trim().replace(/\s*-\s*/, ' -\n');
+        autoResize(ngayEl);
+      }
+      frag.appendChild(x.tr);
+    });
     empties.forEach(x => frag.appendChild(x.tr));
   });
 
