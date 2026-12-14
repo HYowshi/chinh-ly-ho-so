@@ -4058,10 +4058,14 @@ function isDateListInTerm(allDates, targetStart, targetEnd) {
   const startBoundary = new Date(targetStart, 7, 5).getTime(); // 05/08/targetStart
   const endBoundary = new Date(targetEnd, 7, 5).getTime();     // 05/08/targetEnd
   let inTerm = 0;
+  let minTs = Number.MAX_SAFE_INTEGER;
   allDates.forEach(d => {
+    if (d.ts < minTs) minTs = d.ts;
     if (d.ts >= startBoundary && d.ts < endBoundary) inTerm++;
   });
-  return inTerm * 2 >= allDates.length;
+  const preTermCutoff = new Date(targetStart - 1, 0, 1).getTime();
+  if (minTs < preTermCutoff && inTerm < allDates.length * 0.75) return false;
+  return inTerm * 2 > allDates.length;
 }
 
 function isGreenTabHex(hex) {
@@ -4092,20 +4096,23 @@ function saveBulkCatOrder(order) {
   try { localStorage.setItem(BULK_CAT_ORDER_KEY, JSON.stringify(order)); } catch (_) {}
 }
 
-function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào Mục III') {
+function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào Mục III', showReplaceOpt = false) {
   return new Promise((resolve) => {
     const modal = document.getElementById('modalBulkCatOrder');
     const listEl = document.getElementById('bulkCatOrderList');
     const badge = document.getElementById('bulkCatSummaryBadge');
     const chkMat = document.getElementById('chkBulkMatLast');
+    const lblReplace = document.getElementById('lblBulkReplaceSec3');
+    const chkReplace = document.getElementById('chkBulkReplaceSec3');
     const btnOk = document.getElementById('btnBulkCatConfirm');
     const btnCancel = document.getElementById('btnBulkCatCancel');
     const btnClose = document.getElementById('btnBulkCatClose');
     const btnReset = document.getElementById('btnBulkCatReset');
     if (!modal || !listEl || !btnOk) {
-      return resolve({ order: getSavedBulkCatOrder(), matLast: true });
+      return resolve({ order: getSavedBulkCatOrder(), matLast: true, replaceSec3: true });
     }
     btnOk.textContent = confirmText;
+    if (lblReplace) lblReplace.style.display = showReplaceOpt ? 'inline-flex' : 'none';
 
     const counts = {};
     matched.forEach(m => { counts[m.catName] = (counts[m.catName] || 0) + 1; });
@@ -4198,7 +4205,11 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
     };
     btnOk.onclick = () => {
       saveBulkCatOrder(order);
-      cleanup({ order, matLast: chkMat ? chkMat.checked : true });
+      cleanup({
+        order,
+        matLast: chkMat ? chkMat.checked : true,
+        replaceSec3: chkReplace ? chkReplace.checked : true,
+      });
     };
     btnCancel.onclick = () => cleanup(null);
     btnClose.onclick = () => cleanup(null);
@@ -4297,9 +4308,10 @@ async function bulkImportFromSheetToBangke() {
         const isMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && matCount === dataRows.length);
 
         const rawTitle = String(item.payload?.sheet_title || '').trim();
-        const catInfo = reorgGetCategory(rawTitle || tabName);
+        const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
+        const catInfo = reorgGetCategory(cleanTitle);
         matched.push({
-          ten_dvbq: rawTitle || tabName,
+          ten_dvbq: cleanTitle,
           ngay: ngayStr,
           so_to: String(Math.round(sumSoTrang)),
           isMat,
@@ -4322,7 +4334,7 @@ async function bulkImportFromSheetToBangke() {
       return toast(`Không tìm thấy Tab màu xanh nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
     }
 
-    const sortChoice = await openBulkCatOrderModal(matched, term.label);
+    const sortChoice = await openBulkCatOrderModal(matched, term.label, 'Đổ vào Mục III', true);
     if (!sortChoice) return;
 
     const catOrderMap = new Map(sortChoice.order.map((c, i) => [c, i]));
@@ -4345,11 +4357,13 @@ async function bulkImportFromSheetToBangke() {
       sec3Row = tbody.lastElementChild;
     }
 
-    // Remove empty placeholder rows right after Section III (before any next major group)
+    // Remove old/placeholder rows in Section III (if replaceSec3 is checked, remove all non-major-group rows under Section III)
     let cur = sec3Row.nextElementSibling;
     while (cur && !(cur.classList.contains('group-row') && !cur.classList.contains('sub-group'))) {
       const nxt = cur.nextElementSibling;
-      if (!cur.classList.contains('group-row')) {
+      if (sortChoice.replaceSec3) {
+        cur.remove();
+      } else if (!cur.classList.contains('group-row')) {
         const dvbq = String(cur.querySelector('[data-k="ten_dvbq"]')?.value || '').trim();
         const ngay = String(cur.querySelector('[data-k="ngay"]')?.value || '').trim();
         const soTo = String(cur.querySelector('[data-k="so_to"]')?.value || '').trim();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261211m" />
+  <link rel="stylesheet" href="/static/style.css?v=20261214a" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1339,10 +1339,14 @@
         </button>
       </div>
 
-      <div class="bulk-cat-toolbar">
+      <div class="bulk-cat-toolbar" style="flex-wrap:wrap">
         <label class="bulk-cat-chk">
           <input type="checkbox" id="chkBulkMatLast" checked />
           <span>Xếp tài liệu <b>Mật</b> xuống cuối mỗi chủ đề</span>
+        </label>
+        <label class="bulk-cat-chk" id="lblBulkReplaceSec3">
+          <input type="checkbox" id="chkBulkReplaceSec3" checked />
+          <span>Thay thế dữ liệu cũ trong Mục III</span>
         </label>
         <button type="button" class="btn btn-outline btn-xs" id="btnBulkCatReset">Khôi phục mặc định</button>
       </div>
@@ -1497,6 +1501,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261213c"></script>
+  <script src="/static/app.js?v=20261214a"></script>
 </body>
 </html>
