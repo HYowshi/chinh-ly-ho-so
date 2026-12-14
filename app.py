@@ -85,6 +85,24 @@ def safe_filename(name):
     return s[:90] or 'document'
 
 
+_DOC_ID_RE = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
+_PAGES_RANGE_RE = re.compile(r'^[0-9,\-\s]+$')
+
+
+def validate_doc_id(doc_id):
+    s = str(doc_id or '').strip()
+    if not _DOC_ID_RE.match(s):
+        raise ValueError('doc_id không hợp lệ')
+    return s
+
+
+def validate_pages_range(pages_range):
+    s = str(pages_range or '').strip()
+    if not s or not _PAGES_RANGE_RE.match(s) or not re.search(r'\d', s):
+        raise ValueError('pages_range không hợp lệ')
+    return s
+
+
 def _classify_printer_port(port, name='', driver=''):
     p = (port or '').upper()
     n = (name or '').lower()
@@ -207,11 +225,12 @@ def list_windows_printers():
     return {'default': default_name, 'printers': printers, 'details': details, 'bridge': 'python'}
 
 
-def word_print_docx(docx_path, mode='single_page', step='all', printer='', copies=1, reverse_even=False, pdf_out=None, page_num=1):
+def word_print_docx(docx_path, mode='single_page', step='all', printer='', copies=1, reverse_even=False, pdf_out=None, page_num=1, pages_range='', duplex_mode=''):
     """
     Use Microsoft Word COM via PowerShell:
       - mode='count': return exact page count (+ export PDF preview if pdf_out provided)
       - mode='single_page': print ONLY 1 specific page (page_num)
+      - mode='page_range': print pages_range (e.g. '1-20') with duplex_mode ('simplex'|'auto_duplex'|'manual_duplex_odd'|'manual_duplex_even')
       - mode='manual_duplex': step='odd' (1,3,5...) or step='even' (2,4,6...)
       - mode='auto_duplex': automatic 2-sided printing (for duplex printers only)
       - mode='open': open document in Word
@@ -229,30 +248,67 @@ def word_print_docx(docx_path, mode='single_page', step='all', printer='', copie
     wd_range = 0     # 0 = wdPrintAllDocument, 4 = wdPrintRangeOfPages
     pages_arg = ''
     page_type = 0    # 0 = All, 1 = Odd, 2 = Even
+    want_duplex = ''
+    rev_flag = '$false'
 
     if mode == 'single_page':
         wd_range = 4
         pages_arg = str(page_num)
+        want_duplex = 'OneSided'
+    elif mode == 'page_range':
+        wd_range = 4
+        pages_arg = validate_pages_range(pages_range)
+        dm = str(duplex_mode or 'simplex').strip().lower()
+        if dm == 'auto_duplex':
+            page_type = 0
+            want_duplex = 'TwoSidedLongEdge'
+        elif dm == 'manual_duplex_odd':
+            page_type = 1
+            want_duplex = 'OneSided'
+            rev_flag = '$true' if reverse_even else '$false'
+        elif dm == 'manual_duplex_even':
+            page_type = 2
+            want_duplex = 'OneSided'
+            rev_flag = '$true' if reverse_even else '$false'
+        else:
+            page_type = 0
+            want_duplex = 'OneSided'
     elif mode == 'manual_duplex':
         page_type = 1 if step == 'odd' else 2
+        want_duplex = 'OneSided'
+        rev_flag = '$true' if (step == 'even' and reverse_even) else '$false'
+    elif mode == 'auto_duplex':
+        want_duplex = 'TwoSidedLongEdge'
 
-    rev_flag = '$true' if (mode == 'manual_duplex' and step == 'even' and reverse_even) else '$false'
-    duplex_cmd = ''
-    if printer and mode == 'auto_duplex':
-        duplex_cmd = f"try {{ Set-PrintConfiguration -PrinterName '{pr_escaped}' -DuplexingMode TwoSidedLongEdge -ErrorAction SilentlyContinue }} catch {{}}"
-    elif printer and mode in ('single_page', 'manual_duplex'):
-        duplex_cmd = f"try {{ Set-PrintConfiguration -PrinterName '{pr_escaped}' -DuplexingMode OneSided -ErrorAction SilentlyContinue }} catch {{}}"
+    duplex_save_cmd = ''
+    duplex_set_cmd = ''
+    duplex_restore_cmd = ''
+    if printer and want_duplex:
+        duplex_save_cmd = f"try {{ $oldDuplex = (Get-PrintConfiguration -PrinterName '{pr_escaped}' -ErrorAction SilentlyContinue).DuplexingMode }} catch {{}}"
+        duplex_set_cmd = f"try {{ Set-PrintConfiguration -PrinterName '{pr_escaped}' -DuplexingMode {want_duplex} -ErrorAction SilentlyContinue }} catch {{}}"
+        duplex_restore_cmd = f"if ($oldDuplex) {{ try {{ Set-PrintConfiguration -PrinterName '{pr_escaped}' -DuplexingMode $oldDuplex -ErrorAction SilentlyContinue }} catch {{}} }}"
 
     export_pdf_cmd = ''
     if pdf_escaped:
         export_pdf_cmd = f"$doc.ExportAsFixedFormat('{pdf_escaped}', 17)"
 
+    check_page_num_cmd = ''
+    if mode == 'single_page':
+        check_page_num_cmd = f"""
+        if ({page_num} -gt $pages) {{
+            @{{ ok = $false; pages = $pages; error = 'Trang {page_num} vượt quá tổng số trang (' + $pages + ')!' }} | ConvertTo-Json -Compress
+            exit 0
+        }}"""
+
     ps = f"""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $word = $null
 $doc = $null
+$oldDuplex = $null
+$oldRev = $null
 try {{
-    {duplex_cmd}
+    {duplex_save_cmd}
+    {duplex_set_cmd}
     $word = New-Object -ComObject Word.Application
     $word.Visible = $false
     $word.DisplayAlerts = 0
@@ -272,10 +328,7 @@ try {{
             @{{ ok = $false; pages = $pages; error = 'Tài liệu chỉ có 1 trang, không có trang chẵn!' }} | ConvertTo-Json -Compress
             exit 0
         }}
-        if ({wd_range} -eq 4 -and {page_num} -gt $pages) {{
-            @{{ ok = $false; pages = $pages; error = 'Trang {page_num} vượt quá tổng số trang (' + $pages + ')!' }} | ConvertTo-Json -Compress
-            exit 0
-        }}
+        {check_page_num_cmd}
         $oldRev = $word.Options.PrintReverse
         $word.Options.PrintReverse = {rev_flag}
         $doc.PrintOut($false, $false, {wd_range}, '', '', '', 0, {copies}, '{pages_arg}', {page_type})
@@ -285,11 +338,13 @@ try {{
 }} catch {{
     @{{ ok = $false; error = $_.Exception.Message }} | ConvertTo-Json -Compress
 }} finally {{
+    if ($word -ne $null -and $oldRev -ne $null) {{ try {{ $word.Options.PrintReverse = $oldRev }} catch {{}} }}
     if ($doc -ne $null) {{ try {{ $doc.Close($false) }} catch {{}} }}
     if ($word -ne $null) {{ try {{ $word.Quit() }} catch {{}} }}
+    {duplex_restore_cmd}
 }}
 """
-    r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, encoding='utf-8', timeout=45)
+    r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, encoding='utf-8', timeout=120)
     out = (r.stdout or '').strip().splitlines()
     if out:
         try:
@@ -405,6 +460,24 @@ class Handler(BaseHTTPRequestHandler):
             '/api/render/nhanhop': (exp.render_nhanhop, 'DAN_NHAN_HOP'),
             '/api/render/nhanhop2': (exp.render_nhanhop2, 'NHAN_CAP_HOP'),
         }
+        if path == '/api/render/mlvb_batch':
+            tabs = data.get('tabs')
+            if not isinstance(tabs, list) or len(tabs) == 0:
+                return self._send_json({'ok': False, 'error': 'Danh sách tabs không được rỗng!'}, 400)
+            try:
+                docx_bytes = exp.render_mlvb_batch(data)
+            except ValueError as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 400)
+            raw_fname = str(data.get('filename') or 'MucLucVB_Batch').strip()
+            if raw_fname.lower().endswith('.docx'):
+                raw_fname = raw_fname[:-5]
+            fname = safe_filename(raw_fname) + '.docx'
+            return self._send_bytes(
+                docx_bytes,
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                fname,
+            )
+
         if path in renderers:
             fn, default_name = renderers[path]
             docx_bytes = fn(data)
@@ -440,6 +513,97 @@ class Handler(BaseHTTPRequestHandler):
                 fname,
             )
 
+        # Unified Print Bridge endpoint (matches static/KET_NOI_MAY_IN_ONLINE.bat)
+        if path == '/api/print_docx_raw':
+            out_dir = DATA_DIR / 'print_tmp'
+            out_dir.mkdir(parents=True, exist_ok=True)
+            mode = str(data.get('mode') or data.get('print_mode') or 'single_page').strip()
+            step = str(data.get('print_step') or 'all').strip()
+            printer = str(data.get('printer') or '').strip()
+            copies = data.get('copies', 1)
+            page_num = data.get('page_num', 1)
+            duplex_mode = str(data.get('duplex_mode') or 'simplex').strip().lower()
+            default_rev = (duplex_mode == 'manual_duplex_even') if mode == 'page_range' else False
+            reverse_even = bool(data.get('reverse_even', default_rev))
+
+            b64 = data.get('docx_base64')
+            if b64:
+                try:
+                    if ',' in b64:
+                        b64 = b64.split(',', 1)[1]
+                    raw_bytes = base64.b64decode(b64)
+                except Exception:
+                    return self._send_json({'ok': False, 'error': 'docx_base64 không hợp lệ!'}, 400)
+                doc_id = f'batch_{hashlib.sha256(raw_bytes).hexdigest()[:12]}'
+                out_path = out_dir / f'{doc_id}.docx'
+                out_path.write_bytes(raw_bytes)
+                cleanup_print_tmp(out_dir, keep=30)
+            elif data.get('doc_id'):
+                try:
+                    doc_id = validate_doc_id(data.get('doc_id'))
+                except ValueError as exc:
+                    return self._send_json({'ok': False, 'error': str(exc)}, 400)
+                out_path = out_dir / f'{doc_id}.docx'
+                if not out_path.is_file():
+                    return self._send_json({'ok': False, 'error': f'Không tìm thấy tài liệu đã lưu ({doc_id})!'}, 404)
+            else:
+                return self._send_json({'ok': False, 'error': 'Thiếu docx_base64 hoặc doc_id!'}, 400)
+
+            if mode == 'count':
+                generate_preview = bool(data.get('generate_preview', True))
+                pdf_name = f'{doc_id}.pdf'
+                pdf_path = (out_dir / pdf_name) if generate_preview else None
+                res = word_print_docx(out_path, mode='count', pdf_out=pdf_path)
+                if res.get('ok'):
+                    pages = int(res.get('pages', 1))
+                    preview_url = f'/api/preview_pdf/{pdf_name}' if (pdf_path and pdf_path.is_file()) else ''
+                    return self._send_json({
+                        'ok': True,
+                        'doc_id': doc_id,
+                        'pages': pages,
+                        'total_pages': pages,
+                        'preview_url': preview_url,
+                        'pdf_url': preview_url,
+                    })
+                return self._send_json(res, status=500)
+
+            if mode == 'page_range':
+                try:
+                    pages_range = validate_pages_range(data.get('pages_range', ''))
+                except ValueError as exc:
+                    return self._send_json({'ok': False, 'error': str(exc)}, 400)
+                res = word_print_docx(
+                    out_path,
+                    mode='page_range',
+                    printer=printer,
+                    copies=copies,
+                    reverse_even=reverse_even,
+                    pages_range=pages_range,
+                    duplex_mode=duplex_mode,
+                )
+                if res.get('ok'):
+                    return self._send_json({
+                        'ok': True,
+                        'doc_id': doc_id,
+                        'printed_range': pages_range,
+                        'duplex_mode': duplex_mode,
+                        'pages': res.get('pages'),
+                    })
+                return self._send_json(res, status=500)
+
+            res = word_print_docx(
+                out_path,
+                mode=mode,
+                step=step,
+                printer=printer,
+                copies=copies,
+                reverse_even=reverse_even,
+                page_num=page_num,
+            )
+            if isinstance(res, dict):
+                res['doc_id'] = doc_id
+            return self._send_json(res, status=200 if res.get('ok') else 500)
+
         # Print via Word COM with full support for 1-sided, manual 2-sided (Odd/Even), and auto-duplex
         m_print = re.match(r'^/api/print/(\w+)$', path)
         if m_print:
@@ -449,6 +613,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(404)
             fn, default_name = renderers[key]
             docx_bytes = fn(data)
+            if 'page_numbers' in data:
+                docx_bytes = exp.apply_page_number_option_to_docx_bytes(docx_bytes, bool(data.get('page_numbers')))
+            if data.get('_embedded_fonts'):
+                docx_bytes = exp.embed_custom_fonts_in_docx_bytes(docx_bytes, data.get('_embedded_fonts'))
             out_dir = DATA_DIR / 'print_tmp'
             out_dir.mkdir(parents=True, exist_ok=True)
             cleanup_print_tmp(out_dir, keep=15)

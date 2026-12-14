@@ -10,6 +10,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
 "$ErrorActionPreference = 'Continue'; ^
 $tmpDir = Join-Path $env:TEMP 'ChinhLyPrintBridge'; ^
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null; ^
+function Prune-TmpDir { ^
+  Get-ChildItem -File -Path $tmpDir -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -Skip 15 | Remove-Item -Force -ErrorAction SilentlyContinue ^
+}; ^
 function Get-PrinterData { ^
   $plist = @(Get-CimInstance Win32_Printer); ^
   $def = ($plist | Where-Object {$_.Default} | Select-Object -First 1 -ExpandProperty Name); ^
@@ -64,40 +67,101 @@ while ($listener.IsListening) { ^
     if ($path -eq '/api/print_docx_raw' -and $req.HttpMethod -eq 'POST') { ^
       $sr = New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8); ^
       $body = $sr.ReadToEnd() | ConvertFrom-Json; ^
-      $bytes = [Convert]::FromBase64String($body.docx_base64); ^
-      $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); ^
-      $docxPath = Join-Path $tmpDir ('doc_' + $stamp + '.docx'); ^
-      [IO.File]::WriteAllBytes($docxPath, $bytes); ^
-      $mode = [string]$body.print_mode; $step = [string]$body.print_step; $printer = [string]$body.printer; ^
-      $copies = [Math]::Max(1, [int]($body.copies)); $pageNum = [Math]::Max(1, [int]($body.page_num)); $rev = [bool]$body.reverse_even; ^
+      $mode = if ($body.mode) { [string]$body.mode } elseif ($body.print_mode) { [string]$body.print_mode } else { 'single_page' }; ^
+      $step = [string]$body.print_step; $printer = [string]$body.printer; ^
+      $copies = [Math]::Max(1, [int]($body.copies)); $pageNum = [Math]::Max(1, [int]($body.page_num)); ^
+      $duplexMode = if ($body.duplex_mode) { ([string]$body.duplex_mode).ToLower() } else { 'simplex' }; ^
+      $rev = if ($null -ne $body.reverse_even) { [bool]$body.reverse_even } else { ($mode -eq 'page_range' -and $duplexMode -eq 'manual_duplex_even') }; ^
+      $docId = ''; $docxPath = ''; ^
+      if ($body.docx_base64) { ^
+        $b64 = [string]$body.docx_base64; ^
+        if ($b64.Contains(',')) { $b64 = $b64.Split(',', 2)[1] }; ^
+        $bytes = [Convert]::FromBase64String($b64); ^
+        $sha = [Security.Cryptography.SHA256]::Create(); ^
+        $hex = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLower().Substring(0, 12); ^
+        $sha.Dispose(); ^
+        $docId = 'batch_' + $hex; ^
+        $docxPath = Join-Path $tmpDir ($docId + '.docx'); ^
+        [IO.File]::WriteAllBytes($docxPath, $bytes); ^
+        Prune-TmpDir; ^
+      } elseif ($body.doc_id) { ^
+        $docId = ([string]$body.doc_id).Trim(); ^
+        if ($docId -notmatch '^[a-zA-Z0-9_-]{1,64}$') { ^
+          $b = [Text.Encoding]::UTF8.GetBytes('{\"ok\":false,\"error\":\"doc_id khong hop le\"}'); ^
+          $res.StatusCode = 400; $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($b,0,$b.Length); $res.Close(); continue ^
+        }; ^
+        $docxPath = Join-Path $tmpDir ($docId + '.docx'); ^
+        if (-not (Test-Path $docxPath)) { ^
+          $b = [Text.Encoding]::UTF8.GetBytes('{\"ok\":false,\"error\":\"Khong tim thay tai lieu da luu\"}'); ^
+          $res.StatusCode = 404; $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($b,0,$b.Length); $res.Close(); continue ^
+        }; ^
+      } else { ^
+        $b = [Text.Encoding]::UTF8.GetBytes('{\"ok\":false,\"error\":\"Thieu docx_base64 hoac doc_id\"}'); ^
+        $res.StatusCode = 400; $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($b,0,$b.Length); $res.Close(); continue ^
+      }; ^
+      $pagesRange = ''; ^
+      if ($mode -eq 'page_range') { ^
+        $pagesRange = ([string]$body.pages_range).Trim(); ^
+        if ($pagesRange -notmatch '^[0-9,\-\s]+$' -or $pagesRange -notmatch '\d') { ^
+          $b = [Text.Encoding]::UTF8.GetBytes('{\"ok\":false,\"error\":\"pages_range khong hop le\"}'); ^
+          $res.StatusCode = 400; $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($b,0,$b.Length); $res.Close(); continue ^
+        }; ^
+      }; ^
       if ($mode -eq 'open') { ^
         Start-Process $docxPath; ^
-        $b = [Text.Encoding]::UTF8.GetBytes('{\"ok\":true,\"opened\":true}'); ^
+        $b = [Text.Encoding]::UTF8.GetBytes((@{ ok=$true; opened=$true; doc_id=$docId } | ConvertTo-Json -Compress)); ^
         $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($b,0,$b.Length); $res.Close(); continue ^
-      } ^
-      $word = $null; $doc = $null; $outObj = @{ ok = $false; error = 'Khong goi duoc Word' }; ^
+      }; ^
+      $word = $null; $doc = $null; $oldDuplex = $null; $oldRev = $null; $wantDuplex = ''; $outObj = @{ ok = $false; error = 'Khong goi duoc Word' }; ^
+      if ($mode -eq 'auto_duplex' -or ($mode -eq 'page_range' -and $duplexMode -eq 'auto_duplex')) { $wantDuplex = 'TwoSidedLongEdge' } ^
+      elseif ($mode -eq 'single_page' -or $mode -eq 'manual_duplex' -or $mode -eq 'page_range') { $wantDuplex = 'OneSided' }; ^
       try { ^
-        if ($printer -and $mode -eq 'auto_duplex') { try { Set-PrintConfiguration -PrinterName $printer -DuplexingMode TwoSidedLongEdge -ErrorAction SilentlyContinue } catch {} } ^
-        elseif ($printer -and ($mode -eq 'single_page' -or $mode -eq 'manual_duplex')) { try { Set-PrintConfiguration -PrinterName $printer -DuplexingMode OneSided -ErrorAction SilentlyContinue } catch {} } ^
+        if ($printer -and $wantDuplex) { ^
+          try { $oldDuplex = (Get-PrintConfiguration -PrinterName $printer -ErrorAction SilentlyContinue).DuplexingMode } catch {}; ^
+          try { Set-PrintConfiguration -PrinterName $printer -DuplexingMode $wantDuplex -ErrorAction SilentlyContinue } catch {}; ^
+        }; ^
         $word = New-Object -ComObject Word.Application; $word.Visible = $false; $word.DisplayAlerts = 0; ^
-        if ($printer) { try { $word.ActivePrinter = $printer } catch {} } ^
+        if ($printer) { try { $word.ActivePrinter = $printer } catch {} }; ^
         $doc = $word.Documents.Open($docxPath, $false, $true); ^
+        $doc.Fields.Update() | Out-Null; ^
+        foreach ($sec in $doc.Sections) { foreach ($ftr in $sec.Footers) { $ftr.Range.Fields.Update() | Out-Null } }; ^
         $doc.Repaginate(); $pages = [int]$doc.ComputeStatistics(2); ^
         if ($mode -eq 'count') { ^
-          $pdfName = 'prev_' + $stamp + '.pdf'; $pdfPath = Join-Path $tmpDir $pdfName; ^
-          $doc.ExportAsFixedFormat($pdfPath, 17); ^
-          $outObj = @{ ok = $true; pages = $pages; pdf_url = ('/api/preview_pdf/' + $pdfName) }; ^
+          $genPrev = if ($null -ne $body.generate_preview) { [bool]$body.generate_preview } else { $true }; ^
+          $prevUrl = ''; ^
+          if ($genPrev) { ^
+            $pdfName = $docId + '.pdf'; $pdfPath = Join-Path $tmpDir $pdfName; ^
+            $doc.ExportAsFixedFormat($pdfPath, 17); ^
+            $prevUrl = '/api/preview_pdf/' + $pdfName; ^
+          }; ^
+          $outObj = @{ ok = $true; doc_id = $docId; pages = $pages; total_pages = $pages; preview_url = $prevUrl; pdf_url = $prevUrl }; ^
+        } elseif ($mode -eq 'page_range') { ^
+          $wdRange = 4; $pagesArg = $pagesRange; ^
+          $pageType = if ($duplexMode -eq 'manual_duplex_odd') { 1 } elseif ($duplexMode -eq 'manual_duplex_even') { 2 } else { 0 }; ^
+          if ($pageType -eq 2 -and $pages -lt 2) { ^
+            $outObj = @{ ok = $false; doc_id = $docId; pages = $pages; error = 'Tai lieu chi co 1 trang, khong co trang chan!' }; ^
+          } else { ^
+            $oldRev = $word.Options.PrintReverse; $word.Options.PrintReverse = (($duplexMode -eq 'manual_duplex_even' -or $duplexMode -eq 'manual_duplex_odd') -and $rev); ^
+            $doc.PrintOut($false, $false, $wdRange, '', '', '', 0, $copies, $pagesArg, $pageType); ^
+            $word.Options.PrintReverse = $oldRev; $oldRev = $null; ^
+            $outObj = @{ ok = $true; doc_id = $docId; printed_range = $pagesRange; duplex_mode = $duplexMode; pages = $pages }; ^
+          }; ^
         } else { ^
           $wdRange = 0; $pagesArg = ''; $pageType = 0; ^
           if ($mode -eq 'single_page') { $wdRange = 4; $pagesArg = [string]$pageNum } ^
-          elseif ($mode -eq 'manual_duplex') { $pageType = if ($step -eq 'odd') { 1 } else { 2 } } ^
+          elseif ($mode -eq 'manual_duplex') { $pageType = if ($step -eq 'odd') { 1 } else { 2 } }; ^
           $oldRev = $word.Options.PrintReverse; $word.Options.PrintReverse = ($mode -eq 'manual_duplex' -and $step -eq 'even' -and $rev); ^
           $doc.PrintOut($false, $false, $wdRange, '', '', '', 0, $copies, $pagesArg, $pageType); ^
           $word.Options.PrintReverse = $oldRev; ^
-          $outObj = @{ ok = $true; pages = $pages }; ^
-        } ^
+          $outObj = @{ ok = $true; doc_id = $docId; pages = $pages }; ^
+        }; ^
       } catch { $outObj = @{ ok = $false; error = $_.Exception.Message } } ^
-      finally { if ($doc) { try { $doc.Close($false) } catch {} }; if ($word) { try { $word.Quit() } catch {} } } ^
+      finally { ^
+        if ($word -and $null -ne $oldRev) { try { $word.Options.PrintReverse = $oldRev } catch {} }; ^
+        if ($doc) { try { $doc.Close($false) } catch {} }; ^
+        if ($word) { try { $word.Quit() } catch {} }; ^
+        if ($printer -and $oldDuplex) { try { Set-PrintConfiguration -PrinterName $printer -DuplexingMode $oldDuplex -ErrorAction SilentlyContinue } catch {} }; ^
+      }; ^
       $b = [Text.Encoding]::UTF8.GetBytes(($outObj | ConvertTo-Json -Compress)); ^
       $res.ContentType = 'application/json; charset=utf-8'; $res.OutputStream.Write($b,0,$b.Length); $res.Close(); continue ^
     } ^

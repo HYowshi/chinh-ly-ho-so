@@ -74,6 +74,24 @@ class handler(BaseHTTPRequestHandler):
             '/api/render/nhanhop': (exp.render_nhanhop, 'DAN_NHAN_HOP'),
             '/api/render/nhanhop2': (exp.render_nhanhop2, 'NHAN_CAP_HOP'),
         }
+        if path == '/api/render/mlvb_batch':
+            tabs = data.get('tabs')
+            if not isinstance(tabs, list) or len(tabs) == 0:
+                return self._send_json({'ok': False, 'error': 'Danh sách tabs không được rỗng!'}, 400)
+            try:
+                docx_bytes = exp.render_mlvb_batch(data)
+            except ValueError as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 400)
+            raw_fname = str(data.get('filename') or 'MucLucVB_Batch').strip()
+            if raw_fname.lower().endswith('.docx'):
+                raw_fname = raw_fname[:-5]
+            fname = safe_filename(raw_fname) + '.docx'
+            return self._send_bytes(
+                docx_bytes,
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                fname,
+            )
+
         if path in renderers:
             fn, default_name = renderers[path]
             docx_bytes = fn(data)

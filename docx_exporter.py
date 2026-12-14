@@ -71,6 +71,37 @@ FOOTER_XML = (
 ).encode('utf-8')
 
 
+FOOTER_PLAIN_PAGE_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    '<w:p>'
+    '<w:pPr><w:jc w:val="center"/></w:pPr>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="begin"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="separate"/></w:r>'
+    f'<w:r>{_RPR_FTR}<w:t>1</w:t></w:r>'
+    f'<w:r>{_RPR_FTR}<w:fldChar w:fldCharType="end"/></w:r>'
+    '</w:p>'
+    '</w:ftr>'
+).encode('utf-8')
+
+
+PAPER_SIZES_TWIPS = {
+    'A4': (11906, 16838),
+    'A3': (16838, 23811),
+    'A5': (8391, 11906),
+    'LETTER': (12240, 15840),
+    'LEGAL': (12240, 20160),
+    'B4': (14173, 20013),
+    'B5': (9979, 14173),
+}
+
+
+def _paper_dims_twips(paper_size='A4', landscape=False):
+    w, h = PAPER_SIZES_TWIPS.get(str(paper_size or 'A4').strip().upper(), (11906, 16838))
+    return (h, w) if landscape else (w, h)
+
+
 def _load_template(tpl_name):
     path = TEMPLATES_DIR / tpl_name
     entries = {}
@@ -100,8 +131,8 @@ def _save_cloned_docx(entries, root):
     return buf.getvalue()
 
 
-def _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134, right=794):
-    """Enforce exact A4 (21cm x 29.7cm) and margins (default: Top 2cm, Bottom 2cm, Left 2cm, Right 1.4cm, Gutter 0cm)."""
+def _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134, right=794, paper_size='A4'):
+    """Enforce exact paper size (default A4: 21cm x 29.7cm) and margins (default: Top 2cm, Bottom 2cm, Left 2cm, Right 1.4cm, Gutter 0cm)."""
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
     if sectPr is None:
@@ -109,13 +140,12 @@ def _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134,
     pgSz = sectPr.find(f'{W}pgSz')
     if pgSz is None:
         pgSz = ET.SubElement(sectPr, f'{W}pgSz')
+    pw, ph = _paper_dims_twips(paper_size, landscape=landscape)
+    pgSz.set(f'{W}w', str(pw))
+    pgSz.set(f'{W}h', str(ph))
     if landscape:
-        pgSz.set(f'{W}w', '16838')
-        pgSz.set(f'{W}h', '11906')
         pgSz.set(f'{W}orient', 'landscape')
     else:
-        pgSz.set(f'{W}w', '11906')
-        pgSz.set(f'{W}h', '16838')
         if f'{W}orient' in pgSz.attrib:
             del pgSz.attrib[f'{W}orient']
 
@@ -129,9 +159,9 @@ def _enforce_a4_margins(root, landscape=False, top=1134, bottom=1134, left=1134,
     pgMar.set(f'{W}gutter', '0')
 
 
-def _add_page_number_footer(entries, root):
+def _add_page_number_footer(entries, root, plain_page=False, start_page=1):
     """Attach a centered Times New Roman page number footer (1, 2, ...) to the document."""
-    entries['word/footer_pagenum.xml'] = FOOTER_XML
+    entries['word/footer_pagenum.xml'] = FOOTER_PLAIN_PAGE_XML if plain_page else FOOTER_XML
 
     # 1. Register content type
     ct_ns = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -156,7 +186,7 @@ def _add_page_number_footer(entries, root):
         rel.set('Target', 'footer_pagenum.xml')
     entries['word/_rels/document.xml.rels'] = ET.tostring(rels_root, encoding='utf-8', xml_declaration=True)
 
-    # 3. Reference in sectPr
+    # 3. Reference in sectPr (+ optional starting page number)
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
     if sectPr is not None:
@@ -167,7 +197,16 @@ def _add_page_number_footer(entries, root):
         fref.set(f'{R}id', rid)
         sectPr.insert(0, fref)
 
-    # 4. Ensure Word auto-updates fields (so IF NUMPAGES > 1 calculates immediately on open/print)
+        sp_int = max(1, int(start_page or 1))
+        pg_num = sectPr.find(f'{W}pgNumType')
+        if sp_int > 1:
+            if pg_num is None:
+                pg_num = ET.SubElement(sectPr, f'{W}pgNumType')
+            pg_num.set(f'{W}start', str(sp_int))
+        elif pg_num is not None and f'{W}start' in pg_num.attrib:
+            del pg_num.attrib[f'{W}start']
+
+    # 4. Ensure Word auto-updates fields (so IF NUMPAGES > 1 / PAGE calculates immediately on open/print)
     if 'word/settings.xml' in entries:
         for _prefix, _uri in NAMESPACES.items():
             ET.register_namespace(_prefix, _uri)
@@ -226,6 +265,74 @@ def _set_para_text(p_elem, text, strip_numpr=False):
             t.text = line
 
 
+def _build_styled_title_para(proto_p, item):
+    """Build a single styled title paragraph cloned from proto_p."""
+    txt = str(item.get('text', '')).strip()
+    if not txt:
+        return None
+    p_el = copy.deepcopy(proto_p)
+    _set_para_text(p_el, txt)
+    pPr = p_el.find(f'{W}pPr')
+    if pPr is None:
+        pPr = ET.Element(f'{W}pPr')
+        p_el.insert(0, pPr)
+    jc = pPr.find(f'{W}jc')
+    if jc is None:
+        jc = ET.SubElement(pPr, f'{W}jc')
+    jc.set(f'{W}val', item.get('align', 'center'))
+
+    sz_val = str(int(round(float(item.get('size', 14)) * 2)))
+    for r_el in p_el.findall(f'{W}r'):
+        rPr = r_el.find(f'{W}rPr')
+        if rPr is None:
+            rPr = ET.Element(f'{W}rPr')
+            r_el.insert(0, rPr)
+        for b_tag in (f'{W}b', f'{W}bCs'):
+            b_el = rPr.find(b_tag)
+            if item.get('bold', True):
+                if b_el is None:
+                    b_el = ET.SubElement(rPr, b_tag)
+                elif f'{W}val' in b_el.attrib:
+                    del b_el.attrib[f'{W}val']
+            else:
+                if b_el is None:
+                    b_el = ET.SubElement(rPr, b_tag)
+                b_el.set(f'{W}val', '0')
+        for i_tag in (f'{W}i', f'{W}iCs'):
+            i_el = rPr.find(i_tag)
+            if item.get('italic', False):
+                if i_el is None:
+                    ET.SubElement(rPr, i_tag)
+            elif i_el is not None:
+                rPr.remove(i_el)
+        u_el = rPr.find(f'{W}u')
+        if item.get('underline', False):
+            if u_el is None:
+                u_el = ET.SubElement(rPr, f'{W}u')
+            u_el.set(f'{W}val', 'single')
+        elif u_el is not None:
+            rPr.remove(u_el)
+        for s_tag in (f'{W}sz', f'{W}szCs'):
+            s_el = rPr.find(s_tag)
+            if s_el is None:
+                s_el = ET.SubElement(rPr, s_tag)
+            s_el.set(f'{W}val', sz_val)
+        col_hex = str(item.get('color') or '').lstrip('#').upper()
+        if len(col_hex) == 6:
+            c_el = rPr.find(f'{W}color')
+            if c_el is None:
+                c_el = ET.SubElement(rPr, f'{W}color')
+            c_el.set(f'{W}val', col_hex)
+        font_name = str(item.get('font') or '').strip()
+        if font_name:
+            rf = rPr.find(f'{W}rFonts')
+            if rf is None:
+                rf = ET.SubElement(rPr, f'{W}rFonts')
+            for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
+                rf.set(f'{W}{a}', font_name)
+    return p_el
+
+
 def _apply_styled_titles(body, titles_list):
     """
     Replace all title paragraphs before the first <w:tbl> with the dynamic styled list:
@@ -247,84 +354,16 @@ def _apply_styled_titles(body, titles_list):
     if not existing:
         return
     proto_p = copy.deepcopy(existing[0])
-    # Remove old title paragraphs before table (keep 1 empty spacing paragraph if any right before tbl)
     insert_idx = list(body).index(existing[0])
     for p in existing:
         body.remove(p)
 
-    for offset, item in enumerate(titles_list):
-        txt = str(item.get('text', '')).strip()
-        if not txt:
-            continue
-        p_el = copy.deepcopy(proto_p)
-        _set_para_text(p_el, txt)
-        # Apply alignment
-        pPr = p_el.find(f'{W}pPr')
-        if pPr is None:
-            pPr = ET.Element(f'{W}pPr')
-            p_el.insert(0, pPr)
-        jc = pPr.find(f'{W}jc')
-        if jc is None:
-            jc = ET.SubElement(pPr, f'{W}jc')
-        jc.set(f'{W}val', item.get('align', 'center'))
-
-        # Apply run formatting (bold, italic, underline, size)
-        sz_val = str(int(round(float(item.get('size', 14)) * 2)))
-        for r_el in p_el.findall(f'{W}r'):
-            rPr = r_el.find(f'{W}rPr')
-            if rPr is None:
-                rPr = ET.Element(f'{W}rPr')
-                r_el.insert(0, rPr)
-            # Bold
-            for b_tag in (f'{W}b', f'{W}bCs'):
-                b_el = rPr.find(b_tag)
-                if item.get('bold', True):
-                    if b_el is None:
-                        b_el = ET.SubElement(rPr, b_tag)
-                    elif f'{W}val' in b_el.attrib:
-                        del b_el.attrib[f'{W}val']
-                else:
-                    if b_el is None:
-                        b_el = ET.SubElement(rPr, b_tag)
-                    b_el.set(f'{W}val', '0')
-            # Italic
-            for i_tag in (f'{W}i', f'{W}iCs'):
-                i_el = rPr.find(i_tag)
-                if item.get('italic', False):
-                    if i_el is None:
-                        ET.SubElement(rPr, i_tag)
-                elif i_el is not None:
-                    rPr.remove(i_el)
-            # Underline
-            u_el = rPr.find(f'{W}u')
-            if item.get('underline', False):
-                if u_el is None:
-                    u_el = ET.SubElement(rPr, f'{W}u')
-                u_el.set(f'{W}val', 'single')
-            elif u_el is not None:
-                rPr.remove(u_el)
-            # Font size
-            for s_tag in (f'{W}sz', f'{W}szCs'):
-                s_el = rPr.find(s_tag)
-                if s_el is None:
-                    s_el = ET.SubElement(rPr, s_tag)
-                s_el.set(f'{W}val', sz_val)
-            # Font color
-            col_hex = str(item.get('color') or '').lstrip('#').upper()
-            if len(col_hex) == 6:
-                c_el = rPr.find(f'{W}color')
-                if c_el is None:
-                    c_el = ET.SubElement(rPr, f'{W}color')
-                c_el.set(f'{W}val', col_hex)
-            # Font family
-            font_name = str(item.get('font') or '').strip()
-            if font_name:
-                rf = rPr.find(f'{W}rFonts')
-                if rf is None:
-                    rf = ET.SubElement(rPr, f'{W}rFonts')
-                for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
-                    rf.set(f'{W}{a}', font_name)
-        body.insert(insert_idx + offset, p_el)
+    inserted = 0
+    for item in titles_list:
+        p_el = _build_styled_title_para(proto_p, item)
+        if p_el is not None:
+            body.insert(insert_idx + inserted, p_el)
+            inserted += 1
 
 
 def _set_cell_text(tc_elem, text, strip_numpr=False):
@@ -591,54 +630,36 @@ def _resolve_margins_twips(data, default_left_cm=1.5, default_right_cm=1.5, defa
     )
 
 
-def render_mlvb(data):
-    entries, root = _load_template('tpl_mlvb.docx')
-    is_land = (data.get('orientation') == 'landscape')
-    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
-    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right)
-    _add_page_number_footer(entries, root)
-
-    body = root.find(f'{W}body')
-    if data.get('titles'):
-        _apply_styled_titles(body, data['titles'])
-    else:
-        title_paras = []
-        for ch in body:
-            if ch.tag == f'{W}tbl':
-                break
-            if ch.tag == f'{W}p':
-                txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
-                if txt:
-                    title_paras.append(ch)
-        if len(title_paras) >= 1:
-            _set_para_text(title_paras[0], data.get('title1', 'MỤC LỤC TÀI LIỆU VĂN BẢN'))
-        if len(title_paras) >= 2:
-            _set_para_text(title_paras[1], data.get('title2', ''))
-        if len(title_paras) >= 3:
-            _set_para_text(title_paras[2], data.get('title3', ''))
-
-    columns = data.get('columns') or DEFAULT_MLVB_COLS
-    page_w = 16838 if is_land else 11906  # A4 twips
-    total_w = max(5000, page_w - m_left - m_right)
+def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, total_w):
+    """Populate a cloned MLVB <w:tbl> with header, (1..N) index subheader, and normalized rows."""
+    columns = data.get('columns') or default_columns
     col_widths = _compute_twip_widths(columns, total_w)
 
-    tbl = body.find(f'{W}tbl')
-    trs = tbl.findall(f'{W}tr')
-    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True)
-    _build_dynamic_header_row(trs[0], columns, col_widths, force_sz_val='24')
-
-    proto_row = copy.deepcopy(trs[2])
-    for old_tr in trs[1:]:
+    for old_tr in list(tbl.findall(f'{W}tr')):
         tbl.remove(old_tr)
 
+    _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True)
+    hdr_row = copy.deepcopy(proto_hdr_tr)
+    _build_dynamic_header_row(hdr_row, columns, col_widths, force_sz_val='24')
+    tbl.append(hdr_row)
+
     # Row 2 of repeating header: column index numbers (1, 2, 3, ..., N)
+    custom_num_styles = data.get('num_styles') if isinstance(data.get('num_styles'), dict) else {}
+    idx_styles = {}
+    for i, c in enumerate(columns):
+        st = {'align': 'center', 'italic': True, 'size': 12}
+        ovr = custom_num_styles.get(c['key']) or custom_num_styles.get(str(i))
+        if isinstance(ovr, dict):
+            st.update(ovr)
+        idx_styles[c['key']] = st
+
     idx_row = _build_dynamic_data_row(
         proto_row,
         columns,
         col_widths,
         [str(i + 1) for i in range(len(columns))],
         keep_stt_numpr=False,
-        cell_styles={c['key']: {'align': 'center', 'italic': True, 'size': 12} for c in columns},
+        cell_styles=idx_styles,
     )
     idx_trPr = idx_row.find(f'{W}trPr')
     if idx_trPr is None:
@@ -656,6 +677,8 @@ def render_mlvb(data):
 
     stt_idx = 0
     for r in rows:
+        if not isinstance(r, dict):
+            continue
         if not any(str(r.get(k, '')).strip() for k in data_keys):
             continue
         stt_idx += 1
@@ -686,7 +709,162 @@ def render_mlvb(data):
     if len(tbl.findall(f'{W}tr')) == 2:
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, [''] * len(columns), keep_stt_numpr=False))
 
+
+def render_mlvb(data):
+    entries, root = _load_template('tpl_mlvb.docx')
+    is_land = (data.get('orientation') == 'landscape')
+    paper_size = data.get('paper_size', 'A4')
+    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
+    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right, paper_size=paper_size)
+    _add_page_number_footer(entries, root)
+
+    body = root.find(f'{W}body')
+    if data.get('titles'):
+        _apply_styled_titles(body, data['titles'])
+    else:
+        title_paras = []
+        for ch in body:
+            if ch.tag == f'{W}tbl':
+                break
+            if ch.tag == f'{W}p':
+                txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+                if txt:
+                    title_paras.append(ch)
+        if len(title_paras) >= 1:
+            _set_para_text(title_paras[0], data.get('title1', 'MỤC LỤC TÀI LIỆU VĂN BẢN'))
+        if len(title_paras) >= 2:
+            _set_para_text(title_paras[1], data.get('title2', ''))
+        if len(title_paras) >= 3:
+            _set_para_text(title_paras[2], data.get('title3', ''))
+
+    page_w, _ = _paper_dims_twips(paper_size, landscape=is_land)
+    total_w = max(5000, page_w - m_left - m_right)
+
+    tbl = body.find(f'{W}tbl')
+    trs = tbl.findall(f'{W}tr')
+    proto_hdr_tr = copy.deepcopy(trs[0])
+    proto_row = copy.deepcopy(trs[2])
+    _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, DEFAULT_MLVB_COLS, total_w)
+
     return _save_cloned_docx(entries, root)
+
+
+def render_mlvb_batch(data):
+    """
+    Merge multiple MLVB tabs into a single .docx with a SINGLE <w:sectPr>
+    (no section breaks between tabs) so Word counts page numbers continuously
+    and supports deterministic PrintOut page-range chunking.
+    """
+    tabs = data.get('tabs')
+    if not isinstance(tabs, list) or len(tabs) == 0:
+        raise ValueError('tabs must be a non-empty list')
+
+    entries, root = _load_template('tpl_mlvb.docx')
+    is_land = (data.get('orientation') == 'landscape')
+    paper_size = data.get('paper_size', 'A4')
+    m_top, m_bot, m_left, m_right = _resolve_margins_twips(data, 1.5, 1.5, 1.5, 1.5)
+    _enforce_a4_margins(root, landscape=is_land, top=m_top, bottom=m_bot, left=m_left, right=m_right, paper_size=paper_size)
+
+    body = root.find(f'{W}body')
+    sectPr = body.find(f'{W}sectPr')
+
+    # Capture template prototypes before clearing body
+    proto_title_p = None
+    proto_spacer_p = None
+    orig_tbl = body.find(f'{W}tbl')
+    for ch in list(body):
+        if ch is orig_tbl:
+            break
+        if ch.tag == f'{W}p':
+            txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
+            if txt and proto_title_p is None:
+                proto_title_p = copy.deepcopy(ch)
+            elif not txt:
+                proto_spacer_p = copy.deepcopy(ch)
+
+    if proto_title_p is None:
+        proto_title_p = ET.Element(f'{W}p')
+
+    orig_trs = orig_tbl.findall(f'{W}tr')
+    proto_hdr_tr = copy.deepcopy(orig_trs[0])
+    proto_row = copy.deepcopy(orig_trs[2])
+    proto_tbl_shell = copy.deepcopy(orig_tbl)
+    for old_tr in list(proto_tbl_shell.findall(f'{W}tr')):
+        proto_tbl_shell.remove(old_tr)
+
+    # Clear body except the single sectPr
+    for ch in list(body):
+        if ch is not sectPr:
+            body.remove(ch)
+
+    def _append_before_sect(el):
+        if sectPr is not None:
+            body.insert(list(body).index(sectPr), el)
+        else:
+            body.append(el)
+
+    page_w, _ = _paper_dims_twips(paper_size, landscape=is_land)
+    total_w = max(5000, page_w - m_left - m_right)
+    shared_default_cols = data.get('columns') or DEFAULT_MLVB_COLS
+
+    for idx, tab in enumerate(tabs):
+        if not isinstance(tab, dict):
+            continue
+        if idx > 0:
+            pb_p = ET.Element(f'{W}p')
+            pb_r = ET.SubElement(pb_p, f'{W}r')
+            pb_br = ET.SubElement(pb_r, f'{W}br')
+            pb_br.set(f'{W}type', 'page')
+            _append_before_sect(pb_p)
+
+        titles_list = tab.get('titles')
+        if not titles_list:
+            fallback_titles = [
+                tab.get('title1') or 'MỤC LỤC TÀI LIỆU VĂN BẢN',
+                tab.get('title2') or tab.get('tab_name') or '',
+                tab.get('title3') or '',
+            ]
+            titles_list = [
+                {'text': t, 'bold': True, 'size': 14, 'align': 'center'}
+                for t in fallback_titles if str(t).strip()
+            ]
+        for item in titles_list:
+            if not isinstance(item, dict):
+                continue
+            p_el = _build_styled_title_para(proto_title_p, item)
+            if p_el is not None:
+                _append_before_sect(p_el)
+
+        if proto_spacer_p is not None:
+            _append_before_sect(copy.deepcopy(proto_spacer_p))
+
+        tab_tbl = copy.deepcopy(proto_tbl_shell)
+        _populate_mlvb_table(tab_tbl, proto_hdr_tr, proto_row, tab, shared_default_cols, total_w)
+        _append_before_sect(tab_tbl)
+
+    # Trailing paragraph required by Word after a table at end of body
+    tail_p = ET.Element(f'{W}p')
+    tail_pPr = ET.SubElement(tail_p, f'{W}pPr')
+    tail_sp = ET.SubElement(tail_pPr, f'{W}spacing')
+    tail_sp.set(f'{W}before', '0')
+    tail_sp.set(f'{W}after', '0')
+    tail_sp.set(f'{W}line', '20')
+    tail_sp.set(f'{W}lineRule', 'exact')
+    _append_before_sect(tail_p)
+
+    start_page = max(1, int(data.get('start_page') or 1))
+    page_numbers = bool(data.get('page_numbers', True))
+    if page_numbers:
+        plain_page = (len(tabs) > 1) or (start_page > 1)
+        _add_page_number_footer(entries, root, plain_page=plain_page, start_page=start_page)
+    elif sectPr is not None:
+        for old_ref in list(sectPr.findall(f'{W}footerReference')):
+            sectPr.remove(old_ref)
+
+    docx_bytes = _save_cloned_docx(entries, root)
+    if data.get('_embedded_fonts'):
+        docx_bytes = embed_custom_fonts_in_docx_bytes(docx_bytes, data.get('_embedded_fonts'))
+    return docx_bytes
 
 
 
