@@ -1191,6 +1191,7 @@ function switchMold(mold) {
   const subSplit = document.getElementById('subGroupSplit');
   const btnPDS = document.getElementById('btnPickDateFromSheet');
   const btnBulkSheet = document.getElementById('btnBulkImportFromSheet');
+  const btnSortBkCat = document.getElementById('btnSortBkCategory');
   const nh2CmpWrap = document.getElementById('nh2CompoundWrap');
   const nh2SizeCtrl = nh2CmpWrap?.querySelector('.nh2-size-ctrl');
   const isFramedMold = ['bia', 'dangay', 'nhanhop', 'nhanhop2'].includes(mold);
@@ -1198,6 +1199,7 @@ function switchMold(mold) {
   if (subSplit) subSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
+  if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (nh2CmpWrap) nh2CmpWrap.style.display = isFramedMold ? 'inline-flex' : 'none';
   if (nh2SizeCtrl) nh2SizeCtrl.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
   if (isFramedMold && typeof syncCompoundRibbonUI === 'function') syncCompoundRibbonUI(mold);
@@ -4090,7 +4092,7 @@ function saveBulkCatOrder(order) {
   try { localStorage.setItem(BULK_CAT_ORDER_KEY, JSON.stringify(order)); } catch (_) {}
 }
 
-function openBulkCatOrderModal(matched, termLabel) {
+function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào Mục III') {
   return new Promise((resolve) => {
     const modal = document.getElementById('modalBulkCatOrder');
     const listEl = document.getElementById('bulkCatOrderList');
@@ -4103,6 +4105,7 @@ function openBulkCatOrderModal(matched, termLabel) {
     if (!modal || !listEl || !btnOk) {
       return resolve({ order: getSavedBulkCatOrder(), matLast: true });
     }
+    btnOk.textContent = confirmText;
 
     const counts = {};
     matched.forEach(m => { counts[m.catName] = (counts[m.catName] || 0) + 1; });
@@ -4397,6 +4400,76 @@ async function bulkImportFromSheetToBangke() {
 }
 
 document.getElementById('btnBulkImportFromSheet')?.addEventListener('click', bulkImportFromSheetToBangke);
+
+async function sortBangkeByCategoryOrder() {
+  if (currentMold !== 'bangke') return toast('Chức năng này dùng cho Bảng kê ĐVBQ!');
+  const tbody = document.getElementById('bkBody');
+  if (!tbody) return;
+
+  const allTrs = [...tbody.querySelectorAll('tr')];
+  const nonEmptyItems = [];
+  const blocks = [];
+  let curBlock = [];
+
+  allTrs.forEach(tr => {
+    if (tr.classList.contains('group-row')) {
+      if (curBlock.length) { blocks.push({ type: 'rows', rows: curBlock }); curBlock = []; }
+      blocks.push({ type: 'group', row: tr });
+      return;
+    }
+    const title = String(tr.querySelector('[data-k="ten_dvbq"]')?.value || '').trim();
+    const ngay = String(tr.querySelector('[data-k="ngay"]')?.value || '').trim();
+    const gc = String(tr.querySelector('[data-k="ghi_chu"]')?.value || '').trim();
+    if (!title && !ngay) {
+      curBlock.push({ tr, empty: true });
+      return;
+    }
+    const catName = reorgGetCategory(title).name;
+    const dates = extractDatesFromCellText(ngay);
+    dates.sort((a, b) => a.ts - b.ts);
+    const minTs = dates.length ? dates[0].ts : Number.MAX_SAFE_INTEGER;
+    const isMat = /mật/i.test(gc) || /-\s*mật\b/i.test(title);
+    const meta = { tr, empty: false, catName, minTs, isMat };
+    curBlock.push(meta);
+    nonEmptyItems.push(meta);
+  });
+  if (curBlock.length) blocks.push({ type: 'rows', rows: curBlock });
+
+  if (!nonEmptyItems.length) return toast('Bảng kê chưa có dòng dữ liệu để sắp xếp!');
+
+  const sortChoice = await openBulkCatOrderModal(nonEmptyItems, 'Bảng hiện tại', 'Sắp xếp ngay');
+  if (!sortChoice) return;
+
+  const catOrderMap = new Map(sortChoice.order.map((c, i) => [c, i]));
+  recordSnapshot(true);
+
+  const frag = document.createDocumentFragment();
+  blocks.forEach(b => {
+    if (b.type === 'group') {
+      frag.appendChild(b.row);
+      return;
+    }
+    const filled = b.rows.filter(x => !x.empty);
+    const empties = b.rows.filter(x => x.empty);
+    filled.sort((a, b2) => {
+      const oa = catOrderMap.has(a.catName) ? catOrderMap.get(a.catName) : 999;
+      const ob = catOrderMap.has(b2.catName) ? catOrderMap.get(b2.catName) : 999;
+      if (oa !== ob) return oa - ob;
+      if (sortChoice.matLast && a.isMat !== b2.isMat) return (a.isMat ? 1 : 0) - (b2.isMat ? 1 : 0);
+      return a.minTs - b2.minTs;
+    });
+    filled.forEach(x => frag.appendChild(x.tr));
+    empties.forEach(x => frag.appendChild(x.tr));
+  });
+
+  tbody.appendChild(frag);
+  renumberBkDvbq();
+  saveLocal(true);
+  recordSnapshot(true);
+  toast(`Đã sắp xếp ${nonEmptyItems.length} dòng theo thứ tự chủ đề & đánh lại Số ĐVBQ!`);
+}
+
+document.getElementById('btnSortBkCategory')?.addEventListener('click', sortBangkeByCategoryOrder);
 
 document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async () => {
   const sheet = document.getElementById(`sheet-${currentMold}`);
