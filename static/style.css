@@ -4757,4 +4757,42 @@ body.col-resizing, body.col-resizing * {
   opacity: 0.35;
   cursor: default;
 }
+.bulk-book-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px;
+  background: #eff6ff;
+  border-bottom: 1px solid #dbeafe;
+}
+.bulk-book-lbl {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+.bulk-book-seg {
+  display: inline-flex;
+  background: #dbeafe;
+  padding: 3px;
+  border-radius: 8px;
+  gap: 3px;
+}
+.bulk-book-btn {
+  border: none;
+  background: transparent;
+  color: #1e40af;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+}
+.bulk-book-btn.active {
+  background: #2563eb;
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.3);
+}
+
 

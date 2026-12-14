@@ -4106,7 +4106,11 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
     const modal = document.getElementById('modalBulkCatOrder');
     const listEl = document.getElementById('bulkCatOrderList');
     const badge = document.getElementById('bulkCatSummaryBadge');
+    const bookBar = document.getElementById('bulkBookModeBar');
+    const bookBtns = document.querySelectorAll('#bulkBookSeg .bulk-book-btn');
     const chkMat = document.getElementById('chkBulkMatLast');
+    const lblAutoMat = document.getElementById('lblBulkAutoMatNote');
+    const chkAutoMat = document.getElementById('chkBulkAutoMatNote');
     const lblReplace = document.getElementById('lblBulkReplaceSec3');
     const chkReplace = document.getElementById('chkBulkReplaceSec3');
     const btnOk = document.getElementById('btnBulkCatConfirm');
@@ -4114,19 +4118,41 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
     const btnClose = document.getElementById('btnBulkCatClose');
     const btnReset = document.getElementById('btnBulkCatReset');
     if (!modal || !listEl || !btnOk) {
-      return resolve({ order: getSavedBulkCatOrder(), matLast: true, replaceSec3: true });
+      return resolve({ order: getSavedBulkCatOrder(), matLast: false, replaceSec3: true, bookMode: 'mixed', autoMatNote: false });
     }
     btnOk.textContent = confirmText;
+    if (bookBar) bookBar.style.display = showReplaceOpt ? 'flex' : 'none';
     if (lblReplace) lblReplace.style.display = showReplaceOpt ? 'inline-flex' : 'none';
+    if (lblAutoMat) lblAutoMat.style.display = showReplaceOpt ? 'inline-flex' : 'none';
+    if (chkMat) chkMat.checked = false;
+    if (chkAutoMat) chkAutoMat.checked = false;
 
-    const counts = {};
-    matched.forEach(m => { counts[m.catName] = (counts[m.catName] || 0) + 1; });
-    if (badge) badge.textContent = `${matched.length} Tab · ${termLabel}`;
+    let bookMode = 'mixed';
+    const syncBookBtns = () => {
+      bookBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === bookMode));
+      if (lblAutoMat) lblAutoMat.style.display = (showReplaceOpt && bookMode === 'mixed') ? 'inline-flex' : 'none';
+    };
+    syncBookBtns();
+
+    const getCounts = () => {
+      const subset = (showReplaceOpt && bookMode === 'mat_only')
+        ? matched.filter(m => m.hasMat)
+        : matched;
+      const counts = {};
+      subset.forEach(m => { counts[m.catName] = (counts[m.catName] || 0) + 1; });
+      if (badge) {
+        badge.textContent = (showReplaceOpt && bookMode === 'mat_only')
+          ? `${subset.length} Tab Mật · ${termLabel}`
+          : `${subset.length} Tab · ${termLabel}`;
+      }
+      return counts;
+    };
 
     let order = getSavedBulkCatOrder();
     let dragSrcIdx = -1;
 
     const renderList = () => {
+      const counts = getCounts();
       listEl.innerHTML = '';
       order.forEach((cat, idx) => {
         const cnt = counts[cat] || 0;
@@ -4193,12 +4219,21 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
     renderList();
     openModal('modalBulkCatOrder');
 
+    bookBtns.forEach(b => {
+      b.onclick = () => {
+        bookMode = b.dataset.mode || 'mixed';
+        syncBookBtns();
+        renderList();
+      };
+    });
+
     const cleanup = (val) => {
       closeModal('modalBulkCatOrder');
       btnOk.onclick = null;
       btnCancel.onclick = null;
       btnClose.onclick = null;
       btnReset.onclick = null;
+      bookBtns.forEach(b => { b.onclick = null; });
       resolve(val);
     };
 
@@ -4212,8 +4247,10 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
       saveBulkCatOrder(order);
       cleanup({
         order,
-        matLast: chkMat ? chkMat.checked : true,
+        matLast: chkMat ? chkMat.checked : false,
         replaceSec3: chkReplace ? chkReplace.checked : true,
+        bookMode,
+        autoMatNote: chkAutoMat ? chkAutoMat.checked : false,
       });
     };
     btnCancel.onclick = () => cleanup(null);
@@ -4283,12 +4320,14 @@ async function bulkImportFromSheetToBangke() {
         if (!dataRows.length) continue;
 
         const allDates = [];
+        const matDates = [];
         let sumSoTrang = 0;
         let matCount = 0;
 
         dataRows.forEach(r => {
           const rawDate = r.ngay_thang || r.ngay || r.thoi_gian || '';
-          extractDatesFromCellText(rawDate).forEach(d => allDates.push(d));
+          const rowDates = extractDatesFromCellText(rawDate);
+          rowDates.forEach(d => allDates.push(d));
           const rawPg = (r.so_trang !== undefined && r.so_trang !== null && String(r.so_trang).trim() !== '')
             ? r.so_trang
             : r.so_to;
@@ -4297,20 +4336,27 @@ async function bulkImportFromSheetToBangke() {
 
           const gc = String(r.ghi_chu || '').normalize('NFC').toLowerCase();
           const dm = String(r.do_mat || '').normalize('NFC').toLowerCase();
-          if (gc.includes('mật') || dm.includes('mật')) matCount++;
+          if (gc.includes('mật') || dm.includes('mật')) {
+            matCount++;
+            rowDates.forEach(d => matDates.push(d));
+          }
         });
 
         if (hint === 'maybe' && !isDateListInTerm(allDates, term.start, term.end)) {
           continue;
         }
 
-        allDates.sort((a, b) => a.ts - b.ts);
-        const ngayStr = allDates.length
-          ? (allDates[0].label === allDates[allDates.length - 1].label
-            ? allDates[0].label
-            : `${allDates[0].label} - ${allDates[allDates.length - 1].label}`)
-          : '';
-        const isMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && matCount === dataRows.length);
+        const fmtRange = (arr) => {
+          if (!arr.length) return '';
+          arr.sort((a, b) => a.ts - b.ts);
+          return arr[0].label === arr[arr.length - 1].label
+            ? arr[0].label
+            : `${arr[0].label} - ${arr[arr.length - 1].label}`;
+        };
+        const ngayStr = fmtRange(allDates);
+        const matNgayStr = fmtRange(matDates) || ngayStr;
+        const hasMat = /-\s*MẬT\b/i.test(tabName) || matCount > 0;
+        const isAllMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && matCount === dataRows.length);
 
         const rawTitle = String(item.payload?.sheet_title || '').trim();
         const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
@@ -4318,11 +4364,14 @@ async function bulkImportFromSheetToBangke() {
         matched.push({
           ten_dvbq: cleanTitle,
           ngay: ngayStr,
+          matNgay: matNgayStr,
           so_to: String(Math.round(sumSoTrang)),
-          isMat,
+          isMat: isAllMat,
+          hasMat,
           catIdx: catInfo.idx,
           catName: catInfo.name,
           minTs: allDates.length ? allDates[0].ts : Number.MAX_SAFE_INTEGER,
+          matMinTs: matDates.length ? matDates[0].ts : (allDates.length ? allDates[0].ts : Number.MAX_SAFE_INTEGER),
         });
       }
 
@@ -4342,13 +4391,21 @@ async function bulkImportFromSheetToBangke() {
     const sortChoice = await openBulkCatOrderModal(matched, term.label, 'Đổ vào Mục III', true);
     if (!sortChoice) return;
 
+    const isMatBook = sortChoice.bookMode === 'mat_only';
+    const finalList = isMatBook ? matched.filter(m => m.hasMat) : [...matched];
+    if (!finalList.length) {
+      return toast(`Không có Tab màu xanh nào chứa tài liệu Mật trong nhiệm kỳ ${term.label}!`);
+    }
+
     const catOrderMap = new Map(sortChoice.order.map((c, i) => [c, i]));
-    matched.sort((a, b) => {
+    finalList.sort((a, b) => {
       const oa = catOrderMap.has(a.catName) ? catOrderMap.get(a.catName) : 999;
       const ob = catOrderMap.has(b.catName) ? catOrderMap.get(b.catName) : 999;
       if (oa !== ob) return oa - ob;
-      if (sortChoice.matLast && a.isMat !== b.isMat) return (a.isMat ? 1 : 0) - (b.isMat ? 1 : 0);
-      return a.minTs - b.minTs;
+      if (!isMatBook && sortChoice.matLast && a.isMat !== b.isMat) return (a.isMat ? 1 : 0) - (b.isMat ? 1 : 0);
+      const ta = isMatBook ? a.matMinTs : a.minTs;
+      const tb = isMatBook ? b.matMinTs : b.minTs;
+      return ta - tb;
     });
 
     recordSnapshot(true);
@@ -4389,15 +4446,16 @@ async function bulkImportFromSheetToBangke() {
     }
 
     let anchor = sec3Row;
-    matched.forEach((item, idx) => {
+    finalList.forEach((item, idx) => {
+      const noteVal = isMatBook ? 'Mật' : (sortChoice.autoMatNote && item.isMat ? 'Mật' : '');
       addBkRow({
         so_dvbq: String(lastDvbq + idx + 1),
         ten_dvbq: item.ten_dvbq,
-        ngay: item.ngay,
+        ngay: isMatBook ? item.matNgay : item.ngay,
         so_to: '',
         thoi_han: appSettings.defaultThoiHan || 'Vĩnh viễn',
         so_hop: '',
-        ghi_chu: item.isMat ? 'Mật' : '',
+        ghi_chu: noteVal,
       }, false);
       const newTr = tbody.lastElementChild;
       anchor.insertAdjacentElement('afterend', newTr);
@@ -4408,7 +4466,7 @@ async function bulkImportFromSheetToBangke() {
     if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
     saveLocal(true);
     recordSnapshot(true);
-    toast(`Đã nhập ${matched.length} Tab màu xanh (${term.label}) vào Mục III & tự đánh lại Số ĐVBQ!`);
+    toast(`Đã nhập ${finalList.length} Tab ${isMatBook ? 'Mật ' : ''}(${term.label}) vào Mục III & tự đánh lại Số ĐVBQ!`);
   } catch (err) {
     dsHideLoading();
     closeModal('modalPickSheetDate');
