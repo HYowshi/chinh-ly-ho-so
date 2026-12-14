@@ -4084,7 +4084,12 @@ function getSavedBulkCatOrder() {
   try {
     const raw = JSON.parse(localStorage.getItem(BULK_CAT_ORDER_KEY) || 'null');
     if (Array.isArray(raw) && raw.length) {
-      const valid = raw.filter(c => def.includes(c));
+      const expanded = [];
+      raw.forEach(c => {
+        if (c === 'QUY CHẾ - QUY ĐỊNH') expanded.push('QUY CHẾ', 'QUY ĐỊNH');
+        else expanded.push(c);
+      });
+      const valid = expanded.filter((c, i) => def.includes(c) && expanded.indexOf(c) === i);
       def.forEach(c => { if (!valid.includes(c)) valid.push(c); });
       return valid;
     }
@@ -9220,7 +9225,8 @@ const DEFAULT_REORG_CATEGORIES = [
   'BIÊN BẢN',
   'NGHỊ QUYẾT',
   'HƯỚNG DẪN',
-  'QUY CHẾ - QUY ĐỊNH',
+  'QUY CHẾ',
+  'QUY ĐỊNH',
   'QUYẾT ĐỊNH',
   'KẾT LUẬN',
   'THÔNG BÁO',
@@ -9241,7 +9247,8 @@ function reorgGetCategory(sheetName) {
     ['BIÊN BẢN', ['BIÊN BẢN', 'BB ']],
     ['NGHỊ QUYẾT', ['NGHỊ QUYẾT', 'NQ ']],
     ['HƯỚNG DẪN', ['HƯỚNG DẪN', 'HD ']],
-    ['QUY CHẾ - QUY ĐỊNH', ['QUY CHẾ', 'QUY ĐỊNH', 'BCĐ35 QUY CHẾ', 'QC ']],
+    ['QUY CHẾ', ['QUY CHẾ', 'BCĐ35 QUY CHẾ', 'QC ']],
+    ['QUY ĐỊNH', ['QUY ĐỊNH', 'QĐỊNH ']],
     ['QUYẾT ĐỊNH', ['QUYẾT ĐỊNH', 'QĐ ', 'QD ']],
     ['KẾT LUẬN', ['KẾT LUẬN', 'KL ']],
     ['THÔNG BÁO', ['THÔNG BÁO', 'TB ']],
