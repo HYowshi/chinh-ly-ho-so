@@ -1261,13 +1261,14 @@ const DEFAULT_COLUMNS = {
     { key: 'so_dvbq', label: 'HỒ SƠ\n(ĐVBQ)', width_pct: 20, align: 'center' },
   ],
   bangke: [
-    { key: 'so_dvbq', label: 'Số ĐVBQ', width_pct: 8, align: 'center' },
-    { key: 'ten_dvbq', label: 'TÊN ĐƠN VỊ BẢO QUẢN', width_pct: 39, align: 'left' },
-    { key: 'ngay', label: 'NGÀY BẮT ĐẦU\nVÀ KẾT THÚC', width_pct: 18, align: 'center' },
-    { key: 'so_to', label: 'SỐ TỜ', width_pct: 6, align: 'center' },
-    { key: 'thoi_han', label: 'THỜI HẠN\nBẢO QUẢN', width_pct: 10, align: 'center' },
-    { key: 'so_hop', label: 'SỐ HỘP', width_pct: 7, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi chú', width_pct: 12, align: 'left' },
+    { key: 'so_hop', label: 'Hộp/Cặp\nsố', width_pct: 7, align: 'center' },
+    { key: 'so_dvbq', label: 'Số, ký\nhiệu hồ sơ', width_pct: 7, align: 'center' },
+    { key: 'ten_dvbq', label: 'Tên hồ sơ (đvbq)', width_pct: 36, align: 'left' },
+    { key: 'ngay', label: 'Thời gian bắt\nđầu/ kết thúc', width_pct: 16, align: 'center' },
+    { key: 'so_to', label: 'Số\ntrang', width_pct: 6, align: 'center' },
+    { key: 'so_tai_lieu', label: 'Số tài\nliệu', width_pct: 6, align: 'center' },
+    { key: 'thoi_han', label: 'Thời hạn\nbảo quản', width_pct: 11, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 11, align: 'left' },
   ],
 };
 
@@ -1512,7 +1513,7 @@ function renderTableHead(mold) {
   rebalanceColumnWidths(cols);
   const tblEl = thead.closest('table');
   if (tblEl) tblEl.classList.toggle('dense-cols', cols.length >= 9);
-  const colNumRowHtml = (mold === 'mlvb')
+  const colNumRowHtml = (mold === 'mlvb' || mold === 'bangke')
     ? `<tr class="col-num-row">${cols.map((_, idx) => `<th class="col-num-cell">${idx + 1}</th>`).join('')}<th class="col-act no-print"></th></tr>`
     : '';
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
@@ -2513,7 +2514,7 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
   const tbody = document.getElementById('bkBody');
   const cols = tableColumns.bangke;
   const tr = document.createElement('tr');
-  const BK_PAD_KEYS = new Set(['so_dvbq', 'so_to', 'so_hop']);
+  const BK_PAD_KEYS = new Set(['so_dvbq', 'so_hop']);
   if (data.is_group) {
     const isSub = Number(data.group_level) === 2 || (!data.group_level && /^\s*\d+[.)]\s*/.test(String(data.ten_dvbq || '')));
     tr.className = isSub ? 'group-row sub-group' : 'group-row';
@@ -2968,7 +2969,8 @@ function applyPayload(mold, data) {
       const inpP = document.getElementById('inpSubPrefix');
       if (inpP) inpP.value = groupSubPrefix;
     }
-    tableColumns.bangke = (data.columns && data.columns.length)
+    const hasNewBkSchema = Array.isArray(data.columns) && data.columns.some(c => c.key === 'so_tai_lieu');
+    tableColumns.bangke = (data.columns && data.columns.length && hasNewBkSchema)
       ? JSON.parse(JSON.stringify(data.columns))
       : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.bangke));
     renderTableHead('bangke');
@@ -4334,24 +4336,30 @@ async function bulkImportFromSheetToBangke() {
 
         const allDates = [];
         const matDates = [];
-        let sumSoTrang = 0;
         let matCount = 0;
+        let lastTrangSo = '';
+        let lastMatTrangSo = '';
+
+        const extractLastPageNum = (r) => {
+          const rawPg = String(r.so_trang ?? r.trang_so ?? r.so_to ?? '').trim();
+          if (!rawPg) return '';
+          const nums = rawPg.match(/\d+/g);
+          return (nums && nums.length) ? String(parseInt(nums[nums.length - 1], 10)) : '';
+        };
 
         dataRows.forEach(r => {
           const rawDate = r.ngay_thang || r.ngay || r.thoi_gian || '';
           const rowDates = extractDatesFromCellText(rawDate);
           rowDates.forEach(d => allDates.push(d));
-          const rawPg = (r.so_trang !== undefined && r.so_trang !== null && String(r.so_trang).trim() !== '')
-            ? r.so_trang
-            : r.so_to;
-          const pm = String(rawPg || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
-          if (pm) sumSoTrang += parseFloat(pm[0]);
+          const pgVal = extractLastPageNum(r);
+          if (pgVal) lastTrangSo = pgVal;
 
           const gc = String(r.ghi_chu || '').normalize('NFC').toLowerCase();
           const dm = String(r.do_mat || '').normalize('NFC').toLowerCase();
           if (gc.includes('mật') || dm.includes('mật')) {
             matCount++;
             rowDates.forEach(d => matDates.push(d));
+            if (pgVal) lastMatTrangSo = pgVal;
           }
         });
 
@@ -4379,7 +4387,10 @@ async function bulkImportFromSheetToBangke() {
           ten_dvbq: cleanTitle,
           ngay: ngayStr,
           matNgay: matNgayStr,
-          so_to: String(Math.round(sumSoTrang)),
+          so_to: lastTrangSo,
+          matSoTo: lastMatTrangSo || lastTrangSo,
+          so_tai_lieu: String(dataRows.length),
+          matSoTaiLieu: String(matCount || dataRows.length),
           isMat: isAllMat,
           hasMat,
           catIdx: catInfo.idx,
@@ -4463,12 +4474,13 @@ async function bulkImportFromSheetToBangke() {
     finalList.forEach((item, idx) => {
       const noteVal = isMatBook ? 'Mật' : (sortChoice.autoMatNote && item.isMat ? 'Mật' : '');
       addBkRow({
+        so_hop: '',
         so_dvbq: String(lastDvbq + idx + 1),
         ten_dvbq: item.ten_dvbq,
         ngay: isMatBook ? item.matNgay : item.ngay,
-        so_to: '',
+        so_to: isMatBook ? item.matSoTo : item.so_to,
+        so_tai_lieu: isMatBook ? item.matSoTaiLieu : item.so_tai_lieu,
         thoi_han: detectRetentionPeriod(item.ten_dvbq, item.tabName),
-        so_hop: '',
         ghi_chu: noteVal,
       }, false);
       const newTr = tbody.lastElementChild;

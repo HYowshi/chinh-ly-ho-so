@@ -807,13 +807,14 @@ def render_hop(data):
 # KHUÔN 3: BẢNG KÊ ĐƠN VỊ BẢO QUẢN (A4 Landscape, NO auto Số ĐVBQ)
 # ==============================================================================
 DEFAULT_BK_COLS = [
-    {'key': 'so_dvbq', 'label': 'Số ĐVBQ', 'width_pct': 8, 'align': 'center'},
-    {'key': 'ten_dvbq', 'label': 'TÊN ĐƠN VỊ BẢO QUẢN', 'width_pct': 39, 'align': 'left'},
-    {'key': 'ngay', 'label': 'NGÀY BẮT ĐẦU\nVÀ KẾT THÚC', 'width_pct': 18, 'align': 'center'},
-    {'key': 'so_to', 'label': 'SỐ TỜ', 'width_pct': 6, 'align': 'center'},
-    {'key': 'thoi_han', 'label': 'THỜI HẠN\nBẢO QUẢN', 'width_pct': 10, 'align': 'center'},
-    {'key': 'so_hop', 'label': 'SỐ HỘP', 'width_pct': 7, 'align': 'center'},
-    {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 12, 'align': 'left'},
+    {'key': 'so_hop', 'label': 'Hộp/Cặp\nsố', 'width_pct': 7, 'align': 'center'},
+    {'key': 'so_dvbq', 'label': 'Số, ký\nhiệu hồ sơ', 'width_pct': 7, 'align': 'center'},
+    {'key': 'ten_dvbq', 'label': 'Tên hồ sơ (đvbq)', 'width_pct': 36, 'align': 'left'},
+    {'key': 'ngay', 'label': 'Thời gian bắt\nđầu/ kết thúc', 'width_pct': 16, 'align': 'center'},
+    {'key': 'so_to', 'label': 'Số\ntrang', 'width_pct': 6, 'align': 'center'},
+    {'key': 'so_tai_lieu', 'label': 'Số tài\nliệu', 'width_pct': 6, 'align': 'center'},
+    {'key': 'thoi_han', 'label': 'Thời hạn\nbảo quản', 'width_pct': 11, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 11, 'align': 'left'},
 ]
 
 
@@ -853,6 +854,10 @@ def render_bangke(data):
     proto_data = copy.deepcopy(trs[2])
     for old_tr in trs[1:]:
         tbl.remove(old_tr)
+
+    num_vals = [str(i + 1) for i in range(len(columns))]
+    num_styles = {str(i): {'italic': True, 'align': 'center'} for i in range(len(columns))}
+    tbl.append(_build_dynamic_data_row(proto_data, columns, col_widths, num_vals, keep_stt_numpr=False, cell_styles=num_styles))
 
     data_keys = [c['key'] for c in columns]
     for r in data.get('rows', []):

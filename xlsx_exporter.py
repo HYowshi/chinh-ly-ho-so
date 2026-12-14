@@ -302,13 +302,14 @@ def render_xlsx_hop(data):
 def render_xlsx_bangke(data):
     titles = _extract_titles(data, ['title1', 'title2'])
     cols = data.get('columns') or [
-        {'key': 'so_dvbq', 'label': 'Số ĐVBQ', 'width_pct': 8},
-        {'key': 'ten_dvbq', 'label': 'TÊN ĐƠN VỊ BẢO QUẢN', 'width_pct': 39, 'align': 'left'},
-        {'key': 'ngay', 'label': 'NGÀY BẮT ĐẦU VÀ KẾT THÚC', 'width_pct': 18},
-        {'key': 'so_to', 'label': 'SỐ TỜ', 'width_pct': 6},
-        {'key': 'thoi_han', 'label': 'THỜI HẠN BẢO QUẢN', 'width_pct': 10},
-        {'key': 'so_hop', 'label': 'SỐ HỘP', 'width_pct': 7},
-        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 12, 'align': 'left'},
+        {'key': 'so_hop', 'label': 'Hộp/Cặp số', 'width_pct': 7},
+        {'key': 'so_dvbq', 'label': 'Số, ký hiệu hồ sơ', 'width_pct': 7},
+        {'key': 'ten_dvbq', 'label': 'Tên hồ sơ (đvbq)', 'width_pct': 36, 'align': 'left'},
+        {'key': 'ngay', 'label': 'Thời gian bắt đầu/ kết thúc', 'width_pct': 16},
+        {'key': 'so_to', 'label': 'Số trang', 'width_pct': 6},
+        {'key': 'so_tai_lieu', 'label': 'Số tài liệu', 'width_pct': 6},
+        {'key': 'thoi_han', 'label': 'Thời hạn bảo quản', 'width_pct': 11},
+        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 11, 'align': 'left'},
     ]
     headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
     widths = [max(10, round(float(c.get('width_pct') or 14) * 1.4)) for c in cols]
