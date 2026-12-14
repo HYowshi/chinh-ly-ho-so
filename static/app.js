@@ -1192,6 +1192,7 @@ function switchMold(mold) {
   const btnPDS = document.getElementById('btnPickDateFromSheet');
   const btnBulkSheet = document.getElementById('btnBulkImportFromSheet');
   const btnSortBkCat = document.getElementById('btnSortBkCategory');
+  const btnBatchPrint = document.getElementById('btnBatchPrintMlvb');
   const nh2CmpWrap = document.getElementById('nh2CompoundWrap');
   const nh2SizeCtrl = nh2CmpWrap?.querySelector('.nh2-size-ctrl');
   const isFramedMold = ['bia', 'dangay', 'nhanhop', 'nhanhop2'].includes(mold);
@@ -1200,6 +1201,7 @@ function switchMold(mold) {
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
+  if (btnBatchPrint) btnBatchPrint.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
   if (nh2CmpWrap) nh2CmpWrap.style.display = isFramedMold ? 'inline-flex' : 'none';
   if (nh2SizeCtrl) nh2SizeCtrl.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
   if (isFramedMold && typeof syncCompoundRibbonUI === 'function') syncCompoundRibbonUI(mold);
@@ -6498,6 +6500,193 @@ function triggerBrowserPrint(guideToast = '') {
     setTimeout(cleanup, 1500);
   }, 80);
 }
+
+// ---- Batch Print Mục lục VB by Term & Topic ----
+function getBatchPrintFilteredTabs() {
+  const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
+  const catVal = document.getElementById('selBatchPrintCat')?.value || 'ALL';
+  const greenOnly = document.getElementById('chkBatchPrintGreenOnly')?.checked ?? true;
+  let tStart = 0, tEnd = 9999;
+  const tm = termVal.match(/^(20\d{2}|199\d)-(20\d{2})$/);
+  if (tm) { tStart = parseInt(tm[1], 10); tEnd = parseInt(tm[2], 10); }
+
+  return (gsState.sheets || []).filter(sh => {
+    const nm = String(sh.name || '').trim();
+    if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+    if (greenOnly && !isGreenTabHex(sh.tab_color)) return false;
+    if (tm) {
+      const hint = matchTabTermHint(nm, tStart, tEnd);
+      if (hint === 'no') return false;
+    }
+    if (catVal !== 'ALL') {
+      const cat = reorgGetCategory(nm).name;
+      if (cat !== catVal) return false;
+    }
+    return true;
+  });
+}
+
+function renderBatchPrintTabList() {
+  const listEl = document.getElementById('batchPrintTabList');
+  const badge = document.getElementById('batchPrintCountBadge');
+  const hintEl = document.getElementById('batchPrintStatusHint');
+  if (!listEl) return;
+  const tabs = getBatchPrintFilteredTabs();
+  if (badge) badge.textContent = `${tabs.length} Tab`;
+  if (!tabs.length) {
+    listEl.innerHTML = '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Không tìm thấy Tab nào khớp bộ lọc này.</div>';
+    if (hintEl) hintEl.textContent = 'Thử đổi Nhiệm kỳ hoặc Chủ đề khác';
+    return;
+  }
+  listEl.innerHTML = tabs.map((sh, i) => {
+    const col = gsNormHex(sh.tab_color) || '#e2e8f0';
+    return `<label class="bp-tab-row">
+      <input type="checkbox" class="bp-tab-chk" data-idx="${i}" checked />
+      <span class="bp-tab-dot" style="background:${esc(col)}"></span>
+      <span class="bp-tab-name">${esc(sh.name)}</span>
+    </label>`;
+  }).join('');
+  const syncCnt = () => {
+    const checked = listEl.querySelectorAll('.bp-tab-chk:checked').length;
+    if (hintEl) hintEl.textContent = `Đã chọn ${checked}/${tabs.length} Tab để gộp in`;
+  };
+  listEl.querySelectorAll('.bp-tab-chk').forEach(c => c.addEventListener('change', syncCnt));
+  syncCnt();
+}
+
+function openBatchPrintMlvbModal() {
+  if (!gsState.connected) {
+    toast('Vui lòng kết nối Google Sheets trước!');
+    openModal('modalGSheets');
+    return;
+  }
+  const selCat = document.getElementById('selBatchPrintCat');
+  if (selCat && !selCat.options.length) {
+    const opts = [`<option value="ALL">Tất cả chủ đề</option>`]
+      .concat((typeof DEFAULT_REORG_CATEGORIES !== 'undefined' ? DEFAULT_REORG_CATEGORIES : []).map(
+        c => `<option value="${esc(c)}" ${c === 'QUYẾT ĐỊNH' ? 'selected' : ''}>${esc(c)}</option>`
+      ));
+    selCat.innerHTML = opts.join('');
+  }
+  renderBatchPrintTabList();
+  openModal('modalBatchPrintMlvb');
+}
+
+async function executeBatchPrintMlvb() {
+  const tabs = getBatchPrintFilteredTabs();
+  const listEl = document.getElementById('batchPrintTabList');
+  if (!listEl) return;
+  const selected = [];
+  listEl.querySelectorAll('.bp-tab-chk').forEach(chk => {
+    if (chk.checked) {
+      const sh = tabs[Number(chk.dataset.idx)];
+      if (sh) selected.push(sh);
+    }
+  });
+  if (!selected.length) return toast('Hãy tích chọn ít nhất 1 Tab để in!');
+
+  closeModal('modalBatchPrintMlvb');
+  gsShowLoading(true, `Đang tải ${selected.length} Tab để gộp in...`, 'Đang đọc dữ liệu từ Google Sheets...');
+  const origPayload = collectPayload('mlvb');
+  const isLand = getMoldOrientation('mlvb') === 'landscape';
+  const clones = [];
+
+  try {
+    const fetched = [];
+    for (let i = 0; i < selected.length; i += 3) {
+      const slice = selected.slice(i, i + 3);
+      const resArr = await Promise.all(slice.map(async (sh) => {
+        try {
+          const d = await gsCallApi({ action: 'load_sheet', sheet_name: sh.name, sheet_id: sh.sheet_id });
+          return { sh, data: d };
+        } catch (_) {
+          return { sh, data: null };
+        }
+      }));
+      resArr.forEach(x => { if (x.data && x.data.ok && x.data.payload) fetched.push(x); });
+      const msgEl = document.getElementById('gsLoadTitle');
+      if (msgEl) msgEl.textContent = `Đang tải ${Math.min(selected.length, i + 3)}/${selected.length} Tab...`;
+    }
+
+    if (!fetched.length) {
+      return toast('Không tải được dữ liệu từ các Tab đã chọn!');
+    }
+
+    gsState.isApplyingRemote = true;
+    try {
+      for (const { data: item } of fetched) {
+        applyPayload('mlvb', item.payload);
+        const clone = buildCleanPrintClone('mlvb');
+        if (clone) clones.push(clone);
+      }
+    } finally {
+      applyPayload('mlvb', origPayload);
+      gsState.isApplyingRemote = false;
+    }
+  } catch (err) {
+    return toast('Lỗi tải dữ liệu in hàng loạt: ' + (err.message || err));
+  } finally {
+    gsShowLoading(false);
+  }
+
+  if (!clones.length) return toast('Không có nội dung hợp lệ để in!');
+
+  let stage = document.getElementById('printStageRoot');
+  if (!stage) {
+    stage = document.createElement('div');
+    stage.id = 'printStageRoot';
+    document.body.appendChild(stage);
+  }
+  stage.innerHTML = '';
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const tsText = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+  clones.forEach(clone => {
+    const wrap = document.createElement('div');
+    wrap.className = 'batch-print-doc';
+    const tsDiv = document.createElement('div');
+    tsDiv.className = 'print-timestamp';
+    tsDiv.textContent = tsText;
+    wrap.appendChild(tsDiv);
+    wrap.appendChild(clone);
+    stage.appendChild(wrap);
+  });
+
+  setPrintPageOrientation(isLand, false);
+  document.body.classList.add('printing-stage');
+
+  const origTitle = document.title;
+  document.title = ' ';
+  const cleanup = () => {
+    document.title = origTitle;
+    document.body.classList.remove('printing-stage');
+    if (stage) stage.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+
+  toast(`Đã gộp ${clones.length} Tab · Đang mở hộp thoại In...`);
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 3000);
+  }, 120);
+}
+
+document.getElementById('btnBatchPrintMlvb')?.addEventListener('click', openBatchPrintMlvbModal);
+document.getElementById('selBatchPrintTerm')?.addEventListener('change', renderBatchPrintTabList);
+document.getElementById('selBatchPrintCat')?.addEventListener('change', renderBatchPrintTabList);
+document.getElementById('chkBatchPrintGreenOnly')?.addEventListener('change', renderBatchPrintTabList);
+document.getElementById('btnBatchPrintCheckAll')?.addEventListener('click', () => {
+  document.querySelectorAll('#batchPrintTabList .bp-tab-chk').forEach(c => { c.checked = true; });
+  document.getElementById('batchPrintTabList')?.querySelector('.bp-tab-chk')?.dispatchEvent(new Event('change'));
+});
+document.getElementById('btnBatchPrintUncheckAll')?.addEventListener('click', () => {
+  document.querySelectorAll('#batchPrintTabList .bp-tab-chk').forEach(c => { c.checked = false; });
+  document.getElementById('batchPrintTabList')?.querySelector('.bp-tab-chk')?.dispatchEvent(new Event('change'));
+});
+document.getElementById('btnBatchPrintGo')?.addEventListener('click', executeBatchPrintMlvb);
 
 document.getElementById('btnPrintOnePage').onclick = async () => {
   if (!hasDirectPrinterDriver()) {

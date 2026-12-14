@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261214c" />
+  <link rel="stylesheet" href="/static/style.css?v=20261214g" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -282,6 +282,7 @@
         <button class="tbtn" id="btnPickDateFromSheet" style="display:none" title="Chọn 1 Tab Google Sheets để tự lấy Ngày bắt đầu & kết thúc (và tự điền Tiêu đề + Nhiệm kỳ trên Mục lục HS)">📅 Lấy từ Sheet</button>
         <button class="tbtn" id="btnBulkImportFromSheet" style="display:none" title="Chỉ lấy các Tab tô màu xanh lá thuộc nhiệm kỳ trên tiêu đề rồi đổ vào Mục III (1 tab = 1 hàng, để trống Số hộp)">📥 Lấy từ Sheet hàng loạt</button>
         <button class="tbtn" id="btnSortBkCategory" style="display:none" title="Sắp xếp lại thứ tự các chủ đề trên Bảng kê ĐVBQ (có thể kéo đổi thứ tự)">🔀 Xếp chủ đề</button>
+        <button class="tbtn" id="btnBatchPrintMlvb" style="display:none" title="Chọn Nhiệm kỳ & Chủ đề để tải và in toàn bộ các Tab xanh lá trong 1 lần">🖨 In theo Chủ đề</button>
         <div id="numLibraryPopup" class="num-popup hidden">
           <div class="num-popup-title" id="numPopupTitle">Thư viện kiểu đánh số mục (Word)</div>
           <div class="num-grid" id="numGrid">
@@ -1375,6 +1376,71 @@
     </div>
   </div>
 
+  <!-- MODAL: BATCH PRINT MLVB BY TERM & TOPIC -->
+  <div id="modalBatchPrintMlvb" class="modal hidden">
+    <div class="modal-box bulk-cat-modal-box" style="max-width:600px">
+      <div class="ds-head">
+        <div class="ds-head-left">
+          <span class="modal-icon-circle blue">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          </span>
+          <div>
+            <div class="ds-title-row">
+              <h3 class="modal-title" style="margin:0;font-size:15px">In hàng loạt Mục lục VB theo Chủ đề</h3>
+              <span id="batchPrintCountBadge" class="ds-count-badge">0 Tab</span>
+            </div>
+            <div class="ds-subtitle">
+              Chọn Nhiệm kỳ &amp; Chủ đề để gộp toàn bộ các Tab xanh khớp thành 1 lệnh In (mỗi Tab sang trang mới)
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn-icon-close" onclick="closeModal('modalBatchPrintMlvb')">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="bp-filter-grid">
+        <div class="bp-field">
+          <label for="selBatchPrintTerm">Nhiệm kỳ</label>
+          <select id="selBatchPrintTerm" class="bp-select">
+            <option value="2020-2025">2020 - 2025</option>
+            <option value="2015-2020">2015 - 2020</option>
+            <option value="2010-2015">2010 - 2015</option>
+            <option value="2005-2010">2005 - 2010</option>
+            <option value="2000-2005">2000 - 2005</option>
+            <option value="1995-2000">1995 - 2000</option>
+            <option value="ALL">Tất cả nhiệm kỳ</option>
+          </select>
+        </div>
+        <div class="bp-field">
+          <label for="selBatchPrintCat">Chủ đề</label>
+          <select id="selBatchPrintCat" class="bp-select"></select>
+        </div>
+      </div>
+
+      <div class="bulk-cat-toolbar" style="flex-wrap:wrap">
+        <label class="bulk-cat-chk">
+          <input type="checkbox" id="chkBatchPrintGreenOnly" checked />
+          <span>Chỉ lấy các Tab tô màu <b>Xanh lá</b></span>
+        </label>
+        <div style="display:inline-flex;gap:6px">
+          <button type="button" class="btn btn-outline btn-xs" id="btnBatchPrintCheckAll">Chọn tất cả</button>
+          <button type="button" class="btn btn-outline btn-xs" id="btnBatchPrintUncheckAll">Bỏ chọn</button>
+        </div>
+      </div>
+
+      <div id="batchPrintTabList" class="bulk-cat-list" style="min-height:180px;max-height:320px"></div>
+
+      <div class="ds-foot">
+        <span class="ds-foot-hint" id="batchPrintStatusHint">Tích chọn các Tab cần in rồi bấm Tải &amp; In</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('modalBatchPrintMlvb')">Đóng</button>
+          <button type="button" class="btn btn-primary btn-xs" id="btnBatchPrintGo">🖨 Tải &amp; In toàn bộ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: CONFIRM GOOGLE SHEETS SYNC -->
   <div id="modalConfirmGsSync" class="modal gs-cf-overlay hidden">
     <div id="gsSyncConfirmBox" class="modal-box gs-cf-modal-box">
@@ -1513,6 +1579,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261214f"></script>
+  <script src="/static/app.js?v=20261214g"></script>
 </body>
 </html>
