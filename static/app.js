@@ -4258,6 +4258,19 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
   });
 }
 
+function detectRetentionPeriod(title, tabName = '') {
+  const txt = `${title || ''} ${tabName || ''}`.normalize('NFC').toLowerCase();
+  // 5 năm: Thông báo / văn bản về lịch trực, chữ ký
+  if (/lịch\s*trực|chữ\s*ký|giới\s*thiệu\s*chữ\s*ký|mẫu\s*chữ\s*ký/.test(txt)) {
+    return '5 năm';
+  }
+  // 70 năm: Liên quan tới cán bộ, cá nhân, nhóm
+  if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|\bnhóm\b/.test(txt)) {
+    return '70 năm';
+  }
+  return appSettings.defaultThoiHan || 'Vĩnh viễn';
+}
+
 async function bulkImportFromSheetToBangke() {
   if (_dsPickBusy) return;
   if (currentMold !== 'bangke') return toast('Chức năng này dùng cho Bảng kê ĐVBQ!');
@@ -4362,6 +4375,7 @@ async function bulkImportFromSheetToBangke() {
         const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
         const catInfo = reorgGetCategory(cleanTitle);
         matched.push({
+          tabName,
           ten_dvbq: cleanTitle,
           ngay: ngayStr,
           matNgay: matNgayStr,
@@ -4453,7 +4467,7 @@ async function bulkImportFromSheetToBangke() {
         ten_dvbq: item.ten_dvbq,
         ngay: isMatBook ? item.matNgay : item.ngay,
         so_to: '',
-        thoi_han: appSettings.defaultThoiHan || 'Vĩnh viễn',
+        thoi_han: detectRetentionPeriod(item.ten_dvbq, item.tabName),
         so_hop: '',
         ghi_chu: noteVal,
       }, false);
