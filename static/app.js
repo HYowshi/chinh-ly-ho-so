@@ -2335,6 +2335,7 @@ function readRowWithStyles(tr) {
   if (tr.dataset.legacyBcbs) obj._legacy_bcbs = tr.dataset.legacyBcbs;
   if (tr.dataset.legacySoBan) obj._legacy_so_ban = tr.dataset.legacySoBan;
   if (tr.dataset.legacyTongTrang) obj._legacy_tong_trang = tr.dataset.legacyTongTrang;
+  if (tr.dataset.srcTab) obj._src_tab = tr.dataset.srcTab;
   const styles = {};
   tr.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
@@ -2368,6 +2369,7 @@ function applyRowStyles(tr, data) {
   if (data && data._legacy_bcbs) tr.dataset.legacyBcbs = String(data._legacy_bcbs);
   if (data && data._legacy_so_ban) tr.dataset.legacySoBan = String(data._legacy_so_ban);
   if (data && data._legacy_tong_trang) tr.dataset.legacyTongTrang = String(data._legacy_tong_trang);
+  if (data && data._src_tab) tr.dataset.srcTab = String(data._src_tab);
   const styles = data && data._styles;
   if (!styles) return;
   Object.entries(styles).forEach(([k, st]) => {
@@ -3980,6 +3982,192 @@ function renderDateSheetColorBar() {
   bar.innerHTML = html;
 }
 
+const _dsSelectedTabs = new Set();
+let _dsLastFilteredSheets = [];
+
+function extractTabTermAndYears(tabName) {
+  const s = String(tabName || '').normalize('NFC').toUpperCase();
+  const yearSet = new Set();
+  let term = '';
+
+  const expandTwoDigitYear = (yy) => {
+    const n = parseInt(yy, 10);
+    return n >= 90 ? 1900 + n : 2000 + n;
+  };
+  const addRange = (y1, y2) => {
+    if (y1 >= 1990 && y2 <= 2035 && y2 >= y1 && (y2 - y1) <= 10) {
+      for (let y = y1; y <= y2; y++) yearSet.add(y);
+    }
+  };
+  const normalize5YrTerm = (y1, y2) => {
+    if (y2 - y1 === 5 && y1 % 5 === 0) return `${y1}-${y2}`;
+    return '';
+  };
+
+  // 1. Explicit [NK 20-25] or NK 20-25 / NK 2020-2025
+  const nk4 = s.match(/\bNK\s*(19\d{2}|20\d{2})\s*[-–\u2011]\s*(19\d{2}|20\d{2})\b/);
+  if (nk4) {
+    const y1 = parseInt(nk4[1], 10);
+    const y2 = parseInt(nk4[2], 10);
+    term = `${y1}-${y2}`;
+    addRange(y1, y2);
+  } else {
+    const nk2 = s.match(/\bNK\s*(\d{2})\s*[-–\u2011]\s*(\d{2})\b/);
+    if (nk2) {
+      const y1 = expandTwoDigitYear(nk2[1]);
+      const y2 = expandTwoDigitYear(nk2[2]);
+      term = `${y1}-${y2}`;
+      addRange(y1, y2);
+    }
+  }
+
+  // 2. Month/year ranges like T10/2022-T6/2024 or 10/2022 - 06/2024
+  const myRangeRe = /\bT?\d{1,2}\s*[/_\-.]\s*(19\d{2}|20\d{2})\s*[-–\u2011]\s*T?\d{1,2}\s*[/_\-.]\s*(19\d{2}|20\d{2})\b/g;
+  let m;
+  while ((m = myRangeRe.exec(s)) !== null) {
+    addRange(parseInt(m[1], 10), parseInt(m[2], 10));
+  }
+
+  // 3. Explicit 4-digit year ranges like 2020-2025, 2021-2024
+  const y4RangeRe = /\b(19\d{2}|20\d{2})\s*[-–\u2011]\s*(19\d{2}|20\d{2})\b/g;
+  while ((m = y4RangeRe.exec(s)) !== null) {
+    const y1 = parseInt(m[1], 10);
+    const y2 = parseInt(m[2], 10);
+    addRange(y1, y2);
+    if (!term) term = normalize5YrTerm(y1, y2);
+  }
+
+  // 4. Short 2-digit 5-year term hints like 20-25, 15-20, 10-15, 05-10, 00-05, 95-00
+  if (!term) {
+    const shortTermRe = /\b(95|00|05|10|15|20)\s*[-–\u2011]\s*(00|05|10|15|20|25)\b/;
+    const sm = s.match(shortTermRe);
+    if (sm) {
+      const y1 = expandTwoDigitYear(sm[1]);
+      const y2 = expandTwoDigitYear(sm[2]);
+      const t5 = normalize5YrTerm(y1, y2);
+      if (t5) {
+        term = t5;
+        addRange(y1, y2);
+      }
+    }
+  }
+
+  // 5. Individual 4-digit years anywhere (e.g. 2019, T10/2022)
+  const singleYears = (s.match(/\b(199\d|20[0-3]\d)\b/g) || []).map(y => parseInt(y, 10));
+  singleYears.forEach(y => yearSet.add(y));
+
+  // 6. Infer 5-year term if still empty and we have non-boundary explicit years
+  const years = [...yearSet].sort((a, b) => a - b);
+  if (!term && years.length) {
+    const nonBoundary = years.filter(y => y % 5 !== 0);
+    const refYear = nonBoundary.length ? nonBoundary[0] : years[0];
+    const start = Math.floor(refYear / 5) * 5;
+    term = `${start}-${start + 5}`;
+  }
+
+  // Build concise year badge label (prefer specific non-term years if present, else range)
+  let yearLabel = '';
+  if (years.length === 1) {
+    yearLabel = String(years[0]);
+  } else if (years.length > 1) {
+    const minY = years[0];
+    const maxY = years[years.length - 1];
+    if (`${minY}-${maxY}` !== term) {
+      yearLabel = `${minY}–${maxY}`;
+    }
+  }
+
+  return { term, years, yearLabel };
+}
+
+function normTabMatchKey(s) {
+  return String(s || '')
+    .normalize('NFC')
+    .replace(/\u2011/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function getAlreadyImportedTabSet(mold = currentMold) {
+  const tbodyId = mold === 'mlhs' ? 'mlhsBody' : (mold === 'bangke' ? 'bkBody' : '');
+  const srcTabs = new Set();
+  const titles = new Set();
+  if (tbodyId) {
+    const tbody = document.getElementById(tbodyId);
+    const titleKey = mold === 'mlhs' ? 'tieu_de' : 'ten_dvbq';
+    tbody?.querySelectorAll('tr:not(.group-row)').forEach(tr => {
+      if (tr.dataset.srcTab) srcTabs.add(normTabMatchKey(tr.dataset.srcTab));
+      const tv = String(tr.querySelector(`[data-k="${titleKey}"]`)?.value || '').trim();
+      if (tv) {
+        const nk = normTabMatchKey(tv);
+        titles.add(nk);
+        const stripped = nk.replace(/\s+nhiệm\s*kỳ\s*\d{4}\s*[-–]\s*\d{4}\s*$/i, '').trim();
+        if (stripped && stripped.length >= 6) titles.add(stripped);
+      }
+    });
+  }
+  const isImported = (tabName) => {
+    const nk = normTabMatchKey(tabName);
+    if (!nk) return false;
+    if (srcTabs.has(nk) || titles.has(nk)) return true;
+    const noParen = nk.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    if (noParen && noParen.length >= 6 && titles.has(noParen)) return true;
+    if (typeof gsTabSummaryCache !== 'undefined' && typeof gsSummaryCacheKey === 'function') {
+      const cached = gsTabSummaryCache.get(gsSummaryCacheKey(tabName));
+      if (cached && cached.sheet_title) {
+        const ck = normTabMatchKey(cached.sheet_title);
+        if (ck && titles.has(ck)) return true;
+      }
+    }
+    return false;
+  };
+  return { srcTabs, titles, isImported };
+}
+
+function populateDateSheetFilterOptions() {
+  const allSheets = gsState.sheets || [];
+  const termSel = document.getElementById('dsFilterTerm');
+  const yearSel = document.getElementById('dsFilterYear');
+  const yearSet = new Set();
+  const extraTerms = new Set();
+  const baseTerms = new Set(['2020-2025', '2015-2020', '2010-2015', '2005-2010', '2000-2005', '1995-2000']);
+
+  allSheets.forEach(s => {
+    const info = extractTabTermAndYears(s.name || '');
+    info.years.forEach(y => yearSet.add(y));
+    if (info.term && !baseTerms.has(info.term)) extraTerms.add(info.term);
+  });
+
+  if (termSel) {
+    const prev = termSel.value || 'all';
+    const allTerms = [...baseTerms, ...[...extraTerms].sort().reverse()];
+    termSel.innerHTML = `<option value="all">Tất cả nhiệm kỳ</option>` + allTerms.map(t => (
+      `<option value="${esc(t)}">NK ${esc(t)}</option>`
+    )).join('');
+    termSel.value = [...termSel.options].some(o => o.value === prev) ? prev : 'all';
+  }
+  if (yearSel) {
+    const prev = yearSel.value || 'all';
+    const yearsDesc = [...yearSet].sort((a, b) => b - a);
+    yearSel.innerHTML = `<option value="all">Tất cả năm</option>` + yearsDesc.map(y => (
+      `<option value="${y}">Năm ${y}</option>`
+    )).join('');
+    yearSel.value = [...yearSel.options].some(o => o.value === prev) ? prev : 'all';
+  }
+}
+
+function syncDsSelectionUI() {
+  const cnt = _dsSelectedTabs.size;
+  const badge = document.getElementById('dsSelectedCount');
+  const btnImp = document.getElementById('btnDsImportSelected');
+  if (badge) badge.textContent = `Đã chọn: ${cnt} tab`;
+  if (btnImp) {
+    btnImp.disabled = cnt === 0;
+    btnImp.textContent = `📥 Lấy ${cnt} tab đã chọn`;
+  }
+}
+
 function renderDateSheetPickerList() {
   const listEl = document.getElementById('dateSheetList');
   if (!listEl) return;
@@ -3988,17 +4176,38 @@ function renderDateSheetPickerList() {
   const clearBtn = document.getElementById('btnDateSheetSearchClear');
   if (clearBtn) clearBtn.classList.toggle('hidden', !rawQ);
 
+  const termVal = document.getElementById('dsFilterTerm')?.value || 'all';
+  const yearVal = document.getElementById('dsFilterYear')?.value || 'all';
+  const yearNum = yearVal !== 'all' ? parseInt(yearVal, 10) : 0;
+  const hideImported = Boolean(document.getElementById('dsHideImported')?.checked);
+  let tStart = 0, tEnd = 0;
+  const tm = termVal.match(/^(\d{4})-(\d{4})$/);
+  if (tm) { tStart = parseInt(tm[1], 10); tEnd = parseInt(tm[2], 10); }
+
+  const importedTracker = getAlreadyImportedTabSet(currentMold);
   const qLower = rawQ.toLowerCase();
   const qNorm = gsNormSearch(rawQ);
   const allSheets = gsState.sheets || [];
+
   const filtered = allSheets.filter(s => {
+    const name = String(s.name || '').trim();
+    if (!name || name.startsWith('_META') || name.startsWith('__') || name.toUpperCase() === 'KHUÔN MẪU') return false;
     const hex = gsNormHex(s.tab_color);
     if (_dsColorFilter === 'none' && hex) return false;
     if (_dsColorFilter !== 'all' && _dsColorFilter !== 'none' && hex !== _dsColorFilter) return false;
-    if (!rawQ) return true;
-    const name = s.name || '';
-    return name.toLowerCase().includes(qLower) || gsNormSearch(name).includes(qNorm);
+    if (rawQ && !name.toLowerCase().includes(qLower) && !gsNormSearch(name).includes(qNorm)) return false;
+
+    const meta = extractTabTermAndYears(name);
+    if (tm) {
+      const hint = matchTabTermHint(name, tStart, tEnd);
+      if (meta.term !== termVal && hint !== 'yes') return false;
+    }
+    if (yearNum && !meta.years.includes(yearNum)) return false;
+    if (hideImported && importedTracker.isImported(name)) return false;
+    return true;
   });
+
+  _dsLastFilteredSheets = filtered;
 
   const badge = document.getElementById('dateSheetCountBadge');
   if (badge) {
@@ -4007,25 +4216,41 @@ function renderDateSheetPickerList() {
       : `${filtered.length} / ${allSheets.length} Tab`;
   }
 
+  syncDsSelectionUI();
+
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="gs-tab-empty">Không tìm thấy Tab nào${rawQ ? ` khớp "${esc(rawQ)}"` : ''}</div>`;
+    listEl.innerHTML = `<div class="gs-tab-empty">Không tìm thấy Tab nào khớp bộ lọc${rawQ ? ` "${esc(rawQ)}"` : ''}</div>`;
     return;
   }
+
   listEl.innerHTML = filtered.map(s => {
+    const name = String(s.name || '');
     const hex = gsNormHex(s.tab_color);
     const borderStyle = hex ? `border-left-color:${hex}` : '';
     const dotHtml = hex
       ? `<span class="gs-color-dot" style="background:${hex}"></span>`
       : `<span class="gs-color-dot none"></span>`;
-    const mName = MOLD_LABELS[s.mold] || s.mold;
-    return `<div class="ds-tab-card" data-tab="${esc(s.name)}" style="${borderStyle}" title="Bấm để lấy dữ liệu từ Tab này">
+    const meta = extractTabTermAndYears(name);
+    const imported = importedTracker.isImported(name);
+    const checked = _dsSelectedTabs.has(name);
+    const badges = [];
+    if (meta.term) badges.push(`<span class="ds-badge-term">NK ${esc(meta.term)}</span>`);
+    if (meta.yearLabel) badges.push(`<span class="ds-badge-year">${esc(meta.yearLabel)}</span>`);
+    if (imported) badges.push(`<span class="ds-badge-imported">✓ Đã lấy</span>`);
+    const badgesHtml = badges.length ? `<div class="ds-tab-badges">${badges.join('')}</div>` : '';
+    const cardCls = `ds-tab-card${checked ? ' is-selected' : ''}${imported ? ' ds-tab-imported' : ''}`;
+
+    return `<div class="${cardCls}" data-tab="${esc(name)}" style="${borderStyle}">
       <div class="ds-tab-left">
+        <input type="checkbox" class="ds-tab-chk" ${checked ? 'checked' : ''} aria-label="Chọn tab ${esc(name)}" />
         ${dotHtml}
-        <span class="ds-tab-name">${esc(s.name)}</span>
+        <div class="ds-tab-body">
+          <span class="ds-tab-name">${esc(name)}</span>
+          ${badgesHtml}
+        </div>
       </div>
       <div class="ds-tab-right">
-        <span class="ds-tab-mold">${esc(mName)}</span>
-        <span class="ds-tab-pick-pill">Lấy →</span>
+        <button type="button" class="ds-tab-pick-pill" data-pick="1" title="Điền ngay Tab này vào dòng đang chọn">Lấy →</button>
       </div>
     </div>`;
   }).join('');
@@ -4156,6 +4381,7 @@ async function applyDatesFromSheet(tabName) {
       // On Mục lục HS: auto-fill Tiêu đề + Nhiệm kỳ, Số trang (cuối Trang số / sau '/'), Số tài liệu (cuối STT), Thời hạn bảo quản
       if (currentMold === 'mlhs') {
         const tr = _datePickTargetEl.closest('tr');
+        if (tr) tr.dataset.srcTab = tabName;
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
         if (titleEl && rawSheetTitle) {
           filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear);
@@ -4180,6 +4406,7 @@ async function applyDatesFromSheet(tabName) {
         renumberMlhsSoHoSo();
       } else if (currentMold === 'bangke') {
         const tr = _datePickTargetEl.closest('tr');
+        if (tr) tr.dataset.srcTab = tabName;
         const toEl = tr?.querySelector('[data-k="so_to"]');
         if (toEl && !String(toEl.value || '').trim() && lastPage) {
           toEl.value = padTwoDigit(lastPage);
@@ -4678,6 +4905,7 @@ async function bulkImportFromSheetToBangke() {
     finalList.forEach((item, idx) => {
       const noteVal = isMatBook ? 'Mật' : (sortChoice.autoMatNote && item.isMat ? 'Mật' : '');
       addBkRow({
+        _src_tab: item.tabName,
         so_hop: '',
         so_dvbq: String(lastDvbq + idx + 1),
         ten_dvbq: item.ten_dvbq,
@@ -4830,12 +5058,172 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
   }
   const bulkMlhsBtn = document.getElementById('btnDsBulkMlhsGreen');
   if (bulkMlhsBtn) bulkMlhsBtn.classList.toggle('hidden', currentMold !== 'mlhs');
+  _dsSelectedTabs.clear();
+  populateDateSheetFilterOptions();
   updateDateSheetApiTipUI();
   renderDateSheetColorBar();
   renderDateSheetPickerList();
   openModal('modalPickSheetDate');
   setTimeout(() => searchInp?.focus(), 40);
 });
+
+async function importSelectedTabsFromModal() {
+  if (_dsPickBusy) return;
+  if (currentMold !== 'mlhs' && currentMold !== 'bangke') return;
+  const selectedNames = [..._dsSelectedTabs];
+  if (!selectedNames.length) return toast('Hãy tích chọn ít nhất 1 Tab để lấy!');
+
+  const importedTracker = getAlreadyImportedTabSet(currentMold);
+  const toImportNames = [];
+  let skippedDup = 0;
+  selectedNames.forEach(nm => {
+    if (importedTracker.isImported(nm)) skippedDup++;
+    else toImportNames.push(nm);
+  });
+
+  if (!toImportNames.length) {
+    _dsSelectedTabs.clear();
+    renderDateSheetPickerList();
+    return toast(`Tất cả ${skippedDup} Tab đã chọn đều đã có trong bảng!`);
+  }
+
+  const sheetMap = new Map((gsState.sheets || []).map(s => [String(s.name || ''), s]));
+  const tabsToFetch = toImportNames.map(nm => sheetMap.get(nm) || { name: nm, sheet_id: gsGetSheetId(nm) });
+
+  _dsPickBusy = true;
+  dsShowLoading(`Đang lấy ${tabsToFetch.length} Tab đã chọn`);
+  dsSetLoadingStep(1, 10, `Đang tải nhanh ${tabsToFetch.length} Tab đã chọn (25 tab/lượt)...`, false);
+
+  try {
+    const batchResults = await gsFetchTabsSummaryBatch(tabsToFetch, (doneCnt, total) => {
+      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
+      dsSetLoadingStep(2, pct, `Đã đọc ${doneCnt}/${total} Tab...`, false);
+    });
+    updateDateSheetApiTipUI();
+
+    const items = [];
+    for (const { tab: sh, summary } of batchResults) {
+      if (!summary || !summary.ok) continue;
+      const tabName = String(sh.name || '').trim();
+      const minLabel = String(summary.min_date || '').trim();
+      const maxLabel = String(summary.max_date || '').trim();
+      const startLabel = minLabel || maxLabel;
+      const endLabel = maxLabel || minLabel;
+      const thoiGian = startLabel
+        ? (startLabel === endLabel
+          ? startLabel
+          : (currentMold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`))
+        : '';
+      const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
+      const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
+      let rawTitle = String(summary.sheet_title || '').trim();
+      if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
+        rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      }
+      const tieuDe = (currentMold === 'mlhs' && minYear)
+        ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear)
+        : formatArchivalTitle(rawTitle);
+      const lastPage = String(summary.last_page || '').trim();
+      const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
+      const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
+        ? Number(summary.min_ts)
+        : extractTabSortTs(tabName);
+      items.push({
+        tabName,
+        rawTitle,
+        tieu_de: tieuDe,
+        thoi_gian: thoiGian,
+        so_trang: lastPage ? padTwoDigit(lastPage) : '',
+        so_tailieu: lastStt ? padTwoDigit(lastStt) : '',
+        thoi_han: currentMold === 'mlhs'
+          ? detectMlhsRetentionPeriod(rawTitle, tabName)
+          : detectRetentionPeriod(rawTitle, tabName),
+        ghi_chu: summary.has_mat ? 'Mật' : '',
+        minTs,
+      });
+    }
+
+    if (!items.length) {
+      dsHideLoading();
+      return toast('Không đọc được dữ liệu hợp lệ từ các Tab đã chọn!');
+    }
+
+    items.sort((a, b) => a.minTs - b.minTs);
+    dsSetLoadingStep(3, 100, `Hoàn tất! Đang đổ ${items.length} hồ sơ vào bảng...`, true);
+
+    recordSnapshot(true);
+    if (currentMold === 'mlhs') {
+      const tbody = document.getElementById('mlhsBody');
+      while (tbody && tbody.lastElementChild) {
+        const tr = tbody.lastElementChild;
+        const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
+        if (!hasVal) tr.remove();
+        else break;
+      }
+      const frag = document.createDocumentFragment();
+      items.forEach(item => {
+        addMlhsRow({
+          _src_tab: item.tabName,
+          hop: '',
+          so_hoso: '',
+          tieu_de: item.tieu_de,
+          thoi_gian: item.thoi_gian,
+          so_trang: item.so_trang,
+          so_tailieu: item.so_tailieu,
+          thoi_han: item.thoi_han,
+          ghi_chu: item.ghi_chu,
+        }, false, frag);
+      });
+      tbody.appendChild(frag);
+      renumberMlhsSoHoSo();
+      batchAutoResize(tbody);
+      checkDuplicates('mlhs');
+      if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
+    } else if (currentMold === 'bangke') {
+      const tbody = document.getElementById('bkBody');
+      while (tbody && tbody.lastElementChild && !tbody.lastElementChild.classList.contains('group-row')) {
+        const tr = tbody.lastElementChild;
+        const hasVal = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '');
+        if (!hasVal) tr.remove();
+        else break;
+      }
+      const frag = document.createDocumentFragment();
+      items.forEach(item => {
+        addBkRow({
+          _src_tab: item.tabName,
+          so_hop: '',
+          so_dvbq: '',
+          ten_dvbq: item.tieu_de,
+          ngay: item.thoi_gian,
+          so_to: item.so_trang,
+          so_tai_lieu: item.so_tailieu,
+          thoi_han: item.thoi_han,
+          ghi_chu: item.ghi_chu,
+        }, false, frag);
+      });
+      tbody.appendChild(frag);
+      renumberBkDvbq();
+      batchAutoResize(tbody);
+      checkDuplicates('bangke');
+      if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
+    }
+
+    saveLocal(true);
+    recordSnapshot(true);
+    _dsSelectedTabs.clear();
+    renderDateSheetPickerList();
+
+    await new Promise(r => setTimeout(r, 240));
+    dsHideLoading();
+    closeModal('modalPickSheetDate');
+    toast(`✅ Đã lấy ${items.length} tab${skippedDup > 0 ? ` (bỏ qua ${skippedDup} tab trùng)` : ''}!`);
+  } catch (err) {
+    dsHideLoading();
+    toast('Lỗi lấy các Tab đã chọn: ' + (err.message || err));
+  } finally {
+    _dsPickBusy = false;
+  }
+}
 
 async function bulkImportGreenTabsToMlhs() {
   if (_dsPickBusy) return;
@@ -4891,6 +5279,7 @@ async function bulkImportGreenTabsToMlhs() {
         ? Number(summary.min_ts)
         : extractTabSortTs(tabName);
       items.push({
+        tabName,
         tieu_de: tieuDe,
         thoi_gian: thoiGian,
         so_trang: lastPage ? padTwoDigit(lastPage) : '',
@@ -4922,6 +5311,7 @@ async function bulkImportGreenTabsToMlhs() {
     const frag = document.createDocumentFragment();
     items.forEach(item => {
       addMlhsRow({
+        _src_tab: item.tabName,
         hop: '',
         so_hoso: '',
         tieu_de: item.tieu_de,
@@ -4953,11 +5343,27 @@ async function bulkImportGreenTabsToMlhs() {
 }
 
 document.getElementById('btnDsBulkMlhsGreen')?.addEventListener('click', bulkImportGreenTabsToMlhs);
+document.getElementById('btnDsImportSelected')?.addEventListener('click', importSelectedTabsFromModal);
 
 document.getElementById('inpDateSheetSearch')?.addEventListener('input', renderDateSheetPickerList);
+document.getElementById('dsFilterTerm')?.addEventListener('change', renderDateSheetPickerList);
+document.getElementById('dsFilterYear')?.addEventListener('change', renderDateSheetPickerList);
+document.getElementById('dsHideImported')?.addEventListener('change', renderDateSheetPickerList);
 document.getElementById('btnDateSheetSearchClear')?.addEventListener('click', () => {
   const inp = document.getElementById('inpDateSheetSearch');
   if (inp) { inp.value = ''; inp.focus(); }
+  renderDateSheetPickerList();
+});
+document.getElementById('btnDsSelectFiltered')?.addEventListener('click', () => {
+  const importedTracker = getAlreadyImportedTabSet(currentMold);
+  _dsLastFilteredSheets.forEach(s => {
+    const nm = String(s.name || '').trim();
+    if (nm && !importedTracker.isImported(nm)) _dsSelectedTabs.add(nm);
+  });
+  renderDateSheetPickerList();
+});
+document.getElementById('btnDsClearSelection')?.addEventListener('click', () => {
+  _dsSelectedTabs.clear();
   renderDateSheetPickerList();
 });
 document.getElementById('dateSheetColorBar')?.addEventListener('click', (e) => {
@@ -4971,7 +5377,19 @@ document.getElementById('dateSheetList')?.addEventListener('click', (e) => {
   const item = e.target.closest('.ds-tab-card');
   if (!item) return;
   const tabName = item.dataset.tab || '';
-  if (tabName) applyDatesFromSheet(tabName);
+  if (!tabName) return;
+  // Direct 1-tab fill when clicking the "Lấy →" button
+  if (e.target.closest('[data-pick="1"]')) {
+    applyDatesFromSheet(tabName);
+    return;
+  }
+  const chk = item.querySelector('.ds-tab-chk');
+  const nextChecked = e.target === chk ? chk.checked : !_dsSelectedTabs.has(tabName);
+  if (nextChecked) _dsSelectedTabs.add(tabName);
+  else _dsSelectedTabs.delete(tabName);
+  if (chk) chk.checked = nextChecked;
+  item.classList.toggle('is-selected', nextChecked);
+  syncDsSelectionUI();
 });
 
 function incrementCodeNumber(raw) {

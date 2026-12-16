@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261216e" />
+  <link rel="stylesheet" href="/static/style.css?v=20261216f" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1280,16 +1280,44 @@
         <button type="button" id="btnDateSheetSearchClear" class="ds-search-clear hidden" title="Xóa từ khóa">×</button>
       </div>
 
+      <div class="ds-filter-row">
+        <select id="dsFilterTerm" class="ds-filter-select" title="Lọc Tab theo Nhiệm kỳ">
+          <option value="all">Tất cả nhiệm kỳ</option>
+          <option value="2020-2025">NK 2020-2025</option>
+          <option value="2015-2020">NK 2015-2020</option>
+          <option value="2010-2015">NK 2010-2015</option>
+          <option value="2005-2010">NK 2005-2010</option>
+          <option value="2000-2005">NK 2000-2005</option>
+          <option value="1995-2000">NK 1995-2000</option>
+        </select>
+        <select id="dsFilterYear" class="ds-filter-select" title="Lọc Tab theo Năm">
+          <option value="all">Tất cả năm</option>
+        </select>
+        <label class="ds-hide-chk" title="Ẩn các Tab đã có trong bảng hiện tại">
+          <input type="checkbox" id="dsHideImported" />
+          <span>Ẩn tab đã lấy</span>
+        </label>
+      </div>
+
       <div id="dateSheetColorBar" class="ds-color-bar hidden"></div>
 
       <div id="dateSheetApiTip" class="ds-api-tip hidden"></div>
 
+      <div class="ds-sel-bar">
+        <div class="ds-sel-actions">
+          <button type="button" class="btn btn-outline btn-xs" id="btnDsSelectFiltered">Chọn tất cả đang lọc (chưa lấy)</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnDsClearSelection">Bỏ chọn</button>
+        </div>
+        <span id="dsSelectedCount" class="ds-sel-count">Đã chọn: 0 tab</span>
+      </div>
+
       <div id="dateSheetList" class="ds-tab-list"></div>
 
       <div class="ds-foot">
-        <span class="ds-foot-hint">Bấm trực tiếp vào 1 Tab để tự động điền</span>
-        <div style="display:flex;gap:8px;align-items:center">
-          <button type="button" class="btn btn-primary btn-xs hidden" id="btnDsBulkMlhsGreen" title="Tự động tải hàng loạt các Tab tô màu Xanh lá (25 tab/lượt) và đổ vào Mục lục HS">📥 Nhập hàng loạt Tab xanh</button>
+        <span class="ds-foot-hint">Tích chọn nhiều Tab hoặc bấm <b>Lấy →</b> từng dòng</span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-xs" id="btnDsImportSelected" disabled>📥 Lấy 0 tab đã chọn</button>
+          <button type="button" class="btn btn-outline btn-xs hidden" id="btnDsBulkMlhsGreen" title="Tự động tải hàng loạt các Tab tô màu Xanh lá (25 tab/lượt) và đổ vào Mục lục HS">Nhập nhanh Tab xanh</button>
           <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('modalPickSheetDate')">Đóng</button>
         </div>
       </div>
@@ -1682,6 +1710,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261216e"></script>
+  <script src="/static/app.js?v=20261216f"></script>
 </body>
 </html>
