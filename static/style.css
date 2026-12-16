@@ -4117,6 +4117,15 @@ body.col-resizing, body.col-resizing * {
   gap: 5px;
   flex-wrap: wrap;
 }
+.ds-badge-cat {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #7c2d12;
+  background: #ffedd5;
+  border: 1px solid #fed7aa;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
 .ds-badge-term {
   font-size: 10.5px;
   font-weight: 700;

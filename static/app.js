@@ -3891,18 +3891,66 @@ function formatArchivalTitle(raw) {
   return String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 }
 
-function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) {
+function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, minDateStr = '', maxDateStr = '') {
   let title = formatArchivalTitle(rawTitle);
+  // Strip trailing placeholder dots/underscores/dashes
+  title = title.replace(/[\s.…_–\-]+$/, '').trim();
+
+  const letters = title.replace(/[^A-Za-zÀ-ỹ]/g, '');
+  const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
+  const isAllCaps = letters.length === 0 || (upperCount / letters.length) > 0.65;
+  const nkLabel = isAllCaps ? 'NHIỆM KỲ' : 'nhiệm kỳ';
+  const tuThangLbl = isAllCaps ? 'TỪ THÁNG' : 'từ tháng';
+  const denThangLbl = isAllCaps ? 'ĐẾN THÁNG' : 'đến tháng';
+  const pad2 = (n) => String(parseInt(n, 10)).padStart(2, '0');
+
+  // Remove empty/placeholder time range like "TỪ THÁNG ... ĐẾN THÁNG ..."
+  title = title.replace(/\s*từ\s+tháng\s+[.…_\s]+(?:đến\s+tháng\s+[.…_\s]*)?$/i, '').trim();
+
+  // Normalize existing "TỪ THÁNG M/YYYY (-|–|ĐẾN) [THÁNG] M/YYYY" or "TỪ THÁNG M NĂM YYYY (-|–|ĐẾN) [THÁNG] M NĂM YYYY"
+  const rangeNormRe = /từ\s+tháng\s+(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})\s*(?:[-–—\u2011]|đến)\s*(?:tháng\s+)?(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})/i;
+  title = title.replace(rangeNormRe, (_, m1, y1, m2, y2) => (
+    `${tuThangLbl} ${pad2(m1)}/${y1} ${denThangLbl} ${pad2(m2)}/${y2}`
+  ));
+
+  // Canonical Nhiệm kỳ placement: if missing, insert RIGHT BEFORE "TỪ THÁNG ..." if present, else append
   const term = detectTermRange(minYear, maxYear);
   const nbTerm = term ? term.replace(/[-–]/g, '\u2011') : '';
   if (nbTerm && !/nhiệm\s*kỳ|\bnk\b/i.test(title)) {
-    const letters = title.replace(/[^A-Za-zÀ-ỹ]/g, '');
-    const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
-    const isAllCaps = letters.length > 0 && (upperCount / letters.length) > 0.65;
-    const nkLabel = isAllCaps ? 'NHIỆM KỲ' : 'nhiệm kỳ';
-    title = title ? `${title} ${nkLabel} ${nbTerm}` : `Nhiệm kỳ ${nbTerm}`;
+    const tuThangRe = /từ\s+tháng\s+\d{1,2}\/\d{4}/i;
+    if (tuThangRe.test(title)) {
+      title = title.replace(tuThangRe, (match) => `${nkLabel} ${nbTerm} ${match}`);
+    } else {
+      title = title ? `${title} ${nkLabel} ${nbTerm}` : `${nkLabel} ${nbTerm}`;
+    }
   }
-  return title.replace(/\b(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
+
+  // If still missing "TỪ THÁNG MM/YYYY ĐẾN THÁNG MM/YYYY" and minDateStr/maxDateStr provided, auto-append
+  if (!/từ\s+tháng\s+\d{1,2}\/\d{4}/i.test(title) && minDateStr && maxDateStr) {
+    const parseMY = (ds) => {
+      const m = String(ds || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      return m ? { mm: m[2].padStart(2, '0'), yyyy: m[3] } : null;
+    };
+    const my1 = parseMY(minDateStr);
+    const my2 = parseMY(maxDateStr);
+    if (my1 && my2) {
+      const rangeStr = `${tuThangLbl} ${my1.mm}/${my1.yyyy} ${denThangLbl} ${my2.mm}/${my2.yyyy}`;
+      title = title ? `${title} ${rangeStr}` : rangeStr;
+    }
+  }
+
+  // Keep non-breaking hyphen in year ranges (e.g. 2020‑2025)
+  title = title.replace(/\b(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
+
+  // Automatic line breaks before NHIỆM KỲ and TỪ THÁNG (when not at start of string)
+  title = title.replace(/\s+(?=nhiệm\s*kỳ(?=$|\s))/i, '\n');
+  title = title.replace(/\s+(?=từ\s+tháng(?=$|\s))/i, '\n');
+
+  return title
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join('\n');
 }
 
 let _dsColorFilter = 'all';
@@ -4128,15 +4176,23 @@ function getAlreadyImportedTabSet(mold = currentMold) {
 function populateDateSheetFilterOptions() {
   const allSheets = gsState.sheets || [];
   const termSel = document.getElementById('dsFilterTerm');
+  const catSel = document.getElementById('dsFilterCat');
   const yearSel = document.getElementById('dsFilterYear');
   const yearSet = new Set();
   const extraTerms = new Set();
+  const catCounts = new Map();
   const baseTerms = new Set(['2020-2025', '2015-2020', '2010-2015', '2005-2010', '2000-2005', '1995-2000']);
 
   allSheets.forEach(s => {
-    const info = extractTabTermAndYears(s.name || '');
+    const nm = String(s.name || '').trim();
+    if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return;
+    const info = extractTabTermAndYears(nm);
     info.years.forEach(y => yearSet.add(y));
     if (info.term && !baseTerms.has(info.term)) extraTerms.add(info.term);
+    if (typeof reorgGetCategory === 'function') {
+      const catName = reorgGetCategory(nm).name;
+      catCounts.set(catName, (catCounts.get(catName) || 0) + 1);
+    }
   });
 
   if (termSel) {
@@ -4146,6 +4202,15 @@ function populateDateSheetFilterOptions() {
       `<option value="${esc(t)}">NK ${esc(t)}</option>`
     )).join('');
     termSel.value = [...termSel.options].some(o => o.value === prev) ? prev : 'all';
+  }
+  if (catSel) {
+    const prev = catSel.value || 'all';
+    const cats = typeof DEFAULT_REORG_CATEGORIES !== 'undefined' ? DEFAULT_REORG_CATEGORIES : [];
+    catSel.innerHTML = `<option value="all">Tất cả chủ đề</option>` + cats.map(c => {
+      const cnt = catCounts.get(c) || 0;
+      return `<option value="${esc(c)}">${esc(c)}${cnt > 0 ? ` (${cnt})` : ''}</option>`;
+    }).join('');
+    catSel.value = [...catSel.options].some(o => o.value === prev) ? prev : 'all';
   }
   if (yearSel) {
     const prev = yearSel.value || 'all';
@@ -4177,6 +4242,7 @@ function renderDateSheetPickerList() {
   if (clearBtn) clearBtn.classList.toggle('hidden', !rawQ);
 
   const termVal = document.getElementById('dsFilterTerm')?.value || 'all';
+  const catVal = document.getElementById('dsFilterCat')?.value || 'all';
   const yearVal = document.getElementById('dsFilterYear')?.value || 'all';
   const yearNum = yearVal !== 'all' ? parseInt(yearVal, 10) : 0;
   const hideImported = Boolean(document.getElementById('dsHideImported')?.checked);
@@ -4197,15 +4263,26 @@ function renderDateSheetPickerList() {
     if (_dsColorFilter !== 'all' && _dsColorFilter !== 'none' && hex !== _dsColorFilter) return false;
     if (rawQ && !name.toLowerCase().includes(qLower) && !gsNormSearch(name).includes(qNorm)) return false;
 
-    const meta = extractTabTermAndYears(name);
+    // Sync 1:1 with getBatchPrintFilteredTabs(): matchTabTermHint !== 'no' & reorgGetCategory === catVal
     if (tm) {
       const hint = matchTabTermHint(name, tStart, tEnd);
-      if (meta.term !== termVal && hint !== 'yes') return false;
+      if (hint === 'no') return false;
     }
-    if (yearNum && !meta.years.includes(yearNum)) return false;
+    if (catVal !== 'all' && typeof reorgGetCategory === 'function') {
+      if (reorgGetCategory(name).name !== catVal) return false;
+    }
+    if (yearNum) {
+      const meta = extractTabTermAndYears(name);
+      if (!meta.years.includes(yearNum)) return false;
+    }
     if (hideImported && importedTracker.isImported(name)) return false;
     return true;
   });
+
+  // Sort identically to getBatchPrintFilteredTabs() for 1:1 cross-checking
+  if (typeof extractTabSortTs === 'function') {
+    filtered.sort((a, b) => extractTabSortTs(a.name) - extractTabSortTs(b.name));
+  }
 
   _dsLastFilteredSheets = filtered;
 
@@ -4231,9 +4308,11 @@ function renderDateSheetPickerList() {
       ? `<span class="gs-color-dot" style="background:${hex}"></span>`
       : `<span class="gs-color-dot none"></span>`;
     const meta = extractTabTermAndYears(name);
+    const catName = typeof reorgGetCategory === 'function' ? reorgGetCategory(name).name : '';
     const imported = importedTracker.isImported(name);
     const checked = _dsSelectedTabs.has(name);
     const badges = [];
+    if (catName) badges.push(`<span class="ds-badge-cat">${esc(catName)}</span>`);
     if (meta.term) badges.push(`<span class="ds-badge-term">NK ${esc(meta.term)}</span>`);
     if (meta.yearLabel) badges.push(`<span class="ds-badge-year">${esc(meta.yearLabel)}</span>`);
     if (imported) badges.push(`<span class="ds-badge-imported">✓ Đã lấy</span>`);
@@ -4301,7 +4380,7 @@ function detectMlhsRetentionPeriod(title, tabName = '') {
   if (/lịch\s*trực|chữ\s*ký|giới\s*thiệu\s*chữ\s*ký|mẫu\s*chữ\s*ký/.test(txt)) {
     return '05 năm ĐG';
   }
-  if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|\bnhóm\b/.test(txt)) {
+  if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|\bnhóm\b|tiêu\s*chuẩn\s*chính\s*trị|k[ỉỷ]\s*luật/.test(txt)) {
     return '70 năm ĐG';
   }
   return 'Vĩnh viễn';
@@ -4384,7 +4463,7 @@ async function applyDatesFromSheet(tabName) {
         if (tr) tr.dataset.srcTab = tabName;
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
         if (titleEl && rawSheetTitle) {
-          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear);
+          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear, startLabel, endLabel);
           titleEl.value = filledTitle;
           autoResize(titleEl);
         }
@@ -5121,7 +5200,7 @@ async function importSelectedTabsFromModal() {
         rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
       }
       const tieuDe = (currentMold === 'mlhs' && minYear)
-        ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear)
+        ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel)
         : formatArchivalTitle(rawTitle);
       const lastPage = String(summary.last_page || '').trim();
       const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
@@ -5272,7 +5351,7 @@ async function bulkImportGreenTabsToMlhs() {
       if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
         rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
       }
-      const tieuDe = minYear ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) : rawTitle;
+      const tieuDe = minYear ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel) : formatArchivalTitle(rawTitle);
       const lastPage = String(summary.last_page || '').trim();
       const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
       const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
@@ -5347,6 +5426,7 @@ document.getElementById('btnDsImportSelected')?.addEventListener('click', import
 
 document.getElementById('inpDateSheetSearch')?.addEventListener('input', renderDateSheetPickerList);
 document.getElementById('dsFilterTerm')?.addEventListener('change', renderDateSheetPickerList);
+document.getElementById('dsFilterCat')?.addEventListener('change', renderDateSheetPickerList);
 document.getElementById('dsFilterYear')?.addEventListener('change', renderDateSheetPickerList);
 document.getElementById('dsHideImported')?.addEventListener('change', renderDateSheetPickerList);
 document.getElementById('btnDateSheetSearchClear')?.addEventListener('click', () => {
