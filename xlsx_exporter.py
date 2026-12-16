@@ -244,12 +244,13 @@ def render_xlsx_mlvb(data):
 def render_xlsx_mlhs(data):
     titles = _extract_titles(data, ['title1', 'title2', 'title3'])
     cols = data.get('columns') or [
-        {'key': 'hop', 'label': 'Hộp', 'width_pct': 7.5},
-        {'key': 'so_hoso', 'label': 'Số hồ sơ', 'width_pct': 8.5},
-        {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 41.0, 'align': 'left'},
-        {'key': 'thoi_gian', 'label': 'Thời gian bắt đầu và kết thúc', 'width_pct': 16.0},
-        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 8.5},
-        {'key': 'so_tailieu', 'label': 'Số tài liệu', 'width_pct': 8.5},
+        {'key': 'hop', 'label': 'Hộp', 'width_pct': 6.5},
+        {'key': 'so_hoso', 'label': 'Số hồ sơ', 'width_pct': 7.5},
+        {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 34.0, 'align': 'left'},
+        {'key': 'thoi_gian', 'label': 'Thời gian bắt đầu và kết thúc', 'width_pct': 14.5},
+        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 7.5},
+        {'key': 'so_tailieu', 'label': 'Số tài liệu', 'width_pct': 7.5},
+        {'key': 'thoi_han', 'label': 'Thời hạn bảo quản', 'width_pct': 12.5},
         {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 10.0},
     ]
     headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]

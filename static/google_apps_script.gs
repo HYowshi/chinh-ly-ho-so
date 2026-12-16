@@ -19,8 +19,8 @@ var MOLD_SCHEMAS = {
     keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'ban_goc_chinh', 'ban_sao', 'do_mat', 'so_trang', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
   },
   mlhs: {
-    headers: ['Hộp', 'Số hồ sơ', 'Nhiệm kỳ và tiêu đề hồ sơ', 'Thời gian bắt đầu và kết thúc', 'Số trang', 'Số tài liệu', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['Hộp', 'Số hồ sơ', 'Nhiệm kỳ và tiêu đề hồ sơ', 'Thời gian bắt đầu và kết thúc', 'Số trang', 'Số tài liệu', 'Thời hạn bảo quản', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
+    keys: ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'thoi_han', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
   },
   hop: {
     headers: ['STT', 'Nội dung hồ sơ', 'Hồ sơ (ĐVBQ)', '_row_id', '_updated_by', '_updated_at'],
@@ -184,6 +184,7 @@ function mapHeaderToKey(headerText, mold) {
     if (h.indexOf('thoi gian') >= 0 || h.indexOf('bat dau') >= 0 || h.indexOf('ngay') >= 0) return 'thoi_gian';
     if (h.indexOf('so trang') >= 0 || h === 'trang') return 'so_trang';
     if (h.indexOf('so tai lieu') >= 0 || h.indexOf('tai lieu') >= 0) return 'so_tailieu';
+    if (h.indexOf('thoi han') >= 0 || h === 'thbq' || h.indexOf('bao quan') >= 0) return 'thoi_han';
     if (h.indexOf('ghi chu') >= 0) return 'ghi_chu';
   } else if (mold === 'hop') {
     if (h.indexOf('noi dung') >= 0) return 'noi_dung';
@@ -557,7 +558,7 @@ function hideSystemColumns(sh, colMap) {
 function applyPrettyColumnWidths(sh, mold, includeSourceCol) {
   var widthsByMold = {
     mlvb: [55, 130, 105, 380, 105, 115, 80, 95, 80, 150],
-    mlhs: [64, 92, 460, 145, 80, 86, 150],
+    mlhs: [60, 86, 410, 140, 76, 82, 112, 130],
     hop: [56, 480, 150],
     bangke: [78, 86, 410, 135, 74, 96, 78, 140]
   };

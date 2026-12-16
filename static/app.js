@@ -1249,13 +1249,14 @@ const DEFAULT_COLUMNS = {
     { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
   ],
   mlhs: [
-    { key: 'hop', label: 'Hộp', width_pct: 7.5, align: 'center' },
-    { key: 'so_hoso', label: 'Số\nhồ sơ', width_pct: 8.5, align: 'center' },
-    { key: 'tieu_de', label: 'Nhiệm kỳ và tiêu đề hồ sơ', width_pct: 41.0, align: 'left' },
-    { key: 'thoi_gian', label: 'Thời gian\nbắt đầu và\nkết thúc', width_pct: 16.0, align: 'center' },
-    { key: 'so_trang', label: 'Số\ntrang', width_pct: 8.5, align: 'center' },
-    { key: 'so_tailieu', label: 'Số\ntài liệu', width_pct: 8.5, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 10.0, align: 'center' },
+    { key: 'hop', label: 'Hộp', width_pct: 6.5, align: 'center' },
+    { key: 'so_hoso', label: 'Số\nhồ sơ', width_pct: 7.5, align: 'center' },
+    { key: 'tieu_de', label: 'Nhiệm kỳ và tiêu đề hồ sơ', width_pct: 36.0, align: 'left' },
+    { key: 'thoi_gian', label: 'Thời gian\nbắt đầu và\nkết thúc', width_pct: 14.5, align: 'center' },
+    { key: 'so_trang', label: 'Số\ntrang', width_pct: 7.5, align: 'center' },
+    { key: 'so_tailieu', label: 'Số\ntài liệu', width_pct: 7.5, align: 'center' },
+    { key: 'thoi_han', label: 'Thời hạn\nbảo quản', width_pct: 11.5, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 9.0, align: 'center' },
   ],
   hop: [
     { key: 'stt', label: 'STT', width_pct: 12, align: 'center', is_stt: true },
@@ -2379,7 +2380,80 @@ function readMlvbRow(tr) {
   return readRowWithStyles(tr);
 }
 
-// ---- KHUÔN 8: MỤC LỤC HỒ SƠ (7 CỘT) ----
+// ---- KHUÔN 8: MỤC LỤC HỒ SƠ (8 CỘT) ----
+const MLHS_RETENTION_PRESETS = [
+  'Vĩnh viễn',
+  '70 năm ĐG',
+  '20 năm ĐG',
+  '10 năm ĐG',
+  '05 năm ĐG',
+  '01 năm ĐG',
+];
+let _mlhsRetTargetEl = null;
+
+function ensureMlhsRetentionPopup() {
+  let pop = document.getElementById('mlhsRetentionPopup');
+  if (!pop) {
+    pop = document.createElement('div');
+    pop.id = 'mlhsRetentionPopup';
+    pop.className = 'mlhs-ret-popup no-print hidden';
+    pop.setAttribute('role', 'listbox');
+    document.body.appendChild(pop);
+    document.addEventListener('mousedown', (e) => {
+      if (pop.classList.contains('hidden')) return;
+      if (e.target.closest('#mlhsRetentionPopup')) return;
+      if (_mlhsRetTargetEl && e.target === _mlhsRetTargetEl) return;
+      closeMlhsRetentionPopup();
+    });
+    window.addEventListener('scroll', closeMlhsRetentionPopup, true);
+    window.addEventListener('resize', closeMlhsRetentionPopup);
+  }
+  return pop;
+}
+
+function closeMlhsRetentionPopup() {
+  const pop = document.getElementById('mlhsRetentionPopup');
+  if (pop) pop.classList.add('hidden');
+  _mlhsRetTargetEl = null;
+}
+
+function openMlhsRetentionPopup(ta) {
+  if (!ta || currentMold !== 'mlhs') return;
+  const pop = ensureMlhsRetentionPopup();
+  _mlhsRetTargetEl = ta;
+  const curVal = String(ta.value || '').trim().toLowerCase();
+  pop.innerHTML = `<div class="mlhs-ret-title">Thời hạn bảo quản</div>` + MLHS_RETENTION_PRESETS.map(opt => {
+    const isAct = curVal === opt.toLowerCase();
+    return `<button type="button" class="mlhs-ret-opt${isAct ? ' active' : ''}" data-val="${esc(opt)}"><span>${esc(opt)}</span>${isAct ? '<span>✓</span>' : ''}</button>`;
+  }).join('');
+  pop.querySelectorAll('.mlhs-ret-opt').forEach(btn => {
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      if (!_mlhsRetTargetEl) return;
+      const val = btn.dataset.val || '';
+      if (_mlhsRetTargetEl.value !== val) {
+        recordSnapshot(true);
+        _mlhsRetTargetEl.value = val;
+        autoResize(_mlhsRetTargetEl);
+        saveLocal();
+        recordSnapshot(true);
+      }
+      closeMlhsRetentionPopup();
+    });
+  });
+  pop.classList.remove('hidden');
+  const rect = ta.getBoundingClientRect();
+  const popH = pop.offsetHeight || 220;
+  const popW = pop.offsetWidth || 156;
+  const topBelow = rect.bottom + 4;
+  const top = (topBelow + popH <= window.innerHeight - 8)
+    ? topBelow
+    : Math.max(8, rect.top - popH - 4);
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+}
+
 function addMlhsRow(data = {}, focus = false, targetParent = null) {
   const tbody = document.getElementById('mlhsBody');
   const cols = tableColumns.mlhs;
@@ -2417,6 +2491,19 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
           autoResize(ta);
           saveLocal();
         }
+      });
+    } else if (k === 'thoi_han') {
+      ta.addEventListener('focus', () => openMlhsRetentionPopup(ta));
+      ta.addEventListener('click', () => openMlhsRetentionPopup(ta));
+      ta.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeMlhsRetentionPopup();
+      });
+      ta.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (_mlhsRetTargetEl === ta && document.activeElement !== ta) {
+            closeMlhsRetentionPopup();
+          }
+        }, 120);
       });
     }
   });
@@ -2918,9 +3005,18 @@ function applyPayload(mold, data) {
     renumberMlvbs();
     batchAutoResize(tbody);
   } else if (mold === 'mlhs') {
-    tableColumns.mlhs = (data.columns && data.columns.length)
+    let mlhsCols = (data.columns && data.columns.length)
       ? JSON.parse(JSON.stringify(data.columns))
       : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlhs));
+    // Backward compatibility: auto-inject "Thời hạn bảo quản" (thoi_han) right before ghi_chu for legacy 7-col payloads
+    if (!mlhsCols.some(c => c.key === 'thoi_han')) {
+      const thCol = { key: 'thoi_han', label: 'Thời hạn\nbảo quản', width_pct: 11.5, align: 'center' };
+      const gcIdx = mlhsCols.findIndex(c => c.key === 'ghi_chu');
+      if (gcIdx >= 0) mlhsCols.splice(gcIdx, 0, thCol);
+      else mlhsCols.push(thCol);
+      rebalanceColumnWidths(mlhsCols);
+    }
+    tableColumns.mlhs = mlhsCols;
     renderTableHead('mlhs');
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 14, align: 'center' },
@@ -3887,6 +3983,57 @@ function renderDateSheetPickerList() {
   }).join('');
 }
 
+function extractLastPageFromCell(rawPg) {
+  const s = String(rawPg ?? '').trim();
+  if (!s) return '';
+  if (s.includes('/')) {
+    const afterSlash = s.slice(s.lastIndexOf('/') + 1).trim();
+    const afterNums = afterSlash.match(/\d+/g);
+    if (afterNums && afterNums.length) return String(parseInt(afterNums[afterNums.length - 1], 10));
+  }
+  const nums = s.match(/\d+/g);
+  return (nums && nums.length) ? String(parseInt(nums[nums.length - 1], 10)) : '';
+}
+
+function extractSheetPageAndDocMetrics(rows) {
+  const dataRows = (Array.isArray(rows) ? rows : []).filter(r => {
+    if (!r || r.is_group) return false;
+    if (typeof bpIsColIdxRow === 'function' && bpIsColIdxRow(r)) return false;
+    return Object.entries(r).some(([k, v]) => !k.startsWith('_') && String(v ?? '').trim() !== '');
+  });
+  let lastPage = '';
+  for (let i = dataRows.length - 1; i >= 0; i--) {
+    const r = dataRows[i];
+    const pg = extractLastPageFromCell(r.so_trang ?? r.trang_so ?? r.so_to ?? '');
+    if (pg) { lastPage = pg; break; }
+  }
+  let lastStt = '';
+  for (let i = dataRows.length - 1; i >= 0; i--) {
+    const rawStt = String(dataRows[i].stt ?? '').trim();
+    if (!rawStt) continue;
+    const m = rawStt.match(/\d+/g);
+    if (m && m.length) {
+      lastStt = String(parseInt(m[m.length - 1], 10));
+      break;
+    }
+  }
+  if (!lastStt && dataRows.length > 0) {
+    lastStt = String(dataRows.length);
+  }
+  return { dataRows, lastPage, lastStt };
+}
+
+function detectMlhsRetentionPeriod(title, tabName = '') {
+  const txt = `${title || ''} ${tabName || ''}`.normalize('NFC').toLowerCase();
+  if (/lịch\s*trực|chữ\s*ký|giới\s*thiệu\s*chữ\s*ký|mẫu\s*chữ\s*ký/.test(txt)) {
+    return '05 năm ĐG';
+  }
+  if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|\bnhóm\b/.test(txt)) {
+    return '70 năm ĐG';
+  }
+  return 'Vĩnh viễn';
+}
+
 async function applyDatesFromSheet(tabName) {
   if (_dsPickBusy) return;
   _dsPickBusy = true;
@@ -3904,20 +4051,12 @@ async function applyDatesFromSheet(tabName) {
     });
     dsSetLoadingStep(2, 68, 'Đang quét mốc ngày sớm nhất & muộn nhất...', false);
     const rows = (data.payload && Array.isArray(data.payload.rows)) ? data.payload.rows : [];
+    const { dataRows, lastPage, lastStt } = extractSheetPageAndDocMetrics(rows);
     const allDates = [];
-    let sumSoTrang = 0;
-    rows.forEach(r => {
-      if (!r || r.is_group) return;
+    dataRows.forEach(r => {
       const raw = r.ngay_thang || r.ngay || r.thoi_gian || '';
       extractDatesFromCellText(raw).forEach(d => allDates.push(d));
-      // Sum purely from Số trang (r.so_trang, NEVER tong_trang and NEVER multiplied by so_ban)
-      const rawPg = (r.so_trang !== undefined && r.so_trang !== null && String(r.so_trang).trim() !== '')
-        ? r.so_trang
-        : r.so_to;
-      const pm = String(rawPg || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
-      if (pm) sumSoTrang += parseFloat(pm[0]);
     });
-    sumSoTrang = Math.round(sumSoTrang * 100) / 100;
     if (!allDates.length) {
       dsHideLoading();
       if (statusEl) {
@@ -3954,7 +4093,7 @@ async function applyDatesFromSheet(tabName) {
       _datePickTargetEl.value = formattedDate;
       autoResize(_datePickTargetEl);
 
-      // On Mục lục HS: also auto-fill "Nhiệm kỳ và tiêu đề hồ sơ" (tieu_de) with formatted title + detected term!
+      // On Mục lục HS: auto-fill Tiêu đề + Nhiệm kỳ, Số trang (cuối Trang số / sau '/'), Số tài liệu (cuối STT), Thời hạn bảo quản
       if (currentMold === 'mlhs') {
         const tr = _datePickTargetEl.closest('tr');
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
@@ -3962,6 +4101,21 @@ async function applyDatesFromSheet(tabName) {
           filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minD.year, maxD.year);
           titleEl.value = filledTitle;
           autoResize(titleEl);
+        }
+        const trangEl = tr?.querySelector('[data-k="so_trang"]');
+        if (trangEl && lastPage) {
+          trangEl.value = padTwoDigit(lastPage);
+          autoResize(trangEl);
+        }
+        const tlEl = tr?.querySelector('[data-k="so_tailieu"]');
+        if (tlEl && lastStt) {
+          tlEl.value = padTwoDigit(lastStt);
+          autoResize(tlEl);
+        }
+        const thEl = tr?.querySelector('[data-k="thoi_han"]');
+        if (thEl && !String(thEl.value || '').trim()) {
+          thEl.value = detectMlhsRetentionPeriod(rawSheetTitle, tabName);
+          autoResize(thEl);
         }
       }
 
@@ -3975,10 +4129,13 @@ async function applyDatesFromSheet(tabName) {
     closeModal('modalPickSheetDate');
     if (_datePickTargetEl) {
       _datePickTargetEl.focus();
+      const extraMeta = (currentMold === 'mlhs' && (lastPage || lastStt))
+        ? ` · ${lastPage ? padTwoDigit(lastPage) + ' trang' : ''}${lastPage && lastStt ? ', ' : ''}${lastStt ? padTwoDigit(lastStt) + ' tài liệu' : ''}`
+        : '';
       toast(
         filledTitle
-          ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} - ${maxD.label}!`
-          : `Đã điền ngày từ "${tabName}": ${minD.label} - ${maxD.label} (${allDates.length} mốc ngày)!`
+          ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} - ${maxD.label}${extraMeta}!`
+          : `Đã điền ngày từ "${tabName}": ${minD.label} - ${maxD.label} (${allDates.length} mốc ngày)${extraMeta}!`
       );
     }
   } catch (err) {
@@ -4342,12 +4499,7 @@ async function bulkImportFromSheetToBangke() {
         let lastTrangSo = '';
         let lastMatTrangSo = '';
 
-        const extractLastPageNum = (r) => {
-          const rawPg = String(r.so_trang ?? r.trang_so ?? r.so_to ?? '').trim();
-          if (!rawPg) return '';
-          const nums = rawPg.match(/\d+/g);
-          return (nums && nums.length) ? String(parseInt(nums[nums.length - 1], 10)) : '';
-        };
+        const extractLastPageNum = (r) => extractLastPageFromCell(r.so_trang ?? r.trang_so ?? r.so_to ?? '');
 
         dataRows.forEach(r => {
           const rawDate = r.ngay_thang || r.ngay || r.thoi_gian || '';
@@ -4617,13 +4769,13 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
   if (statusEl) {
     statusEl.classList.remove('err');
     statusEl.innerHTML = currentMold === 'mlhs'
-      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b> và <b>Ngày bắt đầu - Ngày kết thúc</b>.'
+      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b>, <b>Ngày BĐ - KT</b>, <b>Số trang</b>, <b>Số tài liệu</b> &amp; <b>Thời hạn BQ</b>.'
       : 'Chọn 1 Tab — tự quét ngày sớm nhất &amp; muộn nhất rồi điền dạng <b>dd/mm/yyyy - dd/mm/yyyy</b>.';
   }
   const chipsEl = document.getElementById('dateSheetAutoChips');
   if (chipsEl) {
     chipsEl.innerHTML = currentMold === 'mlhs'
-      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span><span class="ds-chip">📝 Tiêu đề &amp; Nhiệm kỳ</span>'
+      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - KT</span><span class="ds-chip">📝 Tiêu đề &amp; NK</span><span class="ds-chip">📄 Số trang</span><span class="ds-chip">📑 Số TL</span><span class="ds-chip">⏳ Thời hạn BQ</span>'
       : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span>';
   }
   renderDateSheetColorBar();

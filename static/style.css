@@ -1244,6 +1244,59 @@ body {
 .mlhs-table tbody td:nth-child(3) {
   vertical-align: top;
 }
+.mlhs-ret-popup {
+  position: fixed;
+  z-index: 1200;
+  min-width: 148px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mlhs-ret-popup.hidden {
+  display: none !important;
+}
+.mlhs-ret-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+  padding: 3px 8px 4px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 2px;
+}
+.mlhs-ret-opt {
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mlhs-ret-opt:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.mlhs-ret-opt.active {
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+@media print {
+  .mlhs-ret-popup { display: none !important; }
+}
 .tag-mlhs { background: #e0f2fe; color: #0369a1; }
 .word-table th {
   text-align: center;

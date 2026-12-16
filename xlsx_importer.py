@@ -215,6 +215,8 @@ def _map_header_to_key(header_text, mold):
             return 'so_trang'
         if 'so tai lieu' in h or 'tai lieu' in h or 'so vb' in h:
             return 'so_tailieu'
+        if 'thoi han' in h or h == 'thbq' or 'bao quan' in h:
+            return 'thoi_han'
         if 'ghi chu' in h:
             return 'ghi_chu'
 
@@ -318,13 +320,17 @@ def _parse_matrix_to_mold(matrix, mold='mlvb', extra_titles=None):
         header_row_idx = -1
         default_keys = {
             'mlvb': ['stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'ghi_chu'],
-            'mlhs': ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'ghi_chu'],
+            'mlhs': ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'thoi_han', 'ghi_chu'],
             'hop': ['stt', 'noi_dung', 'so_dvbq'],
             'bangke': ['so_dvbq', 'ten_dvbq', 'ngay', 'so_to', 'thoi_han', 'so_hop', 'ghi_chu'],
         }[mold]
         first_non_empty = next((r for r in matrix if any(r)), [])
         if mold == 'mlvb' and first_non_empty and len(first_non_empty) == 7 and not re.match(r'^\d+\.?$', first_non_empty[0]):
             default_keys = default_keys[1:]
+        elif mold == 'mlhs':
+            max_cols = max((len(r) for r in matrix if any(r)), default=0)
+            if max_cols <= 7:
+                default_keys = ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'ghi_chu']
         best_col_map = {i: k for i, k in enumerate(default_keys)}
 
     start_row = header_row_idx + 1

@@ -869,15 +869,16 @@ def render_mlvb_batch(data):
 
 
 # ==============================================================================
-# KHUÔN 8: MỤC LỤC HỒ SƠ (7 CỘT, HEADER NỀN XANH NHẠT #E9EFF7)
+# KHUÔN 8: MỤC LỤC HỒ SƠ (8 CỘT, HEADER NỀN XANH NHẠT #E9EFF7)
 # ==============================================================================
 DEFAULT_MLHS_COLS = [
-    {'key': 'hop', 'label': 'Hộp', 'width_pct': 7.5, 'align': 'center'},
-    {'key': 'so_hoso', 'label': 'Số\nhồ sơ', 'width_pct': 8.5, 'align': 'center'},
-    {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 41.0, 'align': 'left'},
-    {'key': 'thoi_gian', 'label': 'Thời gian\nbắt đầu và\nkết thúc', 'width_pct': 16.0, 'align': 'center'},
-    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 8.5, 'align': 'center'},
-    {'key': 'so_tailieu', 'label': 'Số\ntài liệu', 'width_pct': 8.5, 'align': 'center'},
+    {'key': 'hop', 'label': 'Hộp', 'width_pct': 6.5, 'align': 'center'},
+    {'key': 'so_hoso', 'label': 'Số\nhồ sơ', 'width_pct': 7.5, 'align': 'center'},
+    {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 34.0, 'align': 'left'},
+    {'key': 'thoi_gian', 'label': 'Thời gian\nbắt đầu và\nkết thúc', 'width_pct': 14.5, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 7.5, 'align': 'center'},
+    {'key': 'so_tailieu', 'label': 'Số\ntài liệu', 'width_pct': 7.5, 'align': 'center'},
+    {'key': 'thoi_han', 'label': 'Thời hạn\nbảo quản', 'width_pct': 12.5, 'align': 'center'},
     {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 10.0, 'align': 'center'},
 ]
 
