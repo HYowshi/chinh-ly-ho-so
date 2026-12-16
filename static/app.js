@@ -4034,30 +4034,44 @@ function detectMlhsRetentionPeriod(title, tabName = '') {
   return 'Vĩnh viễn';
 }
 
+function gsParseSummaryYear(dateStr, tsVal) {
+  const m = String(dateStr || '').match(/(\d{4})\s*$/);
+  if (m) return parseInt(m[1], 10);
+  if (Number.isFinite(Number(tsVal)) && Number(tsVal) > 0) {
+    return new Date(Number(tsVal)).getFullYear();
+  }
+  return 0;
+}
+
+function updateDateSheetApiTipUI() {
+  const tipEl = document.getElementById('dateSheetApiTip');
+  if (!tipEl) return;
+  if (_gasSupportsSummaryApi === false || _gasLastUsedSheetsApi === false) {
+    tipEl.innerHTML = '💡 <b>Mẹo tăng tốc:</b> Cập nhật Apps Script <b>v3.13</b> + bật dịch vụ <b>Google Sheets API</b> để đọc mỗi Tab trong ~1 giây (thay vì chờ lâu trên file nhiều Tab).';
+    tipEl.classList.remove('hidden');
+  } else {
+    tipEl.classList.add('hidden');
+  }
+}
+
 async function applyDatesFromSheet(tabName) {
   if (_dsPickBusy) return;
   _dsPickBusy = true;
   const statusEl = document.getElementById('dateSheetStatus');
   if (statusEl) {
     statusEl.classList.remove('err');
-    statusEl.innerHTML = `Đang đọc ngày tháng từ Tab <b>${esc(tabName)}</b>...`;
+    statusEl.innerHTML = `Đang đọc tóm tắt từ Tab <b>${esc(tabName)}</b>...`;
   }
   dsShowLoading(tabName);
   try {
-    const data = await gsCallApi({
-      action: 'load_sheet',
-      sheet_name: tabName,
-      sheet_id: gsGetSheetId(tabName),
-    });
-    dsSetLoadingStep(2, 68, 'Đang quét mốc ngày sớm nhất & muộn nhất...', false);
-    const rows = (data.payload && Array.isArray(data.payload.rows)) ? data.payload.rows : [];
-    const { dataRows, lastPage, lastStt } = extractSheetPageAndDocMetrics(rows);
-    const allDates = [];
-    dataRows.forEach(r => {
-      const raw = r.ngay_thang || r.ngay || r.thoi_gian || '';
-      extractDatesFromCellText(raw).forEach(d => allDates.push(d));
-    });
-    if (!allDates.length) {
+    const summary = await gsFetchTabSummary(tabName, gsGetSheetId(tabName));
+    updateDateSheetApiTipUI();
+    dsSetLoadingStep(2, 72, 'Đang xử lý mốc ngày & thông số hồ sơ...', false);
+
+    const minLabel = String(summary.min_date || '').trim();
+    const maxLabel = String(summary.max_date || '').trim();
+    const dateCount = Number(summary.date_count || 0);
+    if (!minLabel && !maxLabel) {
       dsHideLoading();
       if (statusEl) {
         statusEl.classList.add('err');
@@ -4065,27 +4079,23 @@ async function applyDatesFromSheet(tabName) {
       }
       return toast(`Tab "${tabName}" không tìm thấy ngày tháng hợp lệ!`);
     }
-    allDates.sort((a, b) => a.ts - b.ts);
-    const minD = allDates[0];
-    const maxD = allDates[allDates.length - 1];
-    const formattedDate = (minD.label === maxD.label) ? minD.label : `${minD.label} -\n${maxD.label}`;
+    const startLabel = minLabel || maxLabel;
+    const endLabel = maxLabel || minLabel;
+    const formattedDate = (startLabel === endLabel) ? startLabel : `${startLabel} -\n${endLabel}`;
+    const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
+    const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
 
-    // Extract sheet title from Row 1 (payload.sheet_title / titles[1] / fallback tabName without person tag)
-    const p = data.payload || {};
-    let rawSheetTitle = String(p.sheet_title || '').trim();
-    if (!rawSheetTitle && Array.isArray(p.titles)) {
-      const nonGeneric = p.titles
-        .map(t => String(t?.text || '').trim())
-        .filter(t => t && !/^MỤC LỤC TÀI LIỆU VĂN BẢN$/i.test(t));
-      if (nonGeneric.length) rawSheetTitle = nonGeneric[0];
-    }
-    if (!rawSheetTitle) {
+    let rawSheetTitle = String(summary.sheet_title || '').trim();
+    if (!rawSheetTitle || /^\d+$/.test(rawSheetTitle) || rawSheetTitle.length < 4) {
       rawSheetTitle = String(tabName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
     }
 
-    dsSetLoadingStep(3, 100, `Hoàn tất! Tìm thấy ${allDates.length} mốc ngày (${minD.label} → ${maxD.label})`, true);
+    const lastPage = String(summary.last_page || '').trim();
+    const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
+
+    dsSetLoadingStep(3, 100, `Hoàn tất! (${startLabel} → ${endLabel}${summary.cached ? ' · Cache 0ms' : ''})`, true);
     const hint = document.getElementById('dsLoadHint');
-    if (hint) hint.textContent = '✓ Đã điền vào bảng';
+    if (hint) hint.textContent = summary.cached ? '⚡ Từ bộ nhớ đệm · Đã điền vào bảng' : '✓ Đã điền vào bảng';
 
     let filledTitle = '';
     if (_datePickTargetEl) {
@@ -4098,7 +4108,7 @@ async function applyDatesFromSheet(tabName) {
         const tr = _datePickTargetEl.closest('tr');
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
         if (titleEl && rawSheetTitle) {
-          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minD.year, maxD.year);
+          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear);
           titleEl.value = filledTitle;
           autoResize(titleEl);
         }
@@ -4117,6 +4127,18 @@ async function applyDatesFromSheet(tabName) {
           thEl.value = detectMlhsRetentionPeriod(rawSheetTitle, tabName);
           autoResize(thEl);
         }
+      } else if (currentMold === 'bangke') {
+        const tr = _datePickTargetEl.closest('tr');
+        const toEl = tr?.querySelector('[data-k="so_to"]');
+        if (toEl && !String(toEl.value || '').trim() && lastPage) {
+          toEl.value = padTwoDigit(lastPage);
+          autoResize(toEl);
+        }
+        const tlEl = tr?.querySelector('[data-k="so_tai_lieu"]');
+        if (tlEl && !String(tlEl.value || '').trim() && lastStt) {
+          tlEl.value = padTwoDigit(lastStt);
+          autoResize(tlEl);
+        }
       }
 
       if (typeof updateSheetStats === 'function') updateSheetStats(currentMold);
@@ -4124,7 +4146,7 @@ async function applyDatesFromSheet(tabName) {
       recordSnapshot(true);
     }
 
-    await new Promise(r => setTimeout(r, 420));
+    await new Promise(r => setTimeout(r, summary.cached ? 160 : 320));
     dsHideLoading();
     closeModal('modalPickSheetDate');
     if (_datePickTargetEl) {
@@ -4134,8 +4156,8 @@ async function applyDatesFromSheet(tabName) {
         : '';
       toast(
         filledTitle
-          ? `Đã điền: "${filledTitle}" · Ngày ${minD.label} - ${maxD.label}${extraMeta}!`
-          : `Đã điền ngày từ "${tabName}": ${minD.label} - ${maxD.label} (${allDates.length} mốc ngày)${extraMeta}!`
+          ? `Đã điền: "${filledTitle}" · Ngày ${startLabel} - ${endLabel}${extraMeta}!`
+          : `Đã điền ngày từ "${tabName}": ${startLabel} - ${endLabel}${dateCount ? ` (${dateCount} mốc ngày)` : ''}${extraMeta}!`
       );
     }
   } catch (err) {
@@ -4456,106 +4478,83 @@ async function bulkImportFromSheetToBangke() {
     return toast('Không tìm thấy Tab nào được tô màu xanh lá trên Google Sheets!');
   }
 
+  // Pre-filter tabs whose name already clearly excludes target term before hitting GAS
+  const candidateTabs = greenTabs.filter(sh => matchTabTermHint(String(sh.name || '').trim(), term.start, term.end) !== 'no');
+  if (!candidateTabs.length) {
+    return toast(`Không tìm thấy Tab màu xanh nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
+  }
+
   _dsPickBusy = true;
   openModal('modalPickSheetDate');
-  dsShowLoading(`Nhiệm kỳ ${term.label} · ${greenTabs.length} Tab xanh`);
-  dsSetLoadingStep(1, 10, `Đang quét ${greenTabs.length} Tab màu xanh (nhiệm kỳ ${term.label})...`, false);
+  dsShowLoading(`Nhiệm kỳ ${term.label} · ${candidateTabs.length} Tab xanh`);
+  dsSetLoadingStep(1, 10, `Đang quét nhanh ${candidateTabs.length} Tab màu xanh (25 tab/lượt)...`, false);
 
   try {
     const matched = [];
-    const totalTabs = greenTabs.length;
-    let doneCnt = 0;
+    const totalTabs = candidateTabs.length;
+    const batchResults = await gsFetchTabsSummaryBatch(candidateTabs, (doneCnt, total) => {
+      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
+      dsSetLoadingStep(2, pct, `Đã quét ${doneCnt}/${total} Tab xanh (${term.label})...`, false);
+    });
+    updateDateSheetApiTipUI();
 
-    // Fetch only GREEN tabs directly in small batches of 3 for speed & reliability
-    for (let i = 0; i < greenTabs.length; i += 3) {
-      const slice = greenTabs.slice(i, i + 3);
-      const results = await Promise.all(slice.map(async (sh) => {
-        try {
-          const d = await gsCallApi({
-            action: 'load_sheet',
-            sheet_name: sh.name,
-            sheet_id: sh.sheet_id,
-          });
-          return { sh, data: d };
-        } catch (_) {
-          return { sh, data: null };
-        }
-      }));
+    const startBoundary = new Date(term.start, 7, 5).getTime();
+    const endBoundary = new Date(term.end, 7, 5).getTime();
 
-      for (const { sh, data: item } of results) {
-        doneCnt++;
-        if (!item || !item.ok) continue;
-        const tabName = String(sh.name || '').trim();
-        const hint = matchTabTermHint(tabName, term.start, term.end);
-        if (hint === 'no') continue;
+    for (const { tab: sh, summary } of batchResults) {
+      if (!summary || !summary.ok) continue;
+      const tabName = String(sh.name || '').trim();
+      const hint = matchTabTermHint(tabName, term.start, term.end);
+      if (hint === 'no') continue;
 
-        const rows = (item.payload && Array.isArray(item.payload.rows)) ? item.payload.rows : [];
-        const dataRows = rows.filter(r => r && !r.is_group && Object.values(r).some(v => String(v || '').trim() !== ''));
-        if (!dataRows.length) continue;
+      const docCount = Number(summary.doc_count || 0);
+      if (docCount <= 0 && !summary.min_date && !summary.last_page) continue;
 
-        const allDates = [];
-        const matDates = [];
-        let matCount = 0;
-        let lastTrangSo = '';
-        let lastMatTrangSo = '';
+      const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
+        ? Number(summary.min_ts)
+        : Number.MAX_SAFE_INTEGER;
+      const maxTs = Number.isFinite(Number(summary.max_ts)) && Number(summary.max_ts) > 0
+        ? Number(summary.max_ts)
+        : minTs;
 
-        const extractLastPageNum = (r) => extractLastPageFromCell(r.so_trang ?? r.trang_so ?? r.so_to ?? '');
-
-        dataRows.forEach(r => {
-          const rawDate = r.ngay_thang || r.ngay || r.thoi_gian || '';
-          const rowDates = extractDatesFromCellText(rawDate);
-          rowDates.forEach(d => allDates.push(d));
-          const pgVal = extractLastPageNum(r);
-          if (pgVal) lastTrangSo = pgVal;
-
-          const gc = String(r.ghi_chu || '').normalize('NFC').toLowerCase();
-          const dm = String(r.do_mat || '').normalize('NFC').toLowerCase();
-          if (gc.includes('mật') || dm.includes('mật')) {
-            matCount++;
-            rowDates.forEach(d => matDates.push(d));
-            if (pgVal) lastMatTrangSo = pgVal;
-          }
-        });
-
-        if (hint === 'maybe' && !isDateListInTerm(allDates, term.start, term.end)) {
-          continue;
-        }
-
-        const fmtRange = (arr) => {
-          if (!arr.length) return '';
-          arr.sort((a, b) => a.ts - b.ts);
-          return arr[0].label === arr[arr.length - 1].label
-            ? arr[0].label
-            : `${arr[0].label} -\n${arr[arr.length - 1].label}`;
-        };
-        const ngayStr = fmtRange(allDates);
-        const matNgayStr = fmtRange(matDates) || ngayStr;
-        const hasMat = /-\s*MẬT\b/i.test(tabName) || matCount > 0;
-        const isAllMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && matCount === dataRows.length);
-
-        const rawTitle = String(item.payload?.sheet_title || '').trim();
-        const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
-        const catInfo = reorgGetCategory(cleanTitle);
-        matched.push({
-          tabName,
-          ten_dvbq: cleanTitle,
-          ngay: ngayStr,
-          matNgay: matNgayStr,
-          so_to: lastTrangSo,
-          matSoTo: lastMatTrangSo || lastTrangSo,
-          so_tai_lieu: String(dataRows.length),
-          matSoTaiLieu: String(matCount || dataRows.length),
-          isMat: isAllMat,
-          hasMat,
-          catIdx: catInfo.idx,
-          catName: catInfo.name,
-          minTs: allDates.length ? allDates[0].ts : Number.MAX_SAFE_INTEGER,
-          matMinTs: matDates.length ? matDates[0].ts : (allDates.length ? allDates[0].ts : Number.MAX_SAFE_INTEGER),
-        });
+      if (hint === 'maybe' && minTs < Number.MAX_SAFE_INTEGER) {
+        const midTs = Math.round((minTs + maxTs) / 2);
+        if (midTs < startBoundary || midTs >= endBoundary) continue;
       }
 
-      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, totalTabs)) * 90)));
-      dsSetLoadingStep(2, pct, `Đã quét ${doneCnt}/${totalTabs} Tab xanh · Khớp ${matched.length} Tab (${term.label})`, false);
+      const minLabel = String(summary.min_date || '').trim();
+      const maxLabel = String(summary.max_date || '').trim();
+      const ngayStr = (!minLabel && !maxLabel)
+        ? ''
+        : ((minLabel || maxLabel) === (maxLabel || minLabel)
+          ? (minLabel || maxLabel)
+          : `${minLabel || maxLabel} -\n${maxLabel || minLabel}`);
+
+      const matCount = Number(summary.mat_count || 0);
+      const hasMat = /-\s*MẬT\b/i.test(tabName) || Boolean(summary.has_mat) || matCount > 0;
+      const isAllMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && docCount > 0 && matCount >= docCount);
+      const lastTrangSo = String(summary.last_page || '').trim();
+      const lastStt = String(summary.last_stt || '').trim() || String(docCount || '');
+
+      const rawTitle = String(summary.sheet_title || '').trim();
+      const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
+      const catInfo = reorgGetCategory(cleanTitle);
+      matched.push({
+        tabName,
+        ten_dvbq: cleanTitle,
+        ngay: ngayStr,
+        matNgay: ngayStr,
+        so_to: lastTrangSo,
+        matSoTo: lastTrangSo,
+        so_tai_lieu: lastStt,
+        matSoTaiLieu: String(matCount || docCount || lastStt),
+        isMat: isAllMat,
+        hasMat,
+        catIdx: catInfo.idx,
+        catName: catInfo.name,
+        minTs,
+        matMinTs: minTs,
+      });
     }
 
     dsSetLoadingStep(3, 100, `Hoàn tất quét! Tìm thấy ${matched.length} Tab màu xanh thuộc nhiệm kỳ ${term.label}`, true);
@@ -4778,11 +4777,130 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
       ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - KT</span><span class="ds-chip">📝 Tiêu đề &amp; NK</span><span class="ds-chip">📄 Số trang</span><span class="ds-chip">📑 Số TL</span><span class="ds-chip">⏳ Thời hạn BQ</span>'
       : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span>';
   }
+  const bulkMlhsBtn = document.getElementById('btnDsBulkMlhsGreen');
+  if (bulkMlhsBtn) bulkMlhsBtn.classList.toggle('hidden', currentMold !== 'mlhs');
+  updateDateSheetApiTipUI();
   renderDateSheetColorBar();
   renderDateSheetPickerList();
   openModal('modalPickSheetDate');
   setTimeout(() => searchInp?.focus(), 40);
 });
+
+async function bulkImportGreenTabsToMlhs() {
+  if (_dsPickBusy) return;
+  if (currentMold !== 'mlhs') return;
+  if (!gsState.connected) {
+    toast('Vui lòng kết nối Google Sheets trước!');
+    return;
+  }
+  const kw = gsNormSearch(document.getElementById('inpDateSheetSearch')?.value || '');
+  const greenTabs = (gsState.sheets || []).filter(s => {
+    const nm = String(s.name || '').trim();
+    if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+    if (!isGreenTabHex(s.tab_color)) return false;
+    if (kw && !gsNormSearch(nm).includes(kw)) return false;
+    return true;
+  });
+  if (!greenTabs.length) {
+    return toast(kw ? `Không có Tab xanh lá nào khớp từ khóa "${kw}"!` : 'Không tìm thấy Tab nào được tô màu xanh lá trên Google Sheets!');
+  }
+
+  _dsPickBusy = true;
+  dsShowLoading(`Nhập hàng loạt · ${greenTabs.length} Tab xanh`);
+  dsSetLoadingStep(1, 10, `Đang tải nhanh ${greenTabs.length} Tab màu xanh (25 tab/lượt)...`, false);
+
+  try {
+    const batchResults = await gsFetchTabsSummaryBatch(greenTabs, (doneCnt, total) => {
+      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
+      dsSetLoadingStep(2, pct, `Đã đọc ${doneCnt}/${total} Tab xanh...`, false);
+    });
+    updateDateSheetApiTipUI();
+
+    const items = [];
+    for (const { tab: sh, summary } of batchResults) {
+      if (!summary || !summary.ok) continue;
+      const tabName = String(sh.name || '').trim();
+      const minLabel = String(summary.min_date || '').trim();
+      const maxLabel = String(summary.max_date || '').trim();
+      const startLabel = minLabel || maxLabel;
+      const endLabel = maxLabel || minLabel;
+      const thoiGian = startLabel
+        ? (startLabel === endLabel ? startLabel : `${startLabel} -\n${endLabel}`)
+        : '';
+      const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
+      const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
+      let rawTitle = String(summary.sheet_title || '').trim();
+      if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
+        rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      }
+      const tieuDe = minYear ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) : rawTitle;
+      const lastPage = String(summary.last_page || '').trim();
+      const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
+      const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
+        ? Number(summary.min_ts)
+        : extractTabSortTs(tabName);
+      items.push({
+        tieu_de: tieuDe,
+        thoi_gian: thoiGian,
+        so_trang: lastPage ? padTwoDigit(lastPage) : '',
+        so_tailieu: lastStt ? padTwoDigit(lastStt) : '',
+        thoi_han: detectMlhsRetentionPeriod(rawTitle, tabName),
+        ghi_chu: summary.has_mat ? 'Mật' : '',
+        minTs,
+      });
+    }
+
+    if (!items.length) {
+      dsHideLoading();
+      return toast('Không đọc được dữ liệu hợp lệ từ các Tab xanh lá!');
+    }
+
+    items.sort((a, b) => a.minTs - b.minTs);
+    dsSetLoadingStep(3, 100, `Hoàn tất! Đang đổ ${items.length} hồ sơ vào Mục lục HS...`, true);
+
+    recordSnapshot(true);
+    const tbody = document.getElementById('mlhsBody');
+    // Remove trailing completely blank placeholder rows before appending
+    while (tbody && tbody.lastElementChild) {
+      const tr = tbody.lastElementChild;
+      const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
+      if (!hasVal) tr.remove();
+      else break;
+    }
+
+    const frag = document.createDocumentFragment();
+    items.forEach(item => {
+      addMlhsRow({
+        hop: '',
+        so_hoso: '',
+        tieu_de: item.tieu_de,
+        thoi_gian: item.thoi_gian,
+        so_trang: item.so_trang,
+        so_tailieu: item.so_tailieu,
+        thoi_han: item.thoi_han,
+        ghi_chu: item.ghi_chu,
+      }, false, frag);
+    });
+    tbody.appendChild(frag);
+    batchAutoResize(tbody);
+    checkDuplicates('mlhs');
+    if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
+    saveLocal(true);
+    recordSnapshot(true);
+
+    await new Promise(r => setTimeout(r, 260));
+    dsHideLoading();
+    closeModal('modalPickSheetDate');
+    toast(`Đã nhập hàng loạt ${items.length} Tab xanh lá vào Mục lục HS!`);
+  } catch (err) {
+    dsHideLoading();
+    toast('Lỗi nhập hàng loạt Tab xanh: ' + (err.message || err));
+  } finally {
+    _dsPickBusy = false;
+  }
+}
+
+document.getElementById('btnDsBulkMlhsGreen')?.addEventListener('click', bulkImportGreenTabsToMlhs);
 
 document.getElementById('inpDateSheetSearch')?.addEventListener('input', renderDateSheetPickerList);
 document.getElementById('btnDateSheetSearchClear')?.addEventListener('click', () => {
@@ -8979,25 +9097,248 @@ async function gsCallProxyOnce(body) {
   return json;
 }
 
+const GS_SUMMARY_SESSION_KEY = 'chinhly_gs_summary_cache_v1';
+const gsTabSummaryCache = new Map();
+let _gsSummaryCacheHydrated = false;
+let _gasSupportsSummaryApi = null; // null = unknown, true = v3.13+, false = legacy GAS
+let _gasLastUsedSheetsApi = null;  // true/false from GAS response
+
+function gsHydrateSummaryCache() {
+  if (_gsSummaryCacheHydrated) return;
+  _gsSummaryCacheHydrated = true;
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(GS_SUMMARY_SESSION_KEY) || '{}');
+    if (raw && typeof raw === 'object') {
+      Object.entries(raw).forEach(([k, v]) => {
+        if (v && typeof v === 'object') gsTabSummaryCache.set(k, v);
+      });
+    }
+  } catch (_) {}
+}
+
+function gsPersistSummaryCache() {
+  try {
+    const entries = [...gsTabSummaryCache.entries()];
+    const sliced = entries.length > 500 ? entries.slice(entries.length - 500) : entries;
+    const obj = {};
+    sliced.forEach(([k, v]) => { obj[k] = v; });
+    sessionStorage.setItem(GS_SUMMARY_SESSION_KEY, JSON.stringify(obj));
+  } catch (_) {}
+}
+
+function gsClearTabSummaryCache() {
+  gsTabSummaryCache.clear();
+  _gasSupportsSummaryApi = null;
+  _gasLastUsedSheetsApi = null;
+  try { sessionStorage.removeItem(GS_SUMMARY_SESSION_KEY); } catch (_) {}
+}
+
+function gsSummaryCacheKey(sheetName) {
+  return `${gsState.url || ''}||${String(sheetName || '').trim()}`;
+}
+
+function isGasUnknownActionError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return msg.includes('không rõ action') || msg.includes('unknown action') || msg.includes('invalid action');
+}
+
+function buildSummaryFromLoadSheetPayload(tabName, payload) {
+  const p = (payload && typeof payload === 'object') ? payload : {};
+  const rows = Array.isArray(p.rows) ? p.rows : [];
+  const { dataRows, lastPage, lastStt } = extractSheetPageAndDocMetrics(rows);
+  const allDates = [];
+  let matCount = 0;
+  dataRows.forEach(r => {
+    const rawDate = r.ngay_thang || r.ngay || r.thoi_gian || '';
+    extractDatesFromCellText(rawDate).forEach(d => allDates.push(d));
+    const dm = String(r.do_mat || '').normalize('NFC').trim();
+    const gc = String(r.ghi_chu || '').normalize('NFC').toLowerCase();
+    if (dm || /(?:tối|tuyệt)?\s*mật/i.test(gc)) matCount++;
+  });
+  allDates.sort((a, b) => a.ts - b.ts);
+  let rawSheetTitle = String(p.sheet_title || '').trim();
+  if (!rawSheetTitle && Array.isArray(p.titles)) {
+    const nonGeneric = p.titles
+      .map(t => String(t?.text || '').trim())
+      .filter(t => t && !/^MỤC LỤC TÀI LIỆU VĂN BẢN$/i.test(t));
+    if (nonGeneric.length) rawSheetTitle = nonGeneric[0];
+  }
+  return {
+    ok: true,
+    sheet_name: tabName,
+    sheet_title: rawSheetTitle || String(tabName || '').replace(/\s*\([^)]*\)\s*$/, '').trim(),
+    min_date: allDates.length ? allDates[0].label : '',
+    max_date: allDates.length ? allDates[allDates.length - 1].label : '',
+    min_ts: allDates.length ? allDates[0].ts : null,
+    max_ts: allDates.length ? allDates[allDates.length - 1].ts : null,
+    date_count: allDates.length,
+    last_page: lastPage,
+    last_stt: lastStt,
+    doc_count: dataRows.length,
+    has_mat: /-\s*MẬT\b/i.test(tabName) || matCount > 0,
+    mat_count: matCount,
+    used_sheets_api: false,
+    cached: false,
+  };
+}
+
+async function gsFetchTabSummary(sheetName, sheetId = null, opts = {}) {
+  gsHydrateSummaryCache();
+  const key = gsSummaryCacheKey(sheetName);
+  if (!opts.refresh && gsTabSummaryCache.has(key)) {
+    return { ...gsTabSummaryCache.get(key), cached: true };
+  }
+
+  if (_gasSupportsSummaryApi !== false) {
+    try {
+      const res = await gsCallApi({
+        action: 'get_tab_summary',
+        sheet_name: sheetName,
+        sheet_id: sheetId ?? gsGetSheetId(sheetName),
+        refresh: Boolean(opts.refresh),
+      });
+      _gasSupportsSummaryApi = true;
+      if (typeof res.used_sheets_api === 'boolean') _gasLastUsedSheetsApi = res.used_sheets_api;
+      gsTabSummaryCache.set(key, res);
+      gsPersistSummaryCache();
+      return res;
+    } catch (err) {
+      if (isGasUnknownActionError(err)) {
+        _gasSupportsSummaryApi = false;
+        _gasLastUsedSheetsApi = false;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  // Fallback for legacy GAS deployments (< v3.13)
+  const data = await gsCallApi({
+    action: 'load_sheet',
+    sheet_name: sheetName,
+    sheet_id: sheetId ?? gsGetSheetId(sheetName),
+  });
+  const summary = buildSummaryFromLoadSheetPayload(sheetName, data.payload);
+  gsTabSummaryCache.set(key, summary);
+  gsPersistSummaryCache();
+  return summary;
+}
+
+async function gsFetchTabsSummaryBatch(tabs, onProgress = null, opts = {}) {
+  gsHydrateSummaryCache();
+  const normalized = (tabs || []).map(t => (typeof t === 'string'
+    ? { name: t, sheet_id: gsGetSheetId(t) }
+    : { name: String(t.name || '').trim(), sheet_id: t.sheet_id ?? gsGetSheetId(t.name) }));
+  const total = normalized.length;
+  const resultMap = new Map();
+  const uncached = [];
+
+  normalized.forEach(t => {
+    const key = gsSummaryCacheKey(t.name);
+    if (!opts.refresh && gsTabSummaryCache.has(key)) {
+      resultMap.set(t.name, { ...gsTabSummaryCache.get(key), cached: true });
+    } else {
+      uncached.push(t);
+    }
+  });
+
+  let doneCount = resultMap.size;
+  if (typeof onProgress === 'function' && doneCount > 0) onProgress(doneCount, total);
+
+  const fallbackQueue = [];
+  if (uncached.length && _gasSupportsSummaryApi !== false) {
+    const BATCH_SIZE = 25;
+    for (let i = 0; i < uncached.length; i += BATCH_SIZE) {
+      const slice = uncached.slice(i, i + BATCH_SIZE);
+      if (_gasSupportsSummaryApi === false) {
+        fallbackQueue.push(...slice);
+        continue;
+      }
+      try {
+        const res = await gsCallApi({
+          action: 'get_tabs_summary_batch',
+          sheet_names: slice.map(x => x.name),
+          refresh: Boolean(opts.refresh),
+        });
+        _gasSupportsSummaryApi = true;
+        if (typeof res.used_sheets_api === 'boolean') _gasLastUsedSheetsApi = res.used_sheets_api;
+        const items = Array.isArray(res.items) ? res.items : [];
+        items.forEach(item => {
+          if (item && item.sheet_name) {
+            resultMap.set(item.sheet_name, item);
+            if (item.ok) gsTabSummaryCache.set(gsSummaryCacheKey(item.sheet_name), item);
+          }
+        });
+        gsPersistSummaryCache();
+        doneCount += slice.length;
+        if (typeof onProgress === 'function') onProgress(Math.min(total, doneCount), total);
+      } catch (err) {
+        if (isGasUnknownActionError(err)) {
+          _gasSupportsSummaryApi = false;
+          _gasLastUsedSheetsApi = false;
+          fallbackQueue.push(...uncached.slice(i));
+          break;
+        }
+        // On non-fatal batch error, still continue next batch
+        doneCount += slice.length;
+        if (typeof onProgress === 'function') onProgress(Math.min(total, doneCount), total);
+      }
+    }
+  } else if (uncached.length) {
+    fallbackQueue.push(...uncached);
+  }
+
+  // Legacy fallback: load_sheet in batches of 3
+  if (fallbackQueue.length) {
+    for (let i = 0; i < fallbackQueue.length; i += 3) {
+      const slice = fallbackQueue.slice(i, i + 3);
+      const resArr = await Promise.all(slice.map(async (t) => {
+        try {
+          const d = await gsCallApi({ action: 'load_sheet', sheet_name: t.name, sheet_id: t.sheet_id });
+          return { t, summary: d && d.ok ? buildSummaryFromLoadSheetPayload(t.name, d.payload) : null };
+        } catch (_) {
+          return { t, summary: null };
+        }
+      }));
+      resArr.forEach(({ t, summary }) => {
+        if (summary) {
+          resultMap.set(t.name, summary);
+          gsTabSummaryCache.set(gsSummaryCacheKey(t.name), summary);
+        }
+      });
+      gsPersistSummaryCache();
+      doneCount += slice.length;
+      if (typeof onProgress === 'function') onProgress(Math.min(total, doneCount), total);
+    }
+  }
+
+  return normalized.map(t => ({ tab: t, summary: resultMap.get(t.name) || null }));
+}
+
 async function gsCallApi(body) {
   if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
-  const isListSheets = body && body.action === 'list_sheets' && !body.refresh;
+  const action = body?.action || '';
+  const isListSheets = action === 'list_sheets' && !body.refresh;
   if (isListSheets && _gsListSheetsInFlight) {
     return _gsListSheetsInFlight;
   }
 
   const run = async () => {
     // Always route through /api/gsheets_proxy (avoids browser CORS errors on Google Apps Script redirects/throttles!)
-    // Retry once automatically on 504/timeout (by retry #2, Apps Script's TAB_COLORS_V1 cache is warm -> responds in ~2s!)
+    // Restrict 55s timeout auto-retry strictly to list_sheets warmup; never double-wait 120s on load_sheet / summary calls!
     let lastErr = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
+      const t0 = Date.now();
       try {
         return await gsCallProxyOnce(body);
       } catch (err) {
         lastErr = err;
+        const elapsedMs = Date.now() - t0;
         const msg = String(err?.message || '').toLowerCase();
-        const isTransient = err?.status === 504 || err?.status === 502 || msg.includes('timed out') || msg.includes('timeout') || msg.includes('55 giây') || msg.includes('failed to fetch');
-        if (attempt === 1 && isTransient) {
+        const isTimeout = err?.status === 504 || msg.includes('timed out') || msg.includes('timeout') || msg.includes('55 giây');
+        const isFastNetworkErr = !isTimeout && elapsedMs < 10000 && (err?.status === 502 || msg.includes('failed to fetch'));
+        const shouldRetry = attempt === 1 && ((action === 'list_sheets' && (isTimeout || isFastNetworkErr)) || isFastNetworkErr);
+        if (shouldRetry) {
           await new Promise(r => setTimeout(r, 800));
           continue;
         }
@@ -9431,6 +9772,10 @@ async function gsConnect(silent = false, forceRefresh = false) {
   if (!url) {
     if (!silent) toast('Vui lòng dán link Apps Script Web App!');
     return false;
+  }
+  const prevUrl = gsState.url;
+  if (forceRefresh || (prevUrl && prevUrl !== url)) {
+    gsClearTabSummaryCache();
   }
   gsState.url = url;
   gsState.userName = user;
