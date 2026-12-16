@@ -1249,14 +1249,14 @@ const DEFAULT_COLUMNS = {
     { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
   ],
   mlhs: [
-    { key: 'hop', label: 'Hộp', width_pct: 6.5, align: 'center' },
-    { key: 'so_hoso', label: 'Số\nhồ sơ', width_pct: 7.5, align: 'center' },
-    { key: 'tieu_de', label: 'Nhiệm kỳ và tiêu đề hồ sơ', width_pct: 36.0, align: 'left' },
-    { key: 'thoi_gian', label: 'Thời gian\nbắt đầu và\nkết thúc', width_pct: 14.5, align: 'center' },
-    { key: 'so_trang', label: 'Số\ntrang', width_pct: 7.5, align: 'center' },
-    { key: 'so_tailieu', label: 'Số\ntài liệu', width_pct: 7.5, align: 'center' },
-    { key: 'thoi_han', label: 'Thời hạn\nbảo quản', width_pct: 11.5, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 9.0, align: 'center' },
+    { key: 'hop', label: 'Hộp/Cặp\nsố', width_pct: 8.5, align: 'center' },
+    { key: 'so_hoso', label: 'Số, ký\nhiệu hồ sơ', width_pct: 9.0, align: 'center' },
+    { key: 'tieu_de', label: 'Tên hồ sơ (đvbq)', width_pct: 31.0, align: 'left' },
+    { key: 'thoi_gian', label: 'Thời gian bắt\nđầu/kết thúc', width_pct: 15.5, align: 'center' },
+    { key: 'so_trang', label: 'Số trang', width_pct: 8.0, align: 'center' },
+    { key: 'so_tailieu', label: 'Số tài liệu', width_pct: 8.0, align: 'center' },
+    { key: 'thoi_han', label: 'Thời hạn bảo quản', width_pct: 12.0, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 8.0, align: 'center' },
   ],
   hop: [
     { key: 'stt', label: 'STT', width_pct: 12, align: 'center', is_stt: true },
@@ -1516,7 +1516,7 @@ function renderTableHead(mold) {
   rebalanceColumnWidths(cols);
   const tblEl = thead.closest('table');
   if (tblEl) tblEl.classList.toggle('dense-cols', cols.length >= 9);
-  const colNumRowHtml = (mold === 'mlvb' || mold === 'bangke')
+  const colNumRowHtml = (mold === 'mlvb' || mold === 'mlhs' || mold === 'bangke')
     ? `<tr class="col-num-row">${cols.map((_, idx) => `<th class="col-num-cell">${idx + 1}</th>`).join('')}<th class="col-act no-print"></th></tr>`
     : '';
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
@@ -2454,6 +2454,27 @@ function openMlhsRetentionPopup(ta) {
   pop.style.left = `${Math.round(left)}px`;
 }
 
+function renumberMlhsSoHoSo(onlyFillEmpty = false) {
+  const rows = [...document.querySelectorAll('#mlhsBody tr:not(.group-row)')];
+  let idx = 0;
+  rows.forEach(tr => {
+    const hsEl = tr.querySelector('[data-k="so_hoso"]');
+    if (!hsEl) return;
+    const hasContent = ['tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'thoi_han', 'ghi_chu', 'hop'].some(k => {
+      return String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '';
+    });
+    const curHs = String(hsEl.value || '').trim();
+    if (hasContent || (!onlyFillEmpty && curHs)) {
+      idx++;
+      const nextVal = String(idx).padStart(2, '0');
+      if ((!onlyFillEmpty || !curHs) && hsEl.value !== nextVal) {
+        hsEl.value = nextVal;
+        autoResize(hsEl);
+      }
+    }
+  });
+}
+
 function addMlhsRow(data = {}, focus = false, targetParent = null) {
   const tbody = document.getElementById('mlhsBody');
   const cols = tableColumns.mlhs;
@@ -2471,8 +2492,17 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
   const textareas = [...tr.querySelectorAll('textarea')];
   textareas.forEach(ta => {
     if (!targetParent) autoResize(ta);
-    ta.addEventListener('input', () => { autoResize(ta); saveLocal(); });
     const k = ta.dataset.k;
+    ta.addEventListener('input', () => {
+      autoResize(ta);
+      if (k !== 'so_hoso' && String(ta.value || '').trim() !== '') {
+        const hsEl = tr.querySelector('[data-k="so_hoso"]');
+        if (hsEl && !String(hsEl.value || '').trim()) {
+          renumberMlhsSoHoSo(true);
+        }
+      }
+      saveLocal();
+    });
     if (MLHS_PAD_KEYS.has(k)) {
       ta.addEventListener('blur', () => {
         const fmt = padTwoDigit(ta.value);
@@ -2485,7 +2515,7 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
       });
     } else if (k === 'thoi_gian') {
       ta.addEventListener('blur', () => {
-        const fmt = formatMultiLineDates(ta.value);
+        const fmt = formatMultiLineDates(ta.value, 'mlhs');
         if (fmt !== ta.value) {
           ta.value = fmt;
           autoResize(ta);
@@ -2519,7 +2549,7 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
       }
     });
   }
-  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); checkDuplicates('mlhs'); saveLocal(); recordSnapshot(true); };
+  tr.querySelector('.btn-del-row').onclick = () => { recordSnapshot(true); tr.remove(); renumberMlhsSoHoSo(); checkDuplicates('mlhs'); saveLocal(); recordSnapshot(true); };
   if (focus) textareas[0]?.focus();
 }
 
@@ -3010,7 +3040,7 @@ function applyPayload(mold, data) {
       : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlhs));
     // Backward compatibility: auto-inject "Thời hạn bảo quản" (thoi_han) right before ghi_chu for legacy 7-col payloads
     if (!mlhsCols.some(c => c.key === 'thoi_han')) {
-      const thCol = { key: 'thoi_han', label: 'Thời hạn\nbảo quản', width_pct: 11.5, align: 'center' };
+      const thCol = { key: 'thoi_han', label: 'Thời hạn bảo quản', width_pct: 12.0, align: 'center' };
       const gcIdx = mlhsCols.findIndex(c => c.key === 'ghi_chu');
       if (gcIdx >= 0) mlhsCols.splice(gcIdx, 0, thCol);
       else mlhsCols.push(thCol);
@@ -3019,13 +3049,13 @@ function applyPayload(mold, data) {
     tableColumns.mlhs = mlhsCols;
     renderTableHead('mlhs');
     const defT = [
-      { text: data.title1 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 14, align: 'center' },
-      { text: data.title2 ?? 'Đảng ủy Khối các cơ quan tỉnh Đồng Nai', bold: true, size: 14, align: 'center', no_upper: true },
-      { text: data.title3 ?? 'Mã phông 24 | Mục lục số 01 | Vĩnh viễn', bold: false, size: 13, align: 'center', no_upper: true },
+      { text: data.title1 ?? 'MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU', bold: true, size: 14, align: 'center' },
+      { text: data.title2 ?? 'NĂM ....', bold: true, size: 14, align: 'center' },
+      { text: data.title3 ?? '', bold: false, size: 13, align: 'center', no_upper: true },
     ];
     renderTitles('sheet-mlhs', data.titles, defT);
     document.querySelectorAll('#sheet-mlhs .paper-titles .title-input').forEach((ta, idx) => {
-      if (idx > 0) ta.classList.add('no-upper');
+      if (idx > 1) ta.classList.add('no-upper');
     });
     const tbody = document.getElementById('mlhsBody');
     tbody.innerHTML = '';
@@ -3033,6 +3063,7 @@ function applyPayload(mold, data) {
     const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}, {}];
     rows.forEach(r => addMlhsRow(r, false, frag));
     tbody.appendChild(frag);
+    renumberMlhsSoHoSo(true);
     checkDuplicates('mlhs');
     batchAutoResize(tbody);
   } else if (mold === 'hop') {
@@ -3247,6 +3278,7 @@ window.addEventListener('beforeunload', flushSaveLocal);
 // ---- Move Entire Row (Buttons, Alt+Shift+Up/Down, and Drag & Drop) ----
 function finalizeRowMove(tbody, movedTr, focusEl = null) {
   if (tbody.id === 'mlvbBody') renumberMlvbs();
+  else if (tbody.id === 'mlhsBody') renumberMlhsSoHoSo();
   else if (tbody.id === 'hopBody') renumberHops();
   else if (tbody.id === 'bkBody') {
     if (movedTr.dataset.group === '1') renumberAllGroups();
@@ -3740,16 +3772,16 @@ document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
 // ---- Auto-fill Start & End Dates from any Google Sheets Tab ----
 let _datePickTargetEl = null;
 
-function formatMultiLineDates(raw) {
+function formatMultiLineDates(raw, mold = currentMold) {
   const s = String(raw || '').trim();
   if (!s) return '';
-  // Split by newline OR explicit range dash (" - ", " – ", " — ") between two date tokens
+  // Split by newline OR explicit range dash (" - ", " – ", " — ", "\u2011") between two date tokens
   const parts = s
-    .split(/\s*(?:\n|[-–—])\s*/)
+    .split(/\s*(?:\n|[-–—\u2011])\s*/)
     .map(p => normalizeDateInput(p.trim()))
     .filter(Boolean);
   if (parts.length === 2) {
-    return `${parts[0]} - ${parts[1]}`;
+    return mold === 'mlhs' ? `${parts[0]}-\n${parts[1]}` : `${parts[0]} - ${parts[1]}`;
   }
   return s
     .split('\n')
@@ -3849,10 +3881,11 @@ function formatArchivalTitle(raw) {
 function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) {
   let title = formatArchivalTitle(rawTitle);
   const term = detectTermRange(minYear, maxYear);
-  if (term && !/nhiệm\s*kỳ/i.test(title)) {
-    title = title ? `${title} nhiệm kỳ ${term}` : `Nhiệm kỳ ${term}`;
+  const nbTerm = term ? term.replace(/-/g, '\u2011') : '';
+  if (nbTerm && !/nhiệm\s*kỳ/i.test(title)) {
+    title = title ? `${title} nhiệm kỳ ${nbTerm}` : `Nhiệm kỳ ${nbTerm}`;
   }
-  return title;
+  return title.replace(/\b(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
 }
 
 let _dsColorFilter = 'all';
@@ -4081,7 +4114,9 @@ async function applyDatesFromSheet(tabName) {
     }
     const startLabel = minLabel || maxLabel;
     const endLabel = maxLabel || minLabel;
-    const formattedDate = (startLabel === endLabel) ? startLabel : `${startLabel} -\n${endLabel}`;
+    const formattedDate = (startLabel === endLabel)
+      ? startLabel
+      : (currentMold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`);
     const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
     const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
 
@@ -4127,6 +4162,7 @@ async function applyDatesFromSheet(tabName) {
           thEl.value = detectMlhsRetentionPeriod(rawSheetTitle, tabName);
           autoResize(thEl);
         }
+        renumberMlhsSoHoSo();
       } else if (currentMold === 'bangke') {
         const tr = _datePickTargetEl.closest('tr');
         const toEl = tr?.querySelector('[data-k="so_to"]');
@@ -4176,7 +4212,7 @@ function detectBangkeTermFromTitle() {
   const titleText = [...document.querySelectorAll('#sheet-bangke .paper-titles textarea')]
     .map(el => String(el.value || '').trim())
     .join(' ');
-  const m = titleText.match(/\b(20\d{2})\s*[-–]\s*(20\d{2})\b/);
+  const m = titleText.match(/\b(20\d{2})\s*[-–\u2011]\s*(20\d{2})\b/);
   if (m) {
     const start = parseInt(m[1], 10);
     const end = parseInt(m[2], 10);
@@ -4190,14 +4226,14 @@ function matchTabTermHint(tabName, targetStart, targetEnd) {
   if (!s || s === 'KHUÔN MẪU' || s.startsWith('_META') || s.startsWith('__')) return 'no';
 
   const shortTarget = `${String(targetStart).slice(-2)}-${String(targetEnd).slice(-2)}`;
-  const nkMatch = s.match(/\[NK\s*(\d{2}\s*[-–]\s*\d{2})\]/);
+  const nkMatch = s.match(/\[NK\s*(\d{2}\s*[-–\u2011]\s*\d{2})\]/);
   if (nkMatch) {
-    const nkNorm = nkMatch[1].replace(/\s+/g, '').replace('–', '-');
+    const nkNorm = nkMatch[1].replace(/\s+/g, '').replace(/[–\u2011]/g, '-');
     return nkNorm === shortTarget ? 'yes' : 'no';
   }
 
   // Explicit term range in name (e.g. 2020 - 2025, 2021 - 2025, 2021 - 2024, 15-20)
-  const rangeRe = /\b(20\d{2})\s*[-–]\s*(20\d{2})\b/g;
+  const rangeRe = /\b(20\d{2})\s*[-–\u2011]\s*(20\d{2})\b/g;
   let rm;
   const ranges = [];
   while ((rm = rangeRe.exec(s)) !== null) {
@@ -4825,7 +4861,7 @@ async function bulkImportGreenTabsToMlhs() {
       const startLabel = minLabel || maxLabel;
       const endLabel = maxLabel || minLabel;
       const thoiGian = startLabel
-        ? (startLabel === endLabel ? startLabel : `${startLabel} -\n${endLabel}`)
+        ? (startLabel === endLabel ? startLabel : `${startLabel}-\n${endLabel}`)
         : '';
       const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
       const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
@@ -4882,6 +4918,7 @@ async function bulkImportGreenTabsToMlhs() {
       }, false, frag);
     });
     tbody.appendChild(frag);
+    renumberMlhsSoHoSo();
     batchAutoResize(tbody);
     checkDuplicates('mlhs');
     if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
@@ -5466,6 +5503,7 @@ document.getElementById('btnSortDate').onclick = () => {
     nonEmpty.sort((a, b) => cmpDateKey(a.dk, b.dk, dir) || cmpDocParts(a.hop, b.hop, dir) || cmpDocParts(a.hs, b.hs, dir) || (a.idx - b.idx));
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
     applyPayload('mlhs', saved);
+    renumberMlhsSoHoSo();
     lastDateSortByMold.mlhs = dir;
     nextDateDirByMold.mlhs = -dir;
     syncSortButtonsUI('mlhs');

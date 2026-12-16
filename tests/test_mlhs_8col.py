@@ -52,19 +52,34 @@ class TestMlhs8Col(unittest.TestCase):
         tbl = root.find(f'{W}body').find(f'{W}tbl')
         self.assertIsNotNone(tbl)
         trs = tbl.findall(f'{W}tr')
-        self.assertEqual(len(trs), 3)  # 1 header + 2 data rows
+        self.assertEqual(len(trs), 4)  # 1 header + 1 index row (1..8) + 2 data rows
 
         hdr_tcs = trs[0].findall(f'{W}tc')
         self.assertEqual(len(hdr_tcs), 8)
         hdr_texts = [''.join(t.text or '' for t in tc.findall(f'.//{W}t')) for tc in hdr_tcs]
-        self.assertIn('Thời hạn', hdr_texts[6])
+        self.assertIn('Hộp/Cặp', hdr_texts[0])
+        self.assertIn('ký', hdr_texts[1])
+        self.assertIn('Tên hồ sơ', hdr_texts[2])
+        self.assertIn('Thời hạn bảo quản', hdr_texts[6])
         self.assertIn('Ghi', hdr_texts[7])
 
-        row1_tcs = trs[1].findall(f'{W}tc')
-        row2_tcs = trs[2].findall(f'{W}tc')
+        # Verify 1..8 index row right below header with <w:tblHeader/>
+        idx_tr = trs[1]
+        idx_trPr = idx_tr.find(f'{W}trPr')
+        self.assertIsNotNone(idx_trPr)
+        self.assertIsNotNone(idx_trPr.find(f'{W}tblHeader'))
+        idx_vals = [''.join(t.text or '' for t in tc.findall(f'.//{W}t')) for tc in idx_tr.findall(f'{W}tc')]
+        self.assertEqual(idx_vals, ['1', '2', '3', '4', '5', '6', '7', '8'])
+
+        row1_tcs = trs[2].findall(f'{W}tc')
+        row2_tcs = trs[3].findall(f'{W}tc')
         self.assertEqual(''.join(t.text or '' for t in row1_tcs[6].findall(f'.//{W}t')), 'Vĩnh viễn')
         self.assertEqual(''.join(t.text or '' for t in row1_tcs[7].findall(f'.//{W}t')), 'Bản chính')
         self.assertEqual(''.join(t.text or '' for t in row2_tcs[6].findall(f'.//{W}t')), '70 năm ĐG')
+
+        # Default fallback titles match official template
+        body_txt = ''.join(t.text or '' for t in root.find(f'{W}body').findall(f'.//{W}t'))
+        self.assertIn('MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU', body_txt)
 
     def test_render_mlhs_docx_legacy_7_cols_custom(self):
         legacy_cols = [
@@ -93,24 +108,47 @@ class TestMlhs8Col(unittest.TestCase):
         self.assertIn('Vĩnh viễn', joined)
         self.assertIn('70 năm ĐG', joined)
 
-        # Verify header row has 8 cells and col 7 is Thời hạn bảo quản
+        # Verify header row + 1..8 index row below it, and freeze pane includes index row
         rows_el = sheet_root.findall(f'.//{S}row')
-        hdr_row = next(r for r in rows_el if len(r.findall(f'{S}c')) == 8)
-        hdr_cells = [''.join(t.text or '' for t in c.findall(f'.//{S}t')) for c in hdr_row.findall(f'{S}c')]
+        eight_cell_rows = [r for r in rows_el if len(r.findall(f'{S}c')) == 8]
+        self.assertEqual(len(eight_cell_rows), 4)  # header + index (1..8) + 2 data rows
+        hdr_cells = [''.join(t.text or '' for t in c.findall(f'.//{S}t')) for c in eight_cell_rows[0].findall(f'{S}c')]
+        self.assertEqual(hdr_cells[0], 'Hộp/Cặp số')
+        self.assertEqual(hdr_cells[1], 'Số, ký hiệu hồ sơ')
+        self.assertEqual(hdr_cells[2], 'Tên hồ sơ (đvbq)')
         self.assertEqual(hdr_cells[6], 'Thời hạn bảo quản')
         self.assertEqual(hdr_cells[7], 'Ghi chú')
 
+        idx_cells = [''.join(t.text or '' for t in c.findall(f'.//{S}t')) for c in eight_cell_rows[1].findall(f'{S}c')]
+        self.assertEqual(idx_cells, ['1', '2', '3', '4', '5', '6', '7', '8'])
+
+        pane = sheet_root.find(f'.//{S}pane')
+        self.assertIsNotNone(pane)
+        self.assertEqual(pane.attrib.get('ySplit'), str(int(eight_cell_rows[1].attrib['r'])))
+
     def test_import_xlsx_mlhs_8_col_and_legacy_7_col(self):
-        # 1. Round-trip 8-col exported .xlsx
-        xlsx_8 = xexp.render_xlsx_mlhs({'title1': 'MỤC LỤC HỒ SƠ', 'rows': self._sample_rows()})
+        # 1. Round-trip 8-col exported .xlsx (skips 1..8 index row, maps all official headers)
+        xlsx_8 = xexp.render_xlsx_mlhs({'title1': 'MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU', 'rows': self._sample_rows()})
         res_8 = ximp.parse_xlsx_bytes(xlsx_8, mold='mlhs')
         self.assertTrue(res_8['ok'])
         self.assertEqual(res_8['row_count'], 2)
         r0 = res_8['payload']['rows'][0]
         r1 = res_8['payload']['rows'][1]
+        self.assertEqual(r0['hop'], '01')
+        self.assertEqual(r0['so_hoso'], '01')
+        self.assertEqual(r0['tieu_de'], 'Hồ sơ Nghị quyết Đại hội nhiệm kỳ 2020-2025')
         self.assertEqual(r0['thoi_han'], 'Vĩnh viễn')
         self.assertEqual(r0['ghi_chu'], 'Bản chính')
         self.assertEqual(r1['thoi_han'], '70 năm ĐG')
+
+        # 1b. Round-trip 8-col exported .docx (skips 1..8 index row, maps official headers)
+        docx_8 = exp.render_mlhs({'rows': self._sample_rows()})
+        res_doc = ximp.parse_docx_bytes(docx_8, mold='mlhs')
+        self.assertTrue(res_doc['ok'])
+        self.assertEqual(res_doc['row_count'], 2)
+        self.assertEqual(res_doc['payload']['rows'][0]['hop'], '01')
+        self.assertEqual(res_doc['payload']['rows'][0]['so_hoso'], '01')
+        self.assertEqual(res_doc['payload']['rows'][0]['thoi_han'], 'Vĩnh viễn')
 
         # 2. Legacy 7-col .xlsx (with headers, no thoi_han)
         legacy_cols = [

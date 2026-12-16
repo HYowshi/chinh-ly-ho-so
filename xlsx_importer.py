@@ -203,11 +203,11 @@ def _map_header_to_key(header_text, mold):
             return 'so_ban'
 
     elif mold == 'mlhs':
-        if h in ('hop', 'so hop', 'hop so'):
+        if h in ('hop', 'so hop', 'hop so') or 'hop/cap' in h or 'hop cap' in h or 'cap so' in h:
             return 'hop'
-        if 'so ho so' in h or 'ho so' == h or 'ma ho so' in h:
+        if 'so ho so' in h or 'ho so' == h or 'ma ho so' in h or 'ky hieu ho so' in h or 'ky hieu' in h:
             return 'so_hoso'
-        if 'tieu de' in h or 'nhiem ky' in h or 'noi dung' in h or 'ten ho so' in h:
+        if 'tieu de' in h or 'nhiem ky' in h or 'noi dung' in h or 'ten ho so' in h or 'dvbq' in h:
             return 'tieu_de'
         if 'thoi gian' in h or 'bat dau' in h or 'ket thuc' in h or 'ngay' in h:
             return 'thoi_gian'

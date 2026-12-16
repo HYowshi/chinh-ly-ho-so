@@ -872,14 +872,14 @@ def render_mlvb_batch(data):
 # KHUÔN 8: MỤC LỤC HỒ SƠ (8 CỘT, HEADER NỀN XANH NHẠT #E9EFF7)
 # ==============================================================================
 DEFAULT_MLHS_COLS = [
-    {'key': 'hop', 'label': 'Hộp', 'width_pct': 6.5, 'align': 'center'},
-    {'key': 'so_hoso', 'label': 'Số\nhồ sơ', 'width_pct': 7.5, 'align': 'center'},
-    {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 34.0, 'align': 'left'},
-    {'key': 'thoi_gian', 'label': 'Thời gian\nbắt đầu và\nkết thúc', 'width_pct': 14.5, 'align': 'center'},
-    {'key': 'so_trang', 'label': 'Số\ntrang', 'width_pct': 7.5, 'align': 'center'},
-    {'key': 'so_tailieu', 'label': 'Số\ntài liệu', 'width_pct': 7.5, 'align': 'center'},
-    {'key': 'thoi_han', 'label': 'Thời hạn\nbảo quản', 'width_pct': 12.5, 'align': 'center'},
-    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 10.0, 'align': 'center'},
+    {'key': 'hop', 'label': 'Hộp/Cặp\nsố', 'width_pct': 8.5, 'align': 'center'},
+    {'key': 'so_hoso', 'label': 'Số, ký\nhiệu hồ sơ', 'width_pct': 9.0, 'align': 'center'},
+    {'key': 'tieu_de', 'label': 'Tên hồ sơ (đvbq)', 'width_pct': 31.0, 'align': 'left'},
+    {'key': 'thoi_gian', 'label': 'Thời gian bắt\nđầu/kết thúc', 'width_pct': 15.5, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 8.0, 'align': 'center'},
+    {'key': 'so_tailieu', 'label': 'Số tài liệu', 'width_pct': 8.0, 'align': 'center'},
+    {'key': 'thoi_han', 'label': 'Thời hạn bảo quản', 'width_pct': 12.0, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 8.0, 'align': 'center'},
 ]
 
 
@@ -893,11 +893,13 @@ def render_mlhs(data):
     if data.get('titles'):
         _apply_styled_titles(body, data['titles'])
     else:
-        _apply_styled_titles(body, [
-            {'text': data.get('title1', 'MỤC LỤC HỒ SƠ'), 'bold': True, 'size': 14, 'align': 'center'},
-            {'text': data.get('title2', 'Đảng ủy Khối các cơ quan tỉnh Đồng Nai'), 'bold': True, 'size': 14, 'align': 'center'},
-            {'text': data.get('title3', 'Mã phông mẫu KCCQ | Mục lục số 02 | 70 năm'), 'bold': False, 'size': 13, 'align': 'center'},
-        ])
+        fallback_titles = [
+            {'text': data.get('title1', 'MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU'), 'bold': True, 'size': 14, 'align': 'center'},
+            {'text': data.get('title2', 'NĂM ....'), 'bold': True, 'size': 14, 'align': 'center'},
+        ]
+        if str(data.get('title3') or '').strip():
+            fallback_titles.append({'text': data.get('title3'), 'bold': False, 'size': 13, 'align': 'center'})
+        _apply_styled_titles(body, fallback_titles)
 
     columns = data.get('columns') or DEFAULT_MLHS_COLS
     page_w = 16838 if is_land else 11906
@@ -908,9 +910,35 @@ def render_mlhs(data):
     _rebuild_tbl_grid(tbl, col_widths)
     _build_dynamic_header_row(trs[0], columns, col_widths)
 
-    proto_row = copy.deepcopy(trs[1])
+    proto_row = copy.deepcopy(trs[2] if len(trs) > 2 else trs[1])
     for old_tr in trs[1:]:
         tbl.remove(old_tr)
+
+    # Row 2 of repeating header: column index numbers (1, 2, 3, ..., N)
+    custom_num_styles = data.get('num_styles') if isinstance(data.get('num_styles'), dict) else {}
+    idx_styles = {}
+    for i, c in enumerate(columns):
+        st = {'align': 'center', 'italic': True, 'size': 12}
+        ovr = custom_num_styles.get(c['key']) or custom_num_styles.get(str(i))
+        if isinstance(ovr, dict):
+            st.update(ovr)
+        idx_styles[c['key']] = st
+
+    idx_row = _build_dynamic_data_row(
+        proto_row,
+        columns,
+        col_widths,
+        [str(i + 1) for i in range(len(columns))],
+        keep_stt_numpr=False,
+        cell_styles=idx_styles,
+    )
+    idx_trPr = idx_row.find(f'{W}trPr')
+    if idx_trPr is None:
+        idx_trPr = ET.Element(f'{W}trPr')
+        idx_row.insert(0, idx_trPr)
+    if idx_trPr.find(f'{W}tblHeader') is None:
+        ET.SubElement(idx_trPr, f'{W}tblHeader')
+    tbl.append(idx_row)
 
     data_keys = [c['key'] for c in columns if not c.get('is_stt')]
     stt = 0

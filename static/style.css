@@ -1238,11 +1238,36 @@ body {
 .word-table tbody td:has([data-k="tong_trang"]) {
   vertical-align: middle;
 }
+.mlhs-table th,
+.mlhs-table td {
+  padding: 4px 2px;
+}
 .mlhs-table td {
   vertical-align: middle;
 }
 .mlhs-table tbody td:nth-child(3) {
   vertical-align: top;
+}
+.mlhs-table .th-area {
+  padding: 1px;
+  font-size: 11.5pt;
+  line-height: 1.2;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+.mlhs-table .cell-area {
+  padding: 1px;
+  font-size: 12pt;
+}
+.mlhs-table .cell-area[data-k="hop"],
+.mlhs-table .cell-area[data-k="so_hoso"],
+.mlhs-table .cell-area[data-k="thoi_gian"],
+.mlhs-table .cell-area[data-k="so_trang"],
+.mlhs-table .cell-area[data-k="so_tailieu"] {
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
 }
 .mlhs-ret-popup {
   position: fixed;

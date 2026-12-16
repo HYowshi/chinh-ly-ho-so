@@ -98,7 +98,7 @@ def _cell_xml(row_idx, col_idx, val, style_id=4):
     return f'<c r="{ref}" t="inlineStr" s="{style_id}"><is><t xml:space="preserve">{txt}</t></is></c>'
 
 
-def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False):
+def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False, extra_freeze_rows=0):
     """
     Build a styled .xlsx binary.
     data_rows: list of dicts {'cells': [(val, style_id), ...], 'merge_from_col': optional_int}
@@ -151,11 +151,12 @@ def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False):
         f'<mergeCells count="{len(merges)}">' + ''.join(f'<mergeCell ref="{m}"/>' for m in merges) + '</mergeCells>'
         if merges else ''
     )
+    freeze_split = (hdr_row + int(extra_freeze_rows or 0)) if hdr_row else 0
     freeze_xml = (
         '<sheetViews><sheetView workbookViewId="0">'
-        f'<pane ySplit="{hdr_row}" topLeftCell="A{hdr_row + 1}" activePane="bottomLeft" state="frozen"/>'
+        f'<pane ySplit="{freeze_split}" topLeftCell="A{freeze_split + 1}" activePane="bottomLeft" state="frozen"/>'
         '</sheetView></sheetViews>'
-        if hdr_row else ''
+        if freeze_split else ''
     )
     ori = 'landscape' if landscape else 'portrait'
     sheet_xml = (
@@ -242,21 +243,21 @@ def render_xlsx_mlvb(data):
 
 
 def render_xlsx_mlhs(data):
-    titles = _extract_titles(data, ['title1', 'title2', 'title3'])
+    titles = _extract_titles(data, ['title1', 'title2', 'title3']) or ['MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU', 'NĂM ....']
     cols = data.get('columns') or [
-        {'key': 'hop', 'label': 'Hộp', 'width_pct': 6.5},
-        {'key': 'so_hoso', 'label': 'Số hồ sơ', 'width_pct': 7.5},
-        {'key': 'tieu_de', 'label': 'Nhiệm kỳ và tiêu đề hồ sơ', 'width_pct': 34.0, 'align': 'left'},
-        {'key': 'thoi_gian', 'label': 'Thời gian bắt đầu và kết thúc', 'width_pct': 14.5},
-        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 7.5},
-        {'key': 'so_tailieu', 'label': 'Số tài liệu', 'width_pct': 7.5},
-        {'key': 'thoi_han', 'label': 'Thời hạn bảo quản', 'width_pct': 12.5},
-        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 10.0},
+        {'key': 'hop', 'label': 'Hộp/Cặp số', 'width_pct': 8.5},
+        {'key': 'so_hoso', 'label': 'Số, ký hiệu hồ sơ', 'width_pct': 9.0},
+        {'key': 'tieu_de', 'label': 'Tên hồ sơ (đvbq)', 'width_pct': 31.0, 'align': 'left'},
+        {'key': 'thoi_gian', 'label': 'Thời gian bắt đầu/kết thúc', 'width_pct': 15.5},
+        {'key': 'so_trang', 'label': 'Số trang', 'width_pct': 8.0},
+        {'key': 'so_tailieu', 'label': 'Số tài liệu', 'width_pct': 8.0},
+        {'key': 'thoi_han', 'label': 'Thời hạn bảo quản', 'width_pct': 12.0},
+        {'key': 'ghi_chu', 'label': 'Ghi chú', 'width_pct': 8.0},
     ]
     headers = [str(c.get('label', '')).replace('\n', ' ') for c in cols]
     widths = [max(9, round(float(c.get('width_pct') or 12) * 1.15)) for c in cols]
     data_keys = [c['key'] for c in cols if not c.get('is_stt')]
-    out_rows = []
+    out_rows = [{'cells': [(str(i + 1), 3) for i in range(len(cols))]}]
     stt = 0
     for r in data.get('rows', []):
         if not any(str(r.get(k, '')).strip() for k in data_keys):
@@ -270,7 +271,7 @@ def render_xlsx_mlhs(data):
                 sid = 4 if (c.get('align') == 'left' or c['key'] == 'tieu_de') else 3
                 row_cells.append((str(r.get(c['key'], '')).strip(), sid))
         out_rows.append({'cells': row_cells})
-    return _build_xlsx(widths, titles, headers, out_rows, landscape=(data.get('orientation') == 'landscape'))
+    return _build_xlsx(widths, titles, headers, out_rows, landscape=(data.get('orientation') == 'landscape'), extra_freeze_rows=1)
 
 
 def render_xlsx_hop(data):
