@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261216c" />
+  <link rel="stylesheet" href="/static/style.css?v=20261216d" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -532,7 +532,6 @@
       <div class="paper-titles">
         <textarea rows="1" id="mlhs_t1" class="title-input">MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU</textarea>
         <textarea rows="1" id="mlhs_t2" class="title-input">NĂM ....</textarea>
-        <textarea rows="1" id="mlhs_t3" class="title-input no-upper" data-bold="0" data-size="13" style="font-weight:400;font-size:13pt" placeholder="(Tùy chọn: Tên cơ quan / Mã phông / Mục lục số...)"></textarea>
       </div>
 
       <table class="word-table mlhs-table">
@@ -1191,6 +1190,7 @@
             <li>Mở file <b>Google Sheets</b> của nhóm (hoặc tạo mới tại <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a>).</li>
             <li>Trên thanh menu chọn <b>Tiện ích mở rộng (Extensions) → Apps Script</b>.</li>
             <li>Xóa hết code mặc định, bấm nút bên dưới để copy mã rồi dán vào → bấm <b>Lưu (Ctrl+S)</b>.</li>
+            <li>Trong cột menu trái Apps Script, bấm dấu <b>+</b> cạnh <b>Dịch vụ (Services)</b> → chọn <b>Google Sheets API</b> → bấm <b>Thêm</b> để đạt tốc độ đọc ~1 giây/tab.</li>
             <li>Bấm <b>Triển khai (Deploy) → Tùy chọn triển khai mới (New deployment) → Ứng dụng web (Web app)</b> (hoặc <b>Quản lý triển khai → ✏️ → Phiên bản mới</b> nếu chỉ cập nhật).</li>
             <li>Mục <b>Ai có quyền truy cập (Who has access)</b> chọn <b>Bất kỳ ai (Anyone)</b> → bấm <b>Triển khai</b> và cấp quyền.</li>
             <li>Copy <b>URL ứng dụng web</b> (<code>https://script.google.com/macros/s/.../exec</code>) dán lên ô phía trên!</li>
@@ -1682,6 +1682,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261216c"></script>
+  <script src="/static/app.js?v=20261216d"></script>
 </body>
 </html>

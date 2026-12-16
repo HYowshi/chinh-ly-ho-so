@@ -2852,7 +2852,6 @@ function collectPayload(mold = currentMold) {
       columns: JSON.parse(JSON.stringify(tableColumns.mlhs)),
       title1: titles[0]?.text || '',
       title2: titles[1]?.text || '',
-      title3: titles[2]?.text || '',
       filename: titles[0]?.text || 'MUC_LUC_HO_SO',
       rows,
     };
@@ -3046,17 +3045,67 @@ function applyPayload(mold, data) {
       else mlhsCols.push(thCol);
       rebalanceColumnWidths(mlhsCols);
     }
+    // Auto-upgrade unmodified legacy default column labels to official MLHS headers
+    const legacyMlhsLabelMap = {
+      hop: { old: /^hộp$/i, next: 'Hộp/Cặp\nsố', w: 8.5 },
+      so_hoso: { old: /^số\s+hồ\s+sơ$/i, next: 'Số, ký\nhiệu hồ sơ', w: 9.0 },
+      tieu_de: { old: /^nhiệm\s+kỳ\s+và\s+tiêu\s+đề\s+hồ\s+sơ$/i, next: 'Tên hồ sơ (đvbq)', w: 31.0 },
+      thoi_gian: { old: /^thời\s+gian\s+bắt\s+đầu\s+và\s+kết\s+thúc$/i, next: 'Thời gian bắt\nđầu/kết thúc', w: 15.5 },
+      so_trang: { old: /^số\s+trang$/i, next: 'Số trang', w: 8.0 },
+      so_tailieu: { old: /^số\s+tài\s+liệu$/i, next: 'Số tài liệu', w: 8.0 },
+      thoi_han: { old: /^thời\s+hạn\s+bảo\s+quản$/i, next: 'Thời hạn bảo quản', w: 12.0 },
+    };
+    let upgradedLegacyCols = false;
+    mlhsCols.forEach(c => {
+      const rule = legacyMlhsLabelMap[c.key];
+      if (!rule) return;
+      const normLbl = String(c.label || '').replace(/\s+/g, ' ').trim();
+      if (rule.old.test(normLbl)) {
+        if (c.label !== rule.next) {
+          c.label = rule.next;
+          upgradedLegacyCols = true;
+        }
+      }
+    });
+    if (upgradedLegacyCols) {
+      const defWidthByKey = Object.fromEntries(DEFAULT_COLUMNS.mlhs.map(c => [c.key, c.width_pct]));
+      mlhsCols.forEach(c => { if (defWidthByKey[c.key]) c.width_pct = defWidthByKey[c.key]; });
+      rebalanceColumnWidths(mlhsCols);
+    }
     tableColumns.mlhs = mlhsCols;
     renderTableHead('mlhs');
+
+    // Auto-migrate legacy 3-line hardcoded default titles from localStorage to official 2-line titles
     const defT = [
-      { text: data.title1 ?? 'MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU', bold: true, size: 14, align: 'center' },
-      { text: data.title2 ?? 'NĂM ....', bold: true, size: 14, align: 'center' },
-      { text: data.title3 ?? '', bold: false, size: 13, align: 'center', no_upper: true },
+      { text: 'MỤC LỤC HỒ SƠ, TÀI LIỆU NỘP LƯU', bold: true, size: 14, align: 'center' },
+      { text: 'NĂM ....', bold: true, size: 14, align: 'center' },
     ];
-    renderTitles('sheet-mlhs', data.titles, defT);
-    document.querySelectorAll('#sheet-mlhs .paper-titles .title-input').forEach((ta, idx) => {
-      if (idx > 1) ta.classList.add('no-upper');
-    });
+    let incomingTitles = Array.isArray(data.titles) ? data.titles.slice() : null;
+    if (incomingTitles && incomingTitles.length) {
+      const t1 = String(incomingTitles[0]?.text ?? incomingTitles[0] ?? '').trim();
+      const t2 = String(incomingTitles[1]?.text ?? incomingTitles[1] ?? '').trim();
+      const t3 = String(incomingTitles[2]?.text ?? incomingTitles[2] ?? '').trim();
+      const isLegacyDefaultTitles = /mục\s*lục\s*hồ\s*sơ/i.test(t1)
+        && !/nộp\s*lưu/i.test(t1)
+        && (/đảng\s*ủy\s*khối/i.test(t2) || /mã\s*phông\s*24/i.test(t3));
+      if (isLegacyDefaultTitles) {
+        incomingTitles = null;
+      } else if (incomingTitles.length > 2) {
+        incomingTitles = incomingTitles.slice(0, 2);
+      }
+    } else if (data.title1 !== undefined || data.title2 !== undefined) {
+      const t1 = String(data.title1 ?? '').trim();
+      const t2 = String(data.title2 ?? '').trim();
+      const t3 = String(data.title3 ?? '').trim();
+      const isLegacyDefaultTitles = /mục\s*lục\s*hồ\s*sơ/i.test(t1)
+        && !/nộp\s*lưu/i.test(t1)
+        && (/đảng\s*ủy\s*khối/i.test(t2) || /mã\s*phông\s*24/i.test(t3));
+      if (!isLegacyDefaultTitles) {
+        defT[0].text = data.title1 ?? defT[0].text;
+        defT[1].text = data.title2 ?? defT[1].text;
+      }
+    }
+    renderTitles('sheet-mlhs', incomingTitles, defT);
     const tbody = document.getElementById('mlhsBody');
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
