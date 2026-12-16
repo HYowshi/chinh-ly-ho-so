@@ -3886,53 +3886,19 @@ function detectTermRange(minYear, maxYear) {
 }
 
 function formatArchivalTitle(raw) {
-  let s = String(raw || '').replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  const letters = s.replace(/[^A-Za-zÀ-ỹ]/g, '');
-  const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
-  if (letters.length > 4 && upperCount / letters.length > 0.65) {
-    s = s.toLowerCase();
-    s = s.charAt(0).toUpperCase() + s.slice(1);
-    const acronyms = [
-      'ĐUKDN', 'ĐUK', 'ĐU', 'BTV', 'BCH', 'UBKT', 'UBND', 'HĐND', 'MTTQ',
-      'TW', 'TƯ', 'TNHH', 'CP', 'VN', 'CNXH', 'XHCN', 'ĐCSVN', 'ĐTN', 'CĐ',
-    ];
-    acronyms.forEach(ac => {
-      const re = new RegExp(`(?<![A-Za-zÀ-ỹ])${ac.toLowerCase()}(?![A-Za-zÀ-ỹ])`, 'g');
-      s = s.replace(re, ac);
-    });
-    const properNouns = [
-      ['đảng ủy khối doanh nghiệp', 'Đảng ủy Khối Doanh nghiệp'],
-      ['đảng ủy khối các cơ quan', 'Đảng ủy Khối các cơ quan'],
-      ['đảng bộ khối các cơ quan', 'Đảng bộ Khối các cơ quan'],
-      ['đảng bộ khối doanh nghiệp', 'Đảng bộ Khối Doanh nghiệp'],
-      ['đảng bộ tỉnh', 'Đảng bộ tỉnh'],
-      ['đảng ủy', 'Đảng ủy'],
-      ['đảng bộ', 'Đảng bộ'],
-      ['tỉnh ủy', 'Tỉnh ủy'],
-      ['thành ủy', 'Thành ủy'],
-      ['huyện ủy', 'Huyện ủy'],
-      ['đại hội', 'Đại hội'],
-      ['đồng nai', 'Đồng Nai'],
-      ['bình phước', 'Bình Phước'],
-      ['việt nam', 'Việt Nam'],
-      ['hồ chí minh', 'Hồ Chí Minh'],
-      ['đảng', 'Đảng'],
-    ];
-    properNouns.forEach(([low, prop]) => {
-      const re = new RegExp(`(?<![A-Za-zÀ-ỹ])${low}(?![A-Za-zÀ-ỹ])`, 'g');
-      s = s.replace(re, prop);
-    });
-  }
-  return s;
+  return String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 }
 
 function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear) {
   let title = formatArchivalTitle(rawTitle);
   const term = detectTermRange(minYear, maxYear);
-  const nbTerm = term ? term.replace(/-/g, '\u2011') : '';
-  if (nbTerm && !/nhiệm\s*kỳ/i.test(title)) {
-    title = title ? `${title} nhiệm kỳ ${nbTerm}` : `Nhiệm kỳ ${nbTerm}`;
+  const nbTerm = term ? term.replace(/[-–]/g, '\u2011') : '';
+  if (nbTerm && !/nhiệm\s*kỳ|\bnk\b/i.test(title)) {
+    const letters = title.replace(/[^A-Za-zÀ-ỹ]/g, '');
+    const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
+    const isAllCaps = letters.length > 0 && (upperCount / letters.length) > 0.65;
+    const nkLabel = isAllCaps ? 'NHIỆM KỲ' : 'nhiệm kỳ';
+    title = title ? `${title} ${nkLabel} ${nbTerm}` : `Nhiệm kỳ ${nbTerm}`;
   }
   return title.replace(/\b(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
 }
