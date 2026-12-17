@@ -1304,6 +1304,7 @@ function switchMold(mold) {
   const subSplit = document.getElementById('subGroupSplit');
   const btnPDS = document.getElementById('btnPickDateFromSheet');
   const btnFormatMlhs = document.getElementById('btnFormatMlhsTitles');
+  const btnSortMlhsTree = document.getElementById('btnSortMlhsTree');
   const btnBulkSheet = document.getElementById('btnBulkImportFromSheet');
   const btnSortBkCat = document.getElementById('btnSortBkCategory');
   const btnBatchPrint = document.getElementById('btnBatchPrintMlvb');
@@ -1314,6 +1315,7 @@ function switchMold(mold) {
   if (subSplit) subSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnFormatMlhs) btnFormatMlhs.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
+  if (btnSortMlhsTree) btnSortMlhsTree.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnBatchPrint) btnBatchPrint.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
@@ -3994,20 +3996,39 @@ document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
 // ---- Auto-fill Start & End Dates from any Google Sheets Tab ----
 let _datePickTargetEl = null;
 
+function formatViAdminDateStr(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{1,2})\s*[/.\-\\]\s*(\d{1,2})\s*[/.\-\\]\s*(\d{2,4})$/);
+  if (!m) return s;
+  const d = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  let y = parseInt(m[3], 10);
+  if (y < 100) y += (y >= 50 ? 1900 : 2000);
+  if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 1900 || y > 2100) return s;
+  const ddStr = String(d).padStart(2, '0');
+  const mmStr = mo <= 2 ? String(mo).padStart(2, '0') : String(mo);
+  return `${ddStr}/${mmStr}/${y}`;
+}
+
 function formatMultiLineDates(raw, mold = currentMold) {
   const s = String(raw || '').trim();
   if (!s) return '';
+  const fmtOne = (part) => {
+    const norm = normalizeDateInput(part);
+    return mold === 'mlhs' ? formatViAdminDateStr(norm) : norm;
+  };
   // Split by newline OR explicit range dash (" - ", " – ", " — ", "\u2011") between two date tokens
   const parts = s
     .split(/\s*(?:\n|[-–—\u2011])\s*/)
-    .map(p => normalizeDateInput(p.trim()))
+    .map(p => fmtOne(p.trim()))
     .filter(Boolean);
   if (parts.length === 2) {
     return mold === 'mlhs' ? `${parts[0]}-\n${parts[1]}` : `${parts[0]} - ${parts[1]}`;
   }
   return s
     .split('\n')
-    .map(line => normalizeDateInput(line))
+    .map(line => fmtOne(line))
     .join('\n');
 }
 
@@ -4089,7 +4110,7 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
     const dd = parseInt(m[1], 10);
     const mm = parseInt(m[2], 10);
     if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
-    return `${pad2(dd)}/${pad2(mm)}/${m[3]}`;
+    return formatViAdminDateStr(`${dd}/${mm}/${m[3]}`);
   };
 
   // Keep non-breaking hyphen in 4-digit year ranges inside body
@@ -4108,7 +4129,9 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
     const day2 = parseInt(d2, 10);
     if (n1 < 1 || n1 > 12 || n2 < 1 || n2 > 12 || day1 < 1 || day1 > 31 || day2 < 1 || day2 > 31) return match;
     if (!extractedFullDateRange) {
-      extractedFullDateRange = `${tuNgayLbl} ${pad2(day1)}/${pad2(n1)}/${y1 || y2} ${denNgayLbl} ${pad2(day2)}/${pad2(n2)}/${y2}`;
+      const f1 = formatViAdminDateStr(`${day1}/${n1}/${y1 || y2}`);
+      const f2 = formatViAdminDateStr(`${day2}/${n2}/${y2}`);
+      extractedFullDateRange = `${tuNgayLbl} ${f1} ${denNgayLbl} ${f2}`;
     }
     return ' ';
   });
@@ -4148,7 +4171,7 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
     const n1 = parseInt(m1, 10);
     if (day1 < 1 || day1 > 31 || n1 < 1 || n1 > 12) return match;
     if (!extractedFullDateRange) {
-      extractedFullDateRange = `${ngayLbl} ${pad2(day1)}/${pad2(n1)}/${y1}`;
+      extractedFullDateRange = `${ngayLbl} ${formatViAdminDateStr(`${day1}/${n1}/${y1}`)}`;
     }
     return ' ';
   });
@@ -4249,7 +4272,16 @@ function formatAllMlhsTitles() {
     const curVal = String(titleEl.value || '').trim();
     if (!curVal) return;
     total++;
-    const dateVal = String(tr.querySelector('[data-k="thoi_gian"]')?.value || '').trim();
+    const dateEl = tr.querySelector('[data-k="thoi_gian"]');
+    const dateVal = String(dateEl?.value || '').trim();
+    if (dateEl && dateVal) {
+      const fmtDate = formatMultiLineDates(dateVal, 'mlhs');
+      if (fmtDate !== dateVal) {
+        dateEl.value = fmtDate;
+        autoResize(dateEl);
+        updated++;
+      }
+    }
     const dates = extractDatesFromCellText(dateVal);
     dates.sort((a, b) => a.ts - b.ts);
     const minD = dates.length ? dates[0] : null;
@@ -4277,6 +4309,151 @@ function formatAllMlhsTitles() {
 }
 
 document.getElementById('btnFormatMlhsTitles')?.addEventListener('click', formatAllMlhsTitles);
+
+// ---- 3-Level MLHS Hierarchy Classifier & Sorter (Sort rows ONLY, no group headers) ----
+function classifyMlhsTreeRank(titleText, retentionText = '') {
+  const s = String(titleText || '')
+    .normalize('NFC')
+    .replace(/[\u00A0\u2060]/g, ' ')
+    .replace(/\u2011/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  const ret = String(retentionText || '').normalize('NFC').toLowerCase();
+
+  const isDocTypeHead = /^(?:nghị\s*quyết|nq|quyết\s*định|qđ|kết\s*luận|kl|quy\s*chế|qc|quy\s*định|qđịnh|hướng\s*dẫn|hd|thông\s*báo|tb|báo\s*cáo|bc|kế\s*hoạch|kh|chương\s*trình|ct|tờ\s*trình|ttr|công\s*văn|cv|biên\s*bản|bb)(?![A-Za-zÀ-ỹ])/.test(s);
+  if (!isDocTypeHead && /^(?:tài\s*liệu\s*)?hội\s*nghị(?![A-Za-zÀ-ỹ])/.test(s)) {
+    return [2, 0, 0];
+  }
+  if (!isDocTypeHead && (/(?:^|(?<![A-Za-zÀ-ỹ]))(?:tài\s*liệu\s*)?đại\s*hội(?![A-Za-zÀ-ỹ])/.test(s))) {
+    return [1, 0, 0];
+  }
+
+  const isCanBoChung = /cán\s*bộ\s*chung|cán\s*bộ\s*\(\s*tổ\s*chức\s*\)|tổ\s*chức.*cán\s*bộ|cán\s*bộ.*tổ\s*chức/.test(s);
+  const isCanBoCuThe = /cán\s*bộ\s*cụ\s*thể|cá\s*nhân|\(\s*nhóm\s*\)|(?<![A-Za-zÀ-ỹ])nhóm(?![A-Za-zÀ-ỹ])|k[ỉỷ]\s*luật|70\s*năm/.test(s) || /70\s*năm/.test(ret);
+  const hasCanBo = /cán\s*bộ/.test(s);
+
+  // Leading doc-type token wins
+  if (/^(?:nghị\s*quyết|nq)(?![A-Za-zÀ-ỹ])/.test(s)) return [3, 1, 0];
+
+  if (/^(?:quyết\s*định|qđ)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/ban\s*hành/.test(s) && /quy\s*chế|quy\s*định/.test(s)) return [3, 2, 1];
+    if (/thành\s*lập|kiện\s*toàn|giải\s*thể|sáp\s*nhập|chia\s*tách/.test(s)) return [3, 2, 2];
+    if (isCanBoChung) return [3, 2, 4];
+    if (isCanBoCuThe || hasCanBo) return [3, 2, 5];
+    if (/xây\s*dựng\s*đảng|đảng\s*viên|kết\s*nạp|phát\s*thẻ|huy\s*hiệu|xóa\s*tên|tổ\s*chức\s*cơ\s*sở/.test(s)) return [3, 2, 3];
+    return [3, 2, 6];
+  }
+
+  if (/^(?:kết\s*luận|kl)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/cán\s*bộ|tiêu\s*chuẩn\s*chính\s*trị|nhận\s*xét|đánh\s*giá/.test(s) || /70\s*năm/.test(ret)) return [3, 3, 2];
+    return [3, 3, 1];
+  }
+
+  if (/^(?:quy\s*chế|qc)(?![A-Za-zÀ-ỹ])/.test(s)) return [3, 4, 0];
+  if (/^(?:quy\s*định|qđịnh)(?![A-Za-zÀ-ỹ])/.test(s)) return [3, 5, 0];
+  if (/^(?:hướng\s*dẫn|hd)(?![A-Za-zÀ-ỹ])/.test(s)) return [3, 6, 0];
+
+  if (/^(?:thông\s*báo|tb)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/cuộc\s*họp|hội\s*nghị|kết\s*luận.*họp/.test(s)) return [3, 7, 1];
+    if (/kiểm\s*tra|giám\s*sát/.test(s)) return [3, 7, 2];
+    if (isCanBoChung) return [3, 7, 3];
+    if (isCanBoCuThe || hasCanBo) return [3, 7, 4];
+    return [3, 7, 5];
+  }
+
+  if (/^(?:báo\s*cáo|bc)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/báo\s*cáo\s*năm|công\s*tác\s*năm|tình\s*hình\s*năm/.test(s)) return [3, 8, 1];
+    if (/sơ\s*kết|tổng\s*kết/.test(s)) return [3, 8, 2];
+    if (/kiểm\s*tra|giám\s*sát/.test(s)) return [3, 8, 3];
+    if (isCanBoChung) return [3, 8, 4];
+    if (isCanBoCuThe || hasCanBo) return [3, 8, 5];
+    return [3, 8, 6];
+  }
+
+  if (/^(?:kế\s*hoạch|kh)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/sơ\s*kết|tổng\s*kết|triển\s*khai|thực\s*hiện/.test(s)) return [3, 9, 1];
+    return [3, 9, 2];
+  }
+
+  if (/^(?:chương\s*trình|ct)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/nghị\s*quyết|thực\s*hiện/.test(s)) return [3, 10, 1];
+    if (/kiểm\s*tra|giám\s*sát/.test(s)) return [3, 10, 2];
+    return [3, 10, 3];
+  }
+
+  if (/^(?:tờ\s*trình|ttr)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (isCanBoChung) return [3, 11, 1];
+    if (isCanBoCuThe || hasCanBo) return [3, 11, 2];
+    return [3, 11, 3];
+  }
+
+  if (/^(?:công\s*văn|cv)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/sao\s*gửi/.test(s)) return [3, 12, 1];
+    if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|(?<![A-Za-zÀ-ỹ])nhóm(?![A-Za-zÀ-ỹ])/.test(s) || /70\s*năm/.test(ret)) return [3, 12, 2];
+    return [3, 12, 4];
+  }
+
+  if (/^(?:biên\s*bản|bb)(?![A-Za-zÀ-ỹ])/.test(s)) {
+    if (/\bbch\b|ban\s*chấp\s*hành/.test(s)) return [3, 13, 1];
+    if (/\bbtv\b|ban\s*thường\s*vụ/.test(s)) return [3, 13, 2];
+    if (/\bbtt\b|ban\s*thường\s*trực/.test(s)) return [3, 13, 3];
+    if (/hội\s*nghị/.test(s)) return [3, 13, 4];
+    return [3, 13, 5];
+  }
+
+  return [3, 14, 0];
+}
+
+function compareMlhsTreeRows(a, b) {
+  const ra = a.rank;
+  const rb = b.rank;
+  for (let i = 0; i < 3; i++) {
+    if (ra[i] !== rb[i]) return ra[i] - rb[i];
+  }
+  const ta = a.minTs || Number.MAX_SAFE_INTEGER;
+  const tb = b.minTs || Number.MAX_SAFE_INTEGER;
+  if (ta !== tb) return ta - tb;
+  return String(a.title || '').localeCompare(String(b.title || ''), 'vi');
+}
+
+function sortMlhsByHierarchyTree() {
+  if (currentMold !== 'mlhs') return;
+  const tbody = document.getElementById('mlhsBody');
+  if (!tbody) return;
+  const allTrs = [...tbody.querySelectorAll('tr')];
+  const nonEmpty = [];
+  const trailingBlank = [];
+  allTrs.forEach(tr => {
+    const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
+    if (!hasVal) {
+      trailingBlank.push(tr);
+      return;
+    }
+    const title = String(tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
+    const ret = String(tr.querySelector('[data-k="thoi_han"]')?.value || '').trim();
+    const dateVal = String(tr.querySelector('[data-k="thoi_gian"]')?.value || '').trim();
+    const dates = extractDatesFromCellText(dateVal);
+    dates.sort((a, b) => a.ts - b.ts);
+    const minTs = dates.length ? dates[0].ts : Number.MAX_SAFE_INTEGER;
+    nonEmpty.push({ tr, title, rank: classifyMlhsTreeRank(title, ret), minTs });
+  });
+  if (nonEmpty.length < 2) {
+    return toast('Cần ít nhất 2 hồ sơ có dữ liệu để sắp xếp theo cây!');
+  }
+  recordSnapshot(true);
+  nonEmpty.sort(compareMlhsTreeRows);
+  const frag = document.createDocumentFragment();
+  nonEmpty.forEach(x => frag.appendChild(x.tr));
+  trailingBlank.forEach(tr => frag.appendChild(tr));
+  tbody.appendChild(frag);
+  renumberMlhsSoHoSo();
+  saveLocal(true);
+  recordSnapshot(true);
+  toast(`Đã sắp xếp ${nonEmpty.length} hồ sơ theo cây Mục lục HS`);
+}
+
+document.getElementById('btnSortMlhsTree')?.addEventListener('click', sortMlhsByHierarchyTree);
 
 let _dsColorFilter = 'all';
 let _dsPickBusy = false;
@@ -4805,8 +4982,8 @@ async function applyDatesFromSheet(tabName) {
       }
       return toast(`Tab "${tabName}" không tìm thấy ngày tháng hợp lệ!`);
     }
-    const startLabel = minLabel || maxLabel;
-    const endLabel = maxLabel || minLabel;
+    const startLabel = currentMold === 'mlhs' ? formatViAdminDateStr(minLabel || maxLabel) : (minLabel || maxLabel);
+    const endLabel = currentMold === 'mlhs' ? formatViAdminDateStr(maxLabel || minLabel) : (maxLabel || minLabel);
     const formattedDate = (startLabel === endLabel)
       ? startLabel
       : (currentMold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`);
@@ -5536,8 +5713,10 @@ function dsBuildImportRowItem(sh, summary, mold) {
   const tabName = String(sh.name || '').trim();
   const minLabel = String(summary.min_date || '').trim();
   const maxLabel = String(summary.max_date || '').trim();
-  const startLabel = minLabel || maxLabel;
-  const endLabel = maxLabel || minLabel;
+  const rawStart = minLabel || maxLabel;
+  const rawEnd = maxLabel || minLabel;
+  const startLabel = mold === 'mlhs' ? formatViAdminDateStr(rawStart) : rawStart;
+  const endLabel = mold === 'mlhs' ? formatViAdminDateStr(rawEnd) : rawEnd;
   const thoiGian = startLabel
     ? (startLabel === endLabel
       ? startLabel
@@ -5644,7 +5823,17 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   if (!tbody) return;
   const alive = newlyInsertedRows.filter(x => x.tr && x.tr.parentNode === tbody);
   if (alive.length < 2) return;
-  alive.sort((a, b) => a.minTs - b.minTs);
+  if (mold === 'mlhs') {
+    alive.forEach(x => {
+      const title = String(x.tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
+      const ret = String(x.tr.querySelector('[data-k="thoi_han"]')?.value || '').trim();
+      x.title = title;
+      x.rank = classifyMlhsTreeRank(title, ret);
+    });
+    alive.sort(compareMlhsTreeRows);
+  } else {
+    alive.sort((a, b) => a.minTs - b.minTs);
+  }
   const frag = document.createDocumentFragment();
   alive.forEach(x => frag.appendChild(x.tr));
   tbody.appendChild(frag);
