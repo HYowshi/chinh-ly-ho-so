@@ -1847,7 +1847,7 @@ function saveDupConfig() {
 }
 
 function normVN(s) {
-  return String(s || '')
+  return stripBreakProtectChars(s || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -1858,7 +1858,7 @@ function normVN(s) {
 }
 
 function normDocCode(s) {
-  return String(s || '')
+  return stripBreakProtectChars(s || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -2280,7 +2280,8 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     const rawVal = data[c.key] || '';
-    const dispVal = TWO_DIGIT_MLVB_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    const baseVal = TWO_DIGIT_MLVB_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    const dispVal = PROTECT_BREAK_KEYS.has(c.key) ? protectVietnameseTextBreaks(baseVal) : baseVal;
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
@@ -2301,7 +2302,21 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
       });
     }
     if (ta.dataset.k === 'so_ky_hieu') {
-      ta.addEventListener('blur', () => { ta.value = normalizeDocNumber(ta.value); autoResize(ta); scheduleDupCheck('mlvb'); saveLocal(); });
+      ta.addEventListener('blur', () => {
+        ta.value = protectVietnameseTextBreaks(normalizeDocNumber(stripBreakProtectChars(ta.value)));
+        autoResize(ta);
+        scheduleDupCheck('mlvb');
+        saveLocal();
+      });
+    } else if (PROTECT_BREAK_KEYS.has(ta.dataset.k)) {
+      ta.addEventListener('blur', () => {
+        const next = protectVietnameseTextBreaks(ta.value);
+        if (next !== ta.value) {
+          ta.value = next;
+          autoResize(ta);
+          saveLocal();
+        }
+      });
     }
     if (ta.dataset.k === 'so_trang' || ta.dataset.k === 'so_ban') {
       const recalcTongTrang = () => {
@@ -2569,7 +2584,8 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     const rawVal = data[c.key] || '';
-    const dispVal = MLHS_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    const baseVal = MLHS_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    const dispVal = PROTECT_BREAK_KEYS.has(c.key) ? protectVietnameseTextBreaks(baseVal) : baseVal;
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
@@ -2620,6 +2636,15 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
           }
         }, 120);
       });
+    } else if (PROTECT_BREAK_KEYS.has(k)) {
+      ta.addEventListener('blur', () => {
+        const next = protectVietnameseTextBreaks(ta.value);
+        if (next !== ta.value) {
+          ta.value = next;
+          autoResize(ta);
+          saveLocal();
+        }
+      });
     }
   });
   const lastCell = textareas[textareas.length - 1];
@@ -2655,7 +2680,8 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     const rawVal = data[c.key] || '';
-    const dispVal = c.key === 'so_dvbq' ? padTwoDigit(rawVal) : rawVal;
+    const baseVal = c.key === 'so_dvbq' ? padTwoDigit(rawVal) : rawVal;
+    const dispVal = PROTECT_BREAK_KEYS.has(c.key) ? protectVietnameseTextBreaks(baseVal) : baseVal;
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   (targetParent || tbody).appendChild(tr);
@@ -2670,6 +2696,15 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
         const fmt = padTwoDigit(ta.value);
         if (fmt !== ta.value) {
           ta.value = fmt;
+          autoResize(ta);
+          saveLocal();
+        }
+      });
+    } else if (PROTECT_BREAK_KEYS.has(ta.dataset.k)) {
+      ta.addEventListener('blur', () => {
+        const next = protectVietnameseTextBreaks(ta.value);
+        if (next !== ta.value) {
+          ta.value = next;
           autoResize(ta);
           saveLocal();
         }
@@ -2733,7 +2768,8 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
     tr.innerHTML = cols.map(c => {
       const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
       const rawVal = (c.key === 'thoi_han' && data[c.key] === undefined) ? (appSettings.defaultThoiHan || 'Vĩnh viễn') : (data[c.key] || '');
-      const dispVal = BK_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+      const baseVal = BK_PAD_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+      const dispVal = PROTECT_BREAK_KEYS.has(c.key) ? protectVietnameseTextBreaks(baseVal) : baseVal;
       return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
     }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
   }
@@ -2766,6 +2802,11 @@ function addBkRow(data = {}, focus = false, targetParent = null) {
       });
     } else if (k === 'ten_dvbq' || k === 'ghi_chu') {
       ta.addEventListener('blur', () => {
+        const next = protectVietnameseTextBreaks(ta.value);
+        if (next !== ta.value) {
+          ta.value = next;
+          autoResize(ta);
+        }
         renumberBkDvbq();
         saveLocal();
       });
@@ -3082,6 +3123,12 @@ function applyPayload(mold, data) {
     tableColumns.mlvb = (incomingCols && !isOldMlvbCols)
       ? incomingCols
       : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb));
+    // Auto-upgrade unmodified single-line Col 6 header so Portrait print never splits mid-word (gốc/B / ản)
+    tableColumns.mlvb.forEach(c => {
+      if (c && c.key === 'ban_goc_chinh' && String(c.label || '').trim() === 'Bản gốc/Bản chính') {
+        c.label = 'Bản gốc/\nBản chính';
+      }
+    });
     renderTableHead('mlvb');
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
@@ -6036,7 +6083,7 @@ document.addEventListener('copy', (e) => {
   if (isMultiSelected()) {
     e.preventDefault();
     const grid = getSelectedCells();
-    const tsv = grid.map(row => row.map(cell => cell.area.value.replace(/\t/g, ' ')).join('\t')).join('\n');
+    const tsv = grid.map(row => row.map(cell => stripBreakProtectChars(cell.area.value).replace(/\t/g, ' ')).join('\t')).join('\n');
     e.clipboardData.setData('text/plain', tsv);
     toast(`Đã copy ${grid.reduce((s, r) => s + r.length, 0)} ô!`);
     return;
@@ -6046,8 +6093,14 @@ document.addEventListener('copy', (e) => {
     const hasTextSel = (typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd);
     if (!hasTextSel) {
       e.preventDefault();
-      e.clipboardData.setData('text/plain', el.value || '');
+      e.clipboardData.setData('text/plain', stripBreakProtectChars(el.value || ''));
       toast('Đã sao chép ô!');
+    } else {
+      const selStr = (el.value || '').slice(el.selectionStart, el.selectionEnd);
+      if (/[\u00A0\u2011\u2060]/.test(selStr)) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', stripBreakProtectChars(selStr));
+      }
     }
   }
 });
@@ -6058,7 +6111,7 @@ document.addEventListener('cut', (e) => {
     e.preventDefault();
     recordSnapshot(true);
     const grid = getSelectedCells();
-    const tsv = grid.map(row => row.map(cell => cell.area.value.replace(/\t/g, ' ')).join('\t')).join('\n');
+    const tsv = grid.map(row => row.map(cell => stripBreakProtectChars(cell.area.value).replace(/\t/g, ' ')).join('\t')).join('\n');
     e.clipboardData.setData('text/plain', tsv);
     grid.forEach(row => row.forEach(cell => {
       cell.area.value = '';
@@ -6075,12 +6128,26 @@ document.addEventListener('cut', (e) => {
     if (!hasTextSel) {
       e.preventDefault();
       recordSnapshot(true);
-      e.clipboardData.setData('text/plain', el.value || '');
+      e.clipboardData.setData('text/plain', stripBreakProtectChars(el.value || ''));
       el.value = '';
       el.dispatchEvent(new Event('input', { bubbles: true }));
       saveLocal();
       recordSnapshot(true);
       toast('Đã cắt ô!');
+    } else {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const selStr = (el.value || '').slice(start, end);
+      if (/[\u00A0\u2011\u2060]/.test(selStr)) {
+        e.preventDefault();
+        recordSnapshot(true);
+        e.clipboardData.setData('text/plain', stripBreakProtectChars(selStr));
+        el.value = el.value.slice(0, start) + el.value.slice(end);
+        el.setSelectionRange(start, start);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        saveLocal();
+        recordSnapshot(true);
+      }
     }
   }
 });
@@ -7621,15 +7688,78 @@ function optimizePrintTableColumns(clone, mold) {
   }
 }
 
-// Non-destructive print-only line-break protector for Vietnamese document codes & 2-syllable compound words
-const VI_COMPOUND_PAIRS = Array.from(new Set([
+// 5-layer idempotent Vietnamese line-break protector + cleaner (Web === Print === Word 1:1 parity)
+const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia']);
+
+function stripBreakProtectChars(s) {
+  return String(s ?? '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\u2011/g, '-')
+    .replace(/\u2060/g, '');
+}
+
+function stripBreakProtectFromPayload(payload) {
+  if (!payload || typeof payload !== 'object') return payload;
+  const cleanRow = (row) => {
+    if (!row || typeof row !== 'object') return row;
+    const out = { ...row };
+    for (const k of Object.keys(out)) {
+      if (typeof out[k] === 'string' && !k.startsWith('_')) {
+        out[k] = stripBreakProtectChars(out[k]);
+      }
+    }
+    return out;
+  };
+  const copy = { ...payload };
+  if (Array.isArray(copy.rows)) copy.rows = copy.rows.map(cleanRow);
+  if (Array.isArray(copy.labels)) copy.labels = copy.labels.map(cleanRow);
+  if (Array.isArray(copy.titles)) {
+    copy.titles = copy.titles.map(t => (t && typeof t === 'object' && typeof t.text === 'string')
+      ? { ...t, text: stripBreakProtectChars(t.text) }
+      : t
+    );
+  }
+  return copy;
+}
+
+const VI_TONE_VARIANT_PAIRS = [
+  ['ủy', 'uỷ'], ['úy', 'uý'], ['ũy', 'uỹ'], ['ụy', 'uỵ'],
+  ['òa', 'oà'], ['óa', 'oá'], ['ỏa', 'oả'], ['ọa', 'oạ'],
+  ['òe', 'oè'], ['óe', 'oé'], ['ỏe', 'oẻ'], ['ọe', 'oẹ'],
+  ['kỷ', 'kỉ'], ['kỹ', 'kĩ'], ['lý', 'lí'], ['mỹ', 'mĩ'],
+  ['quy', 'qui'], ['quý', 'quí'], ['quỹ', 'quĩ'], ['quỵ', 'quị'],
+];
+
+function expandViToneVariants(phrases) {
+  const out = new Set();
+  for (const p of phrases) {
+    const norm = String(p || '').normalize('NFC').toLowerCase().trim();
+    if (!norm) continue;
+    out.add(norm);
+    let variants = [norm];
+    for (const [a, b] of VI_TONE_VARIANT_PAIRS) {
+      const next = [];
+      for (const v of variants) {
+        if (v.includes(a)) next.push(v.replaceAll(a, b));
+        if (v.includes(b)) next.push(v.replaceAll(b, a));
+      }
+      if (next.length) {
+        next.forEach(x => out.add(x));
+        variants = variants.concat(next);
+      }
+    }
+  }
+  return Array.from(out);
+}
+
+const VI_COMPOUND_PAIRS = expandViToneVariants([
   'bến xe', 'dự bị', 'chính thức', 'công ty', 'đồng nai', 'bình phước', 'việt nam', 'chí minh',
   'chi bộ', 'đảng ủy', 'đảng bộ', 'đảng viên', 'tỉnh ủy', 'thành ủy', 'huyện ủy', 'bí thư',
   'trung ương', 'chính phủ', 'quốc hội', 'nhà nước', 'ủy ban', 'hội đồng', 'hội nghị', 'đại hội',
   'tổ chức', 'cơ sở', 'doanh nghiệp', 'kinh tế', 'chính trị', 'xã hội', 'văn hóa', 'giáo dục',
   'y tế', 'quốc phòng', 'an ninh', 'cán bộ', 'công chức', 'viên chức', 'quần chúng', 'nhân dân',
   'đoàn viên', 'hội viên', 'lãnh đạo', 'quản lý', 'chỉ đạo', 'hướng dẫn', 'kiểm tra', 'giám sát',
-  'khen thưởng', 'kỷ luật', 'kỉ luật', 'kết nạp', 'thành lập', 'giải thể', 'kiện toàn', 'sáp nhập',
+  'khen thưởng', 'kỷ luật', 'kết nạp', 'thành lập', 'giải thể', 'kiện toàn', 'sáp nhập',
   'bổ nhiệm', 'miễn nhiệm', 'điều động', 'luân chuyển', 'quy hoạch', 'đào tạo', 'bồi dưỡng', 'tổng kết',
   'sơ kết', 'báo cáo', 'kế hoạch', 'chương trình', 'nghị quyết', 'quyết định', 'quy định', 'quy chế',
   'kết luận', 'thông báo', 'tờ trình', 'công văn', 'chỉ thị', 'đề án', 'dự án', 'giấy mời',
@@ -7672,7 +7802,7 @@ const VI_COMPOUND_PAIRS = Array.from(new Set([
   'yêu cầu', 'tòa án', 'công an', 'quân sự', 'biên phòng', 'hải quan', 'kho bạc', 'bến cảng',
   'sân bay', 'nhà ga', 'bưu cục', 'cửa hàng', 'siêu thị', 'khách sạn', 'nhà hàng', 'tổng cục',
   'cục trưởng', 'chi cục', 'phòng ban', 'tổ trưởng', 'tổ phó', 'đội trưởng', 'phó phòng', 'trưởng phòng',
-  'trưởng ban', 'tiểu ban', 'văn kiện', 'nhân sự', 'hậu cần', 'phục vụ', 'tài khoản', 'hiện đại',
+  'phó ban', 'trưởng ban', 'tiểu ban', 'văn kiện', 'nhân sự', 'hậu cần', 'phục vụ', 'tài khoản', 'hiện đại',
   'công nghiệp', 'thủ công', 'lâm nghiệp', 'thủy sản', 'thủy lợi', 'khoáng sản', 'dầu khí', 'hóa chất',
   'cơ khí', 'điện tử', 'phần mềm', 'chứng khoán', 'tín dụng', 'tiền tệ', 'vật tư', 'thiết bị',
   'máy móc', 'nguyên liệu', 'nhiên liệu', 'năng lượng', 'hạ tầng', 'kỹ thuật', 'thời gian', 'thời hạn',
@@ -7686,34 +7816,140 @@ const VI_COMPOUND_PAIRS = Array.from(new Set([
   'sinh viên', 'học viên', 'nghiên cứu', 'bãi xe', 'hội trường', 'phòng họp', 'thư viện', 'bảo tàng',
   'công viên', 'quảng trường', 'liệt sĩ', 'di tích', 'biên giới', 'hải đảo', 'chủ quyền', 'lãnh thổ',
   'độc lập', 'tự do', 'hạnh phúc', 'bình đẳng', 'hòa bình', 'hữu nghị', 'tiến bộ',
-]));
+  // Expanded enterprise / archival / Đồng Nai compounds
+  'chế biến', 'chế tạo', 'chế xuất', 'chế phẩm', 'xuất nhập', 'nhập khẩu', 'xuất khẩu', 'dây đồng',
+  'điều lệ', 'đối với', 'về việc', 'tháng đầu', 'tháng cuối', 'đầu năm', 'cuối năm', 'giữa năm',
+  'hằng năm', 'hàng năm', 'sáu tháng', 'chín tháng', 'cả năm', 'năm học', 'bê tông', 'cơ điện',
+  'vật liệu', 'nông sản', 'lâm sản', 'hải sản', 'thực phẩm', 'lương thực', 'cao su', 'cà phê',
+  'gốm sứ', 'bao bì', 'may mặc', 'giày da', 'da giày', 'dệt may', 'xăng dầu', 'khí đốt',
+  'hóa dầu', 'phân bón', 'sắt thép', 'kim khí', 'dược phẩm', 'mỹ phẩm', 'chăn nuôi', 'trồng trọt',
+  'thủy điện', 'nhiệt điện', 'hàng hải', 'đường bộ', 'đường sắt', 'hàng không', 'gạch ngói', 'in ấn',
+  'thức ăn', 'lắp máy', 'xây lắp', 'tổng thầu', 'liên doanh', 'liên kết', 'cổ đông', 'trái phiếu',
+  'tiền gửi', 'cho vay', 'bảo lãnh', 'thanh toán', 'hạch toán', 'kiểm kê', 'sở hữu', 'thương hiệu',
+  'thị trường', 'khách hàng', 'đối tác', 'địa ốc', 'nhà ở', 'thoát nước', 'chiếu sáng', 'cây xanh',
+  'chứng nhận', 'đăng kiểm', 'vận hành', 'cảng biển', 'cửa khẩu', 'lữ hành', 'phòng khám', 'nhà thuốc',
+  'truyền hình', 'phát thanh', 'báo chí', 'xuất bản', 'tư vấn', 'thiết kế', 'thi công', 'bảo trì',
+  'bảo dưỡng', 'sửa chữa', 'lắp đặt', 'gia công', 'đóng gói', 'phân phối', 'bán lẻ', 'bán buôn',
+  'môi giới', 'định giá', 'đấu giá', 'công chứng', 'luật sư', 'thoái vốn', 'tăng vốn', 'giảm vốn',
+  'chia tách', 'hợp nhất', 'chuyển đổi', 'tin học', 'giải khát', 'bia rượu', 'bánh kẹo', 'nước sạch',
+  'sinh học', 'y dược', 'thú y', 'kho bãi', 'giao nhận', 'chuyển phát', 'bốc xếp', 'cứu hộ',
+  'cứu nạn', 'phòng cháy', 'chữa cháy', 'bảo hộ', 'tiền thưởng', 'phúc lợi', 'đoàn thể', 'chính quyền',
+  'quốc doanh', 'tư nhân', 'ngoài nước', 'trong nước', 'tỉnh lộ', 'quốc lộ', 'cầu đường', 'nội địa',
+  'trực thuộc', 'chuyên ngành', 'đa ngành', 'chủ chốt', 'cốt cán', 'kế cận', 'tập sự', 'thử việc',
+  'thời vụ', 'nghỉ việc', 'từ chức', 'bãi nhiệm', 'tái cử', 'biệt phái', 'thuyên chuyển', 'nâng lương',
+  'nâng bậc', 'nâng ngạch', 'chuyển ngạch', 'xét tuyển', 'thi tuyển', 'phân loại', 'bình bầu', 'bình xét',
+  'phục hồi', 'đổi thẻ', 'cấp lại', 'mất thẻ', 'sinh hoạt', 'chuyển đi', 'chuyển đến', 'cư trú',
+  'lý lịch', 'sổ sách', 'con dấu', 'chữ ký', 'bảo mật', 'mật mã', 'cơ yếu', 'đại biểu',
+  'danh sách', 'tờ khai', 'phiếu báo', 'bảng điểm', 'biểu mẫu', 'phụ lục', 'kèm theo', 'ban đầu',
+  'tiếp theo', 'hiện tại', 'hiện nay', 'hiện hành', 'tương lai', 'quá khứ', 'vừa qua', 'sắp tới',
+  'giai đoạn', 'thời kỳ', 'thời điểm', 'thực trạng', 'yếu kém', 'tồn tại', 'ưu điểm', 'thành tích',
+  'tiến độ', 'chỉ tiêu', 'đề xuất', 'bộ máy', 'nhân lực', 'nguồn lực', 'vật chất', 'phương tiện',
+  'công cụ', 'trụ sở', 'nhà xưởng', 'phân xưởng', 'dây chuyền', 'sáng kiến', 'cải tiến', 'ứng dụng',
+  'chuyển giao', 'dân số', 'gia đình', 'trẻ em', 'tuyên giáo', 'dân vận', 'nội chính', 'đồng chí',
+  'bản thân', 'nhất trí', 'chặt chẽ', 'sâu sắc', 'rộng rãi', 'thiết thực', 'chủ động', 'tích cực',
+  'tự giác', 'gương mẫu', 'bản lĩnh', 'trí tuệ', 'uy tín', 'niềm tin', 'sức mạnh', 'khó khăn',
+  'thách thức', 'phức tạp', 'thuận lợi', 'cơ hội', 'tiềm năng', 'chiến lược', 'định hướng', 'chủ trương',
+  'đường lối', 'quan hệ', 'gắn bó', 'tốt đẹp', 'phổ biến', 'quán triệt', 'trao đổi', 'trao tặng',
+  'làm việc', 'khảo sát', 'thăm hỏi', 'chúc tết', 'chúc mừng', 'tặng quà', 'cứu trợ', 'ủng hộ',
+  'quyên góp', 'đóng góp', 'hưởng ứng', 'phát động', 'đăng ký', 'bỏ phiếu', 'kiểm phiếu', 'tín nhiệm',
+  'trình bày', 'thảo luận', 'chất vấn', 'trả lời', 'giải trình', 'tiếp thu', 'hoàn thiện', 'chỉnh sửa',
+  'soạn thảo', 'trình duyệt', 'ký nháy', 'đóng dấu', 'phát hành', 'thu hồi', 'hủy bỏ', 'tiêu hủy',
+  'phục chế', 'sao lục', 'trích sao', 'sao y', 'chứng thực', 'xác nhận', 'cấp phép', 'gia hạn',
+  'tạm ngừng', 'tạm hoãn', 'mặt bằng', 'giải phóng', 'bồi thường', 'đền bù', 'chuyển nhượng', 'cho thuê',
+  'giao đất', 'dân dụng', 'chuyên trách', 'kiêm nhiệm', 'chính quy', 'tại chức', 'từ xa', 'trung cấp',
+  'cao cấp', 'sơ cấp', 'đại học', 'thạc sĩ', 'tiến sĩ', 'cử nhân', 'kỹ sư', 'bác sĩ',
+  'dược sĩ', 'giáo sư', 'lái xe', 'tạp vụ', 'phóng viên', 'biên tập', 'nhà khách', 'tiểu học',
+  'trung học', 'phổ thông', 'nghĩa trang', 'danh thắng', 'biển đảo', 'toàn vẹn', 'ấm no', 'tự chủ',
+  'tự lực', 'tự cường', 'sai phạm', 'nhạy cảm', 'trọng yếu', 'thư ký', 'trợ lý', 'cố vấn',
+  'quản đốc', 'xóa đói', 'khởi tố', 'truy tố', 'xét xử', 'tạm giữ', 'tạm giam', 'từ trần',
+  'đồng ý', 'cư dân', 'biên hòa', 'long thành', 'long khánh', 'nhơn trạch', 'trảng bom', 'vĩnh cửu',
+  'thống nhất', 'cẩm mỹ', 'xuân lộc', 'định quán', 'tân phú', 'bình dương', 'hà nội', 'đà nẵng',
+  'cần thơ', 'hải phòng', 'nha trang', 'đà lạt', 'vũng tàu', 'tây ninh', 'long an', 'bình thuận',
+  'lâm đồng', 'đắk nông', 'đắk lắk', 'gia lai', 'kon tum', 'sài gòn', 'miền nam', 'miền bắc',
+  'miền trung', 'tây nguyên', 'đông nam', 'tây nam',
+]);
 const VI_COMPOUND_RE = new RegExp(
-  `(?<![A-Za-zÀ-ỹ])(${VI_COMPOUND_PAIRS.join('|')})(?![A-Za-zÀ-ỹ])`,
+  `(?<![A-Za-zÀ-ỹ\\u00A0])(${VI_COMPOUND_PAIRS.join('|')})(?![A-Za-zÀ-ỹ\\u00A0])`,
   'gi'
 );
 
 function protectVietnameseTextBreaks(text) {
   let s = String(text ?? '');
   if (!s) return s;
-  // 1. Document reference codes with hyphen: 170-QĐ/TW, 02 - QĐ/ĐUK, 395-CV/ĐU
-  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]?)(\s*)-(\s*)([A-ZÀ-Ỹa-zà-ỹĐđ0-9]+(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
+  // Normalize & strip pre-existing break-protection chars so repeated calls are 100% idempotent
+  s = stripBreakProtectChars(s.normalize('NFC'));
+
+  // Layer 1a. Document reference codes with hyphen (170-QĐ/TW, 02 - QĐ/ĐUK, 263-TB/ĐU) & tight year ranges (2020-2025)
+  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]?)([ \t]*)-([ \t]*)([A-ZÀ-Ỹa-zà-ỹĐđ0-9]+(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
     (_, num, sp1, sp2, rest) => {
+      if (/^(?:19|20)\d{2}$/.test(num) && /^(?:19|20)\d{2}$/.test(rest) && (sp1 || sp2)) {
+        return `${num}${sp1}-${sp2}${rest}`;
+      }
       const nb1 = sp1 ? '\u00A0' : '';
       const nb2 = sp2 ? '\u00A0' : '';
       const safeRest = rest.replace(/\//g, '/\u2060').replace(/-/g, '\u2011');
       return `${num}${nb1}\u2011${nb2}${safeRest}`;
     }
   );
-  // 2. Document reference codes with slash first: 12/TB-ĐUK, 05/2020/QĐ-UBND (must have letter after slash so dates 07/03/2013 aren't matched)
+  // Layer 1b. Document reference codes with slash first (12/TB-ĐUK, 05/2020/QĐ-UBND; must have letter after slash so dates 07/03/2013 aren't matched)
   s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+(?:\/\d{4})?\/[A-ZÀ-Ỹa-zà-ỹĐđ][A-ZÀ-Ỹa-zà-ỹĐđ0-9]*(?:-[A-ZÀ-Ỹa-zà-ỹĐđ0-9\/]+)*)/g,
     (match) => match.replace(/\//g, '/\u2060').replace(/-/g, '\u2011')
   );
-  // 3. Short archival prefixes + numbers/dates/Roman numerals
-  s = s.replace(/(?<![A-Za-zÀ-ỹ])(số|ngày|tháng|năm|khóa|lần\s+thứ|tập|đợt|hộp|mục|phần|quyển)\s+(?=[0-9IVXLCDM])/gi,
-    (_, pref) => `${pref.replace(/\s+/g, '\u00A0')}\u00A0`
+  // Layer 1c. Common slash abbreviations (v/v, đ/c) preserving original case
+  s = s.replace(/(?<![A-Za-zÀ-ỹ])([vV]\/[vV]|[đĐ]\/[cC])(?![A-Za-zÀ-ỹ])/g,
+    (m) => m.replace('/', '/\u2060')
   );
-  // 4. Curated 2-syllable Vietnamese compound words (preserve exact original casing)
+
+  // Layer 2a. Archival prefixes + numbers/dates/uppercase Roman numerals
+  s = s.replace(/(?<![A-Za-zÀ-ỹ\u00A0])(số|ngày|tháng|năm|khóa|khoá|lần[ \t]+thứ|tập|đợt|hộp|quý|quí|mục|phần|quyển|điều|khoản|điểm)([ \t]+)([0-9]+(?:[\/.\-–\u2011][0-9A-Za-zÀ-ỹ\u2060]+)*|[IVXLCDM]+(?![A-Za-zÀ-ỹ]))/gi,
+    (m, pref, _sp, num) => {
+      if (!/^[0-9]/.test(num) && !/^[IVXLCDM]+$/.test(num)) return m;
+      return `${pref.replace(/[ \t]+/g, '\u00A0')}\u00A0${num}`;
+    }
+  );
+  // Layer 2b. Number + time unit (6 tháng, 9 tháng, 12 tháng, 5 năm)
+  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9\u00A0])(\d+)[ \t]+(tháng|năm|ngày|tuần|giờ)(?![A-Za-zÀ-ỹ\u00A0])/gi,
+    (_, n, unit) => `${n}\u00A0${unit}`
+  );
+  // Layer 2c. Company abbreviations (Cty CP, Cty TNHH)
+  s = s.replace(/(?<![A-Za-zÀ-ỹ\u00A0])(Cty)[ \t]+(CP|TNHH)(?![A-Za-zÀ-ỹ\u00A0])/gi,
+    (_, cty, suf) => `${cty}\u00A0${suf}`
+  );
+
+  // Layer 3. Expanded 2-syllable Vietnamese compound dictionary with auto tone variants
   s = s.replace(VI_COMPOUND_RE, (match) => match.replace(/ /g, '\u00A0'));
+
+  // Layer 4a. Structural Title-Case 2-word proper nouns (Đồng Tiến, Phú Cường, Nguyễn Văn...)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ\u00A0])([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]+) ([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]+)(?![A-Za-zÀ-ỹ\u00A0])/g,
+    (m, w1, w2) => (w1.toLowerCase() === w2.toLowerCase() ? m : `${w1}\u00A0${w2}`)
+  );
+  // Layer 4b. Trailing single uppercase letter suffix (Phú Cường A -> Phú\u00A0Cường\u00A0A, Loại A -> Loại\u00A0A)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ])([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][A-Za-zÀ-ỹ\u00A0]*) ([A-Z])(?![A-Za-zÀ-ỹ0-9\u00A0])/g,
+    (m, prev, suf) => (prev.length <= 14 ? `${prev}\u00A0${suf}` : m)
+  );
+
+  // Layer 5. Last-2-word orphan (widow) guard per line
+  s = s.split('\n').map(line => {
+    const tokens = line.split(' ');
+    if (tokens.length >= 4) {
+      const last = tokens[tokens.length - 1];
+      const prev = tokens[tokens.length - 2];
+      if (
+        last.length > 0 && last.length <= 8 &&
+        prev.length > 0 &&
+        !last.includes('\u00A0') && !prev.includes('\u00A0') &&
+        (prev.length + 1 + last.length) <= 15
+      ) {
+        tokens[tokens.length - 2] = `${prev}\u00A0${last}`;
+        tokens.pop();
+        return tokens.join(' ');
+      }
+    }
+    return line;
+  }).join('\n');
+
   return s;
 }
 
@@ -7742,13 +7978,15 @@ function buildCleanPrintClone(mold = currentMold) {
 
   // Convert all <textarea>/<input> to crisp static <div> (or <span> for inline inputs) so Chrome/Edge printing NEVER clips or wraps inline values
   const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
-  const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia']);
   clone.querySelectorAll('textarea, input').forEach(el => {
     const isInlineInp = el.classList.contains('bia-inline') || el.classList.contains('nh2-inline') || el.classList.contains('bhs-inline-inp');
     const div = document.createElement(isInlineInp ? 'span' : 'div');
     const rawVal = el.value || '';
     const k = el.dataset?.k || '';
-    if (DATE_KEYS.has(k) && rawVal.includes('/')) {
+    if (el.classList.contains('th-area') && rawVal.includes('/')) {
+      // Allow clean break right after "/" in table headers (e.g. Bản gốc/<wbr>Bản chính) so headers never split mid-word
+      div.innerHTML = esc(rawVal).replace(/\//g, '/<wbr>');
+    } else if (DATE_KEYS.has(k) && rawVal.includes('/')) {
       // Soft break opportunity after "/" as fallback if column is ever squeezed
       div.innerHTML = esc(rawVal).replace(/\//g, '/<wbr>');
     } else if (PROTECT_BREAK_KEYS.has(k)) {
@@ -9928,7 +10166,12 @@ const findState = { matches: [], activeIdx: -1 };
 
 function buildFindRegex(query) {
   if (!query) return null;
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const cleanQ = stripBreakProtectChars(query);
+  const escaped = cleanQ
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/ /g, '[ \\u00A0]')
+    .replace(/-/g, '[-\\u2011]')
+    .replace(/\//g, '/\\u2060?');
   const pat = document.getElementById('chkFindWord').checked ? `\\b${escaped}\\b` : escaped;
   const flags = document.getElementById('chkFindCase').checked ? 'g' : 'gi';
   return new RegExp(pat, flags);
@@ -9995,7 +10238,7 @@ function openFindBar(showReplace = false) {
   document.getElementById('replaceRow').classList.toggle('hidden', !showReplace);
   const inp = document.getElementById('findInput');
   // Pre-fill with currently selected text if any
-  const selTxt = window.getSelection?.()?.toString?.() || '';
+  const selTxt = stripBreakProtectChars(window.getSelection?.()?.toString?.() || '');
   if (selTxt && selTxt.length < 80 && !selTxt.includes('\n')) inp.value = selTxt;
   inp.focus();
   inp.select();
@@ -10040,7 +10283,8 @@ document.getElementById('btnReplaceOne').onclick = () => {
   const hit = findState.matches[findState.activeIdx];
   const rep = document.getElementById('replaceInput').value;
   const v = hit.el.value;
-  hit.el.value = v.slice(0, hit.start) + rep + v.slice(hit.end);
+  const replaced = v.slice(0, hit.start) + rep + v.slice(hit.end);
+  hit.el.value = PROTECT_BREAK_KEYS.has(hit.el.dataset?.k) ? protectVietnameseTextBreaks(replaced) : replaced;
   if (hit.el.tagName === 'TEXTAREA') autoResize(hit.el);
   saveLocal(true);
   recordSnapshot(true);
@@ -10056,7 +10300,8 @@ document.getElementById('btnReplaceAll').onclick = () => {
   const total = findState.matches.length;
   const uniqEls = new Set(findState.matches.map(m => m.el));
   uniqEls.forEach(el => {
-    el.value = el.value.replace(rx, rep);
+    const replaced = el.value.replace(rx, rep);
+    el.value = PROTECT_BREAK_KEYS.has(el.dataset?.k) ? protectVietnameseTextBreaks(replaced) : replaced;
     if (el.tagName === 'TEXTAREA') autoResize(el);
   });
   saveLocal(true);
@@ -10180,7 +10425,7 @@ function gsRowSig(r) {
   Object.keys(r || {}).sort().forEach(k => {
     if (k.startsWith('_') && k !== '_row_id') return;
     if (k === 'is_group' && !r[k]) return;
-    const raw = String(r[k] ?? '').trim();
+    const raw = stripBreakProtectChars(r[k] ?? '').trim();
     const val = TWO_DIGIT_MLVB_KEYS.has(k) ? padTwoDigit(raw) : raw;
     if (val === '') return; // Ignore empty vs missing keys so false diffs NEVER trigger a DOM reload!
     clean[k] = val;
@@ -11461,7 +11706,7 @@ async function gsSyncNow(fullReplace = false, silent = false) {
   const syncStartGen = gsLocalEditGen;
   const syncStartMold = currentMold;
   try {
-    const payload = collectPayload(syncStartMold);
+    const payload = stripBreakProtectFromPayload(collectPayload(syncStartMold));
     const { dirtyArr, deletedArr } = gsComputeDiff(syncStartMold, payload);
     const data = await gsCallApi({
       action: 'sync_sheet',
@@ -11805,7 +12050,7 @@ document.getElementById('btnGsCreateTab').onclick = async () => {
   if (!name) return toast('Nhập tên Tab mới trước (vd: MLVB_Hop01_HS01)!');
   gsShowLoading(true, `Đang tạo Tab "${name}"...`, 'Đang khởi tạo bảng và đồng bộ dữ liệu lên Google Sheets...');
   try {
-    const payload = collectPayload(currentMold);
+    const payload = stripBreakProtectFromPayload(collectPayload(currentMold));
     const data = await gsCallApi({
       action: 'create_sheet',
       sheet_name: name,
@@ -12074,7 +12319,7 @@ document.getElementById('btnGsCloneExcel')?.addEventListener('click', async () =
     const m = String(v || '').trim().match(/^\d+/);
     return m ? parseInt(m[0], 10) : 0;
   };
-  const normCodeKey = (s) => String(s || '')
+  const normCodeKey = (s) => stripBreakProtectChars(s || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

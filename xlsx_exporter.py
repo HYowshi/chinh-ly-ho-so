@@ -11,8 +11,12 @@ from xml.sax.saxutils import escape as _raw_escape
 _XML_ILLEGAL_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 
+def _strip_break_chars(s):
+    return str(s or '').replace('\u00A0', ' ').replace('\u2011', '-').replace('\u2060', '')
+
+
 def escape(s):
-    return _raw_escape(_XML_ILLEGAL_RE.sub('', str(s or '')))
+    return _raw_escape(_XML_ILLEGAL_RE.sub('', _strip_break_chars(s)))
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">

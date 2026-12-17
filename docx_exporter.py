@@ -6,6 +6,7 @@ Times New Roman typography, automatic Word STT numbering (1., 2., 3.), and cente
 import copy
 import io
 import re
+import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -252,19 +253,57 @@ def _norm_w_jc(align, default='left'):
     return default
 
 
-# Non-breaking typography protection for Vietnamese archival documents
+# Non-breaking typography protection (5-layer idempotent engine) for Vietnamese archival documents
 _VI_DOC_CODE_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ0-9])'
     r'(\d{1,5}(?:\s*[-–]\s*|\s*/\s*)[A-Za-zÀ-ỹ0-9/.\-–]{2,}(?:/[A-Za-zÀ-ỹ0-9.\-–]+)*)'
     r'(?![A-Za-zÀ-ỹ0-9])'
 )
+_VI_SLASH_ABBR_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ])(v/v|đ/c)(?![A-Za-zÀ-ỹ])',
+    re.IGNORECASE,
+)
+_VI_YEAR_RANGE_RE = re.compile(
+    r'(?<![0-9])((?:19|20)\d{2})[-–]((?:19|20)\d{2})(?![0-9])'
+)
 _VI_PREFIX_NUM_RE = re.compile(
-    r'(?<![A-Za-zÀ-ỹ])'
-    r'(số|ngày|tháng|năm|khóa|khoá|lần\s+thứ|tập|đợt|mục|phần|điều|khoản|bộ|kỳ)\s+'
+    r'(?<![A-Za-zÀ-ỹ\u00A0])'
+    r'(số|ngày|tháng|năm|khóa|khoá|lần\s+thứ|tập|đợt|quý|quí|mục|phần|điều|khoản|điểm)\s+'
     r'(?=[0-9IVXLCDM])',
     re.IGNORECASE,
 )
-_VI_COMPOUNDS = sorted(set((
+_VI_NUM_UNIT_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ0-9\u00A0])(\d{1,4}) (tháng|năm|ngày|tuần|giờ)(?![A-Za-zÀ-ỹ\u00A0])',
+    re.IGNORECASE,
+)
+_VI_CTY_ABBR_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ\u00A0])(Cty) (CP|TNHH)(?![A-Za-zÀ-ỹ\u00A0])',
+    re.IGNORECASE,
+)
+
+_VI_TONE_SWAP_PAIRS = (
+    ('ủy', 'uỷ'), ('úy', 'uý'), ('ũy', 'uỹ'), ('ụy', 'uỵ'),
+    ('òa', 'oà'), ('óa', 'oá'), ('ỏa', 'oả'), ('ọa', 'oạ'),
+    ('òe', 'oè'), ('óe', 'oé'), ('ỏe', 'oẻ'), ('ọe', 'oẹ'),
+    ('kỷ', 'kỉ'), ('kỹ', 'kĩ'), ('lý', 'lí'), ('mỹ', 'mĩ'),
+)
+
+
+def expand_vi_tone_variants(phrase):
+    """Auto-generate old/new Vietnamese tone-placement & i/y variants for a phrase."""
+    variants = {phrase}
+    for a, b in _VI_TONE_SWAP_PAIRS:
+        added = set()
+        for v in variants:
+            if a in v:
+                added.add(v.replace(a, b))
+            if b in v:
+                added.add(v.replace(b, a))
+        variants |= added
+    return variants
+
+
+_BASE_VI_COMPOUNDS = (
     'bến xe', 'dự bị', 'chính thức', 'công ty', 'đồng nai', 'bình phước', 'việt nam',
     'chi bộ', 'đảng ủy', 'đảng bộ', 'đảng viên', 'tỉnh ủy', 'thành ủy', 'huyện ủy',
     'bí thư', 'trung ương', 'chính phủ', 'quốc hội', 'nhà nước', 'ủy ban', 'hội đồng',
@@ -314,12 +353,60 @@ _VI_COMPOUNDS = sorted(set((
     'đối tượng', 'thẩm quyền', 'cơ chế', 'thường xuyên', 'nghiêm túc', 'kịp thời',
     'chính xác', 'khách quan', 'công bằng', 'hợp pháp', 'chính đáng', 'độc lập',
     'hạnh phúc',
-)), key=len, reverse=True)
+    # Enterprise, archival & Đồng Nai compounds
+    'chế biến', 'chế tạo', 'chế xuất', 'chế phẩm', 'xuất nhập', 'nhập khẩu', 'xuất khẩu',
+    'dây đồng', 'điều lệ', 'đối với', 'về việc', 'tháng đầu', 'tháng cuối',
+    'đầu năm', 'cuối năm', 'giữa năm', 'hằng năm', 'hàng năm', 'sáu tháng', 'chín tháng',
+    'công thương', 'bưu điện', 'viễn thông', 'điện lực', 'cấp nước', 'môi trường',
+    'bê tông', 'cơ điện', 'vật liệu', 'nông sản', 'lâm sản', 'thủy sản', 'hải sản',
+    'khoáng sản', 'thực phẩm', 'lương thực', 'cao su', 'cà phê', 'gốm sứ', 'bao bì',
+    'may mặc', 'giày da', 'da giày', 'dệt may', 'xăng dầu', 'dầu khí', 'dược phẩm',
+    'khai thác', 'chăn nuôi', 'hàng hải', 'đường bộ', 'đường sắt', 'hàng không',
+    'cơ khí', 'điện tử', 'phần mềm', 'bảo hộ', 'tiền thưởng', 'phúc lợi', 'đoàn thể',
+    'chính quyền', 'quốc doanh', 'tư nhân', 'trực thuộc', 'chủ chốt', 'cốt cán',
+    'tập sự', 'thử việc', 'bình xét', 'thẩm tra', 'sinh hoạt', 'lý lịch', 'con dấu',
+    'chữ ký', 'bảo mật', 'đại biểu', 'danh sách', 'phụ lục', 'kèm theo', 'giai đoạn',
+    'thời kỳ', 'thực trạng', 'nguyên nhân', 'hạn chế', 'khuyết điểm', 'thành tích',
+    'chỉ tiêu', 'đề xuất', 'tiêu chí', 'điều kiện', 'trình tự', 'bộ máy', 'nhân lực',
+    'vật chất', 'thiết bị', 'máy móc', 'trụ sở', 'nhà xưởng', 'phân xưởng', 'sáng kiến',
+    'ứng dụng', 'số hóa', 'tuyên giáo', 'dân vận', 'nội chính', 'đồng chí', 'bản thân',
+    'nhất trí', 'chặt chẽ', 'sâu sắc', 'thiết thực', 'chủ động', 'tích cực', 'tự giác',
+    'gương mẫu', 'khó khăn', 'thách thức', 'thuận lợi', 'cơ hội', 'tiềm năng',
+    'chiến lược', 'định hướng', 'chủ trương', 'đường lối', 'quan hệ', 'phổ biến',
+    'quán triệt', 'trao đổi', 'làm việc', 'khảo sát', 'công trình', 'dân dụng',
+    'chuyên trách', 'kiêm nhiệm', 'chính quy', 'đại học', 'thạc sĩ', 'tiến sĩ',
+    'cử nhân', 'kỹ sư', 'bác sĩ', 'giáo viên', 'chuyên viên', 'công nhân', 'nhân viên',
+    'kế toán', 'thủ quỹ', 'thư ký', 'hội trường', 'phòng họp',
+    'biên hòa', 'long thành', 'long khánh', 'nhơn trạch', 'trảng bom', 'vĩnh cửu',
+    'thống nhất', 'cẩm mỹ', 'xuân lộc', 'định quán', 'tân phú', 'bình dương',
+    'hà nội', 'đà nẵng', 'cần thơ', 'hải phòng', 'nha trang', 'đà lạt', 'vũng tàu',
+    'tây ninh', 'long an', 'chí minh', 'sài gòn',
+)
+
+_EXPANDED_VI_COMPOUNDS = set()
+for _phrase in _BASE_VI_COMPOUNDS:
+    _EXPANDED_VI_COMPOUNDS |= expand_vi_tone_variants(_phrase)
+
+_VI_COMPOUNDS = sorted(_EXPANDED_VI_COMPOUNDS, key=len, reverse=True)
 _VI_COMPOUNDS_RE = re.compile(
-    r'(?<![A-Za-zÀ-ỹ])(' + '|'.join(re.escape(w) for w in _VI_COMPOUNDS) + r')(?![A-Za-zÀ-ỹ])',
+    r'(?<![A-Za-zÀ-ỹ\u00A0])(' + '|'.join(re.escape(w) for w in _VI_COMPOUNDS) + r')(?![A-Za-zÀ-ỹ\u00A0])',
     re.IGNORECASE,
 )
+_VI_TITLE_PAIR_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ\u00A0])'
+    r'([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]+) '
+    r'([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ][a-zàáâãèéêìíòóôõùúăđĩũơưạ-ỹ]+)'
+    r'(?![A-Za-zÀ-ỹ\u00A0])'
+)
+_VI_TRAILING_LETTER_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ])([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\u00A0]+) ([A-Z])(?![A-Za-zÀ-ỹ0-9])'
+)
 PROTECT_BREAK_KEYS = {'trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia'}
+
+
+def strip_vi_break_chars(text):
+    """Strip invisible break-protection characters back to plain ASCII space/hyphen."""
+    return str(text or '').replace('\u00A0', ' ').replace('\u2011', '-').replace('\u2060', '')
 
 
 def _protect_doc_code_match(m):
@@ -332,14 +419,71 @@ def _protect_doc_code_match(m):
     return tok
 
 
+def _protect_title_pair_match(m):
+    w1, w2 = m.group(1), m.group(2)
+    if w1.lower() == w2.lower():
+        return m.group(0)
+    return w1 + '\u00A0' + w2
+
+
+def _protect_trailing_letter_match(m):
+    head, tail = m.group(1), m.group(2)
+    if len(head) <= 14:
+        return head + '\u00A0' + tail
+    return m.group(0)
+
+
+def _protect_orphan_line(line):
+    tokens = line.split(' ')
+    if len(tokens) < 4:
+        return line
+    last_tok = tokens[-1]
+    prev_tok = tokens[-2]
+    if (
+        last_tok
+        and prev_tok
+        and len(last_tok) <= 8
+        and '\u00A0' not in last_tok
+        and '\u00A0' not in prev_tok
+        and (len(prev_tok) + 1 + len(last_tok)) <= 15
+    ):
+        tokens[-2] = prev_tok + '\u00A0' + last_tok
+        tokens.pop()
+    return ' '.join(tokens)
+
+
 def protect_vi_text_breaks(text):
-    """Insert invisible non-breaking characters (NBSP, NB-hyphen, Word Joiner) so Word never splits doc codes or 2-syllable Vietnamese compounds across lines."""
-    s = str(text or '')
+    """
+    5-layer idempotent Vietnamese non-breaking typography engine:
+      1. Document reference codes (170-QĐ/TW), v/v, đ/c, tight year ranges (2020-2025)
+      2. Archival prefixes + numbers/dates, number + time unit (6 tháng), Cty CP/TNHH
+      3. Curated 2-syllable Vietnamese compounds with auto old/new tone variants
+      4. Structural Title-Case 2-word proper nouns (Đồng Tiến, Phú Cường A)
+      5. Last-2-word orphan (widow) guard per line
+    """
+    s = unicodedata.normalize('NFC', str(text or ''))
     if not s:
         return s
+    # Idempotency reset: normalize any prior invisible break-protection chars first
+    s = strip_vi_break_chars(s)
+    # Layer 1: doc codes, v/v, đ/c, tight year ranges
     s = _VI_DOC_CODE_RE.sub(_protect_doc_code_match, s)
+    s = _VI_SLASH_ABBR_RE.sub(lambda m: m.group(1)[0] + '/\u2060' + m.group(1)[2], s)
+    s = _VI_YEAR_RANGE_RE.sub(lambda m: m.group(1) + '\u2011' + m.group(2), s)
+    # Layer 2: prefixes + numbers, number + time units, Cty CP/TNHH
     s = _VI_PREFIX_NUM_RE.sub(lambda m: re.sub(r'\s+', '\u00A0', m.group(1)) + '\u00A0', s)
+    s = _VI_NUM_UNIT_RE.sub(lambda m: m.group(1) + '\u00A0' + m.group(2), s)
+    s = _VI_CTY_ABBR_RE.sub(lambda m: m.group(1) + '\u00A0' + m.group(2), s)
+    # Layer 3: expanded 2-syllable compounds (with tone variants)
     s = _VI_COMPOUNDS_RE.sub(lambda m: m.group(1).replace(' ', '\u00A0'), s)
+    # Layer 4: structural Title-Case proper noun pairs + trailing single uppercase letter
+    s = _VI_TITLE_PAIR_RE.sub(_protect_title_pair_match, s)
+    s = _VI_TRAILING_LETTER_RE.sub(_protect_trailing_letter_match, s)
+    # Layer 5: last-2-word orphan guard per line
+    if '\n' in s:
+        s = '\n'.join(_protect_orphan_line(ln) for ln in s.split('\n'))
+    else:
+        s = _protect_orphan_line(s)
     return s
 
 
