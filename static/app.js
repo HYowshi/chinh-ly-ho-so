@@ -4066,92 +4066,115 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
   let s = formatArchivalTitle(rawTitle);
   // Strip trailing placeholder dots/underscores/dashes
   s = s.replace(/[\s.…_–\-]+$/, '').trim();
-  // Strip empty/placeholder time range like "TỪ THÁNG ... ĐẾN THÁNG ..."
-  s = s.replace(/\s*từ\s+tháng\s+[.…_\s]+(?:đến\s+tháng\s+[.…_\s]*)?$/i, '').trim();
+  // Strip empty/placeholder time range like "TỪ THÁNG ... ĐẾN THÁNG ..." or "TỪ NGÀY ... ĐẾN NGÀY ..."
+  s = s.replace(/\s*từ\s+(?:tháng|ngày)\s+[.…_\s]+(?:đến\s+(?:tháng|ngày)\s+[.…_\s]*)?$/i, '').trim();
 
   const letters = s.replace(/[^A-Za-zÀ-ỹ]/g, '');
   const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
   const isAllCaps = letters.length === 0 || (upperCount / letters.length) > 0.65;
-  const nkLabel = isAllCaps ? 'NHIỆM KỲ' : 'nhiệm kỳ';
+  const tuNgayLbl = isAllCaps ? 'TỪ NGÀY' : 'từ ngày';
+  const denNgayLbl = isAllCaps ? 'ĐẾN NGÀY' : 'đến ngày';
   const tuThangLbl = isAllCaps ? 'TỪ THÁNG' : 'từ tháng';
   const denThangLbl = isAllCaps ? 'ĐẾN THÁNG' : 'đến tháng';
   const thangLbl = isAllCaps ? 'THÁNG' : 'tháng';
+  const ngayLbl = isAllCaps ? 'NGÀY' : 'ngày';
   const pad2 = (n) => String(parseInt(n, 10)).padStart(2, '0');
   const expand2 = (yy) => {
     const n = parseInt(yy, 10);
     return n >= 50 ? 1900 + n : 2000 + n;
   };
+  const parseDMY = (ds) => {
+    const m = String(ds || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) return null;
+    const dd = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+    return `${pad2(dd)}/${pad2(mm)}/${m[3]}`;
+  };
 
-  // Keep non-breaking hyphen in 4-digit year ranges inside body/terms
+  // Keep non-breaking hyphen in 4-digit year ranges inside body
   s = s.replace(/\b(19\d{2}|20\d{2})\s*[-–—]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
 
-  let rangePart = '';
+  let extractedFullDateRange = '';
+  let extractedMonthRange = '';
 
-  // Pattern A: Month-year range (e.g. TỪ THÁNG 10/2020 ĐẾN THÁNG 02/2023, THÁNG 01/2025 - THÁNG 02/2025, T1/2025 - T2/2025, TỪ THÁNG 10 NĂM 2020 ĐẾN THÁNG 02 NĂM 2023)
-  const patA = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:tháng\s+|t\s*)(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})\s*(?:[-–—\u2011]|đến)\s*(?:tháng\s+|t\s*)?(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})/gi;
+  // Pattern B (first so full dd/mm/yyyy isn't partially matched by month-year):
+  // Full date-to-date range (e.g. TỪ 14/05/2021 - 24/05/2021, TỪ NGÀY 01/01/2022 ĐẾN NGÀY 31/12/2022, TỪ NGÀY 20/11 - 20/11/2019)
+  const patB = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:ngày\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\s*(?:[-–—\u2011]|đ[ếé]n)\s*(?:ngày\s+)?(\d{1,2})\/(\d{1,2})\/(\d{4})/gi;
+  s = s.replace(patB, (match, d1, m1, y1, d2, m2, y2) => {
+    const n1 = parseInt(m1, 10);
+    const n2 = parseInt(m2, 10);
+    const day1 = parseInt(d1, 10);
+    const day2 = parseInt(d2, 10);
+    if (n1 < 1 || n1 > 12 || n2 < 1 || n2 > 12 || day1 < 1 || day1 > 31 || day2 < 1 || day2 > 31) return match;
+    if (!extractedFullDateRange) {
+      extractedFullDateRange = `${tuNgayLbl} ${pad2(day1)}/${pad2(n1)}/${y1 || y2} ${denNgayLbl} ${pad2(day2)}/${pad2(n2)}/${y2}`;
+    }
+    return ' ';
+  });
+
+  // Pattern A: Month-year range (e.g. TỪ THÁNG 10/2020 ĐẾN THÁNG 02/2023, ĐÉN typo, missing separator "TỪ THÁNG 01/2021 THÁNG 01/2025", T11/18-T12/18, TỪ THÁNG 10 NĂM 2020 ĐẾN THÁNG 02 NĂM 2023)
+  const patA = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:tháng\s+|t\s*)(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4}|\d{2})(?![\d])(?:\s*(?:[-–—\u2011]|đ[ếé]n|[ \t]+(?=(?:tháng|t)\s*\d)))\s*(?:tháng\s+|t\s*)?(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4}|\d{2})(?![\d])/gi;
   s = s.replace(patA, (match, m1, y1, m2, y2) => {
     const n1 = parseInt(m1, 10);
     const n2 = parseInt(m2, 10);
     if (n1 < 1 || n1 > 12 || n2 < 1 || n2 > 12) return match;
-    if (!rangePart) {
-      rangePart = `${tuThangLbl} ${pad2(n1)}/${y1} ${denThangLbl} ${pad2(n2)}/${y2}`;
+    const fy1 = y1.length === 2 ? expand2(y1) : parseInt(y1, 10);
+    const fy2 = y2.length === 2 ? expand2(y2) : parseInt(y2, 10);
+    if (!extractedMonthRange) {
+      extractedMonthRange = `${tuThangLbl} ${pad2(n1)}/${fy1} ${denThangLbl} ${pad2(n2)}/${fy2}`;
     }
     return ' ';
   });
 
-  // Pattern B: Full date-to-date range (e.g. TỪ 14/05/2021 - 24/05/2021, TỪ 22/06/2021 ĐẾN 30/12/2021, TỪ NGÀY 01/01/2022 ĐẾN NGÀY 31/12/2022)
-  const patB = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:ngày\s+)?(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(?:[-–—\u2011]|đến)\s*(?:ngày\s+)?(\d{1,2})\/(\d{1,2})\/(\d{4})/gi;
-  s = s.replace(patB, (match, d1, m1, y1, d2, m2, y2) => {
-    const n1 = parseInt(m1, 10);
-    const n2 = parseInt(m2, 10);
-    if (n1 < 1 || n1 > 12 || n2 < 1 || n2 > 12) return match;
-    if (!rangePart) {
-      rangePart = `${tuThangLbl} ${pad2(n1)}/${y1} ${denThangLbl} ${pad2(n2)}/${y2}`;
-    }
-    return ' ';
-  });
+  // Pattern A2: Year-only range with TỪ NĂM (e.g. TỪ NĂM 2021 - 2024, TỪ NĂM 2020 ĐẾN NĂM 2024)
+  s = s.replace(/(?<![A-Za-zÀ-ỹ])từ\s+năm\s+(19\d{2}|20\d{2})\s*(?:[-–—\u2011]|đ[ếé]n\s*(?:năm\s*)?)\s*(19\d{2}|20\d{2})/gi, ' ');
 
-  // Pattern C: Trailing single month/year (e.g. THÁNG 05/2021 or TỪ THÁNG 05/2021 at the end)
-  const patC = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?tháng\s+(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})\s*$/gi;
+  // Pattern C: Trailing single month/year or T12/2019 or single NGÀY dd/mm/yyyy
+  const patC = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:tháng\s+|t\s*)(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4}|\d{2})\s*$/gi;
   s = s.replace(patC, (match, m1, y1) => {
     const n1 = parseInt(m1, 10);
     if (n1 < 1 || n1 > 12) return match;
-    if (!rangePart) {
-      rangePart = `${thangLbl} ${pad2(n1)}/${y1}`;
+    const fy1 = y1.length === 2 ? expand2(y1) : parseInt(y1, 10);
+    if (!extractedMonthRange) {
+      extractedMonthRange = `${thangLbl} ${pad2(n1)}/${fy1}`;
     }
     return ' ';
   });
 
-  // Extract & strip ALL NHIỆM KỲ / NK occurrences (keeping the first)
-  let termPart = '';
-  const patTerm = /(?<![A-Za-zÀ-ỹ])(?:nhiệm\s*kỳ|nk)\s*(?:\(\s*)?(?:(19\d{2}|20\d{2})\s*[-–—\u2011]\s*(19\d{2}|20\d{2})|(\d{2})\s*[-–—\u2011]\s*(\d{2}))(?:\s*\))?/gi;
-  s = s.replace(patTerm, (match, y1, y2, s1, s2) => {
-    const fy1 = y1 ? parseInt(y1, 10) : expand2(s1);
-    const fy2 = y2 ? parseInt(y2, 10) : expand2(s2);
-    if (!termPart) {
-      termPart = `${nkLabel} ${fy1}\u2011${fy2}`;
+  const patSingleDate = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?ngày\s+(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/gi;
+  s = s.replace(patSingleDate, (match, d1, m1, y1) => {
+    const day1 = parseInt(d1, 10);
+    const n1 = parseInt(m1, 10);
+    if (day1 < 1 || day1 > 31 || n1 < 1 || n1 > 12) return match;
+    if (!extractedFullDateRange) {
+      extractedFullDateRange = `${ngayLbl} ${pad2(day1)}/${pad2(n1)}/${y1}`;
     }
     return ' ';
   });
 
-  // Fallback term from minYear / maxYear
-  if (!termPart) {
-    const term = detectTermRange(minYear, maxYear);
-    const nbTerm = term ? term.replace(/[-–—]/g, '\u2011') : '';
-    if (nbTerm) termPart = `${nkLabel} ${nbTerm}`;
-  }
+  // Strip ALL NHIỆM KỲ / NK occurrences completely (termPart is ALWAYS '')
+  const termPart = '';
+  const patTerm = /(?<![A-Za-zÀ-ỹ])(?:nhiệm\s*kỳ|nk)\s*(?:\(\s*)?(?:(?:19\d{2}|20\d{2})\s*[-–—\u2011]\s*(?:19\d{2}|20\d{2})|\d{2}\s*[-–—\u2011]\s*\d{2})?(?:\s*\))?/gi;
+  s = s.replace(patTerm, ' ');
 
-  // Fallback rangePart from minDateStr / maxDateStr
-  if (!rangePart && minDateStr && maxDateStr) {
-    const parseMY = (ds) => {
-      const m = String(ds || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-      return m ? { mm: m[2].padStart(2, '0'), yyyy: m[3] } : null;
-    };
-    const my1 = parseMY(minDateStr);
-    const my2 = parseMY(maxDateStr);
-    if (my1 && my2) {
-      rangePart = `${tuThangLbl} ${my1.mm}/${my1.yyyy} ${denThangLbl} ${my2.mm}/${my2.yyyy}`;
-    }
+  // Strip standalone parenthesized term tag at the end like "(2020-2025)" or "(2015-2020)" (5-year term tag only; keep historical ranges like "(1975-2020)")
+  s = s.replace(/\(\s*(19\d{2}|20\d{2})\s*[-–—\u2011]\s*(19\d{2}|20\d{2})\s*\)\s*$/g, (match, y1, y2) => {
+    const a = parseInt(y1, 10);
+    const b = parseInt(y2, 10);
+    return (b - a === 5 && a % 5 === 0) ? ' ' : match;
+  });
+
+  // Build exact day-level rangePart: ALWAYS prefer exact minDateStr..maxDateStr when provided
+  let rangePart = '';
+  const exactMin = parseDMY(minDateStr);
+  const exactMax = parseDMY(maxDateStr);
+  if (exactMin && exactMax) {
+    rangePart = `${tuNgayLbl} ${exactMin} ${denNgayLbl} ${exactMax}`;
+  } else if (extractedFullDateRange) {
+    rangePart = extractedFullDateRange;
+  } else if (extractedMonthRange) {
+    rangePart = extractedMonthRange;
   }
 
   // Clean remaining body
@@ -4164,19 +4187,10 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
 }
 
 function composeMlhsTitleLayout(parts, termFitsFn) {
-  const { body, termPart, rangePart } = parts || {};
-  if (!body) return [termPart, rangePart].filter(Boolean).join(' ');
-  if (!termPart && !rangePart) return body;
-  const fits = typeof termFitsFn === 'function' ? Boolean(termFitsFn(body, termPart)) : false;
-  if (termPart && !rangePart) {
-    return fits ? `${body} ${termPart}` : `${body}\n${termPart}`;
-  }
-  if (!termPart && rangePart) {
-    return `${body}\n${rangePart}`;
-  }
-  return fits
-    ? `${body} ${termPart}\n${rangePart}`
-    : `${body}\n${termPart} ${rangePart}`;
+  const { body, rangePart } = parts || {};
+  if (!body) return rangePart || '';
+  if (!rangePart) return body;
+  return `${body}\n${rangePart}`;
 }
 
 let _mlhsWidthProbeEl = null;
@@ -4817,7 +4831,7 @@ async function applyDatesFromSheet(tabName) {
       _datePickTargetEl.value = formattedDate;
       autoResize(_datePickTargetEl);
 
-      // On Mục lục HS: auto-fill Tiêu đề + Nhiệm kỳ, Số trang (cuối Trang số / sau '/'), Số tài liệu (cuối STT), Thời hạn bảo quản
+      // On Mục lục HS: auto-fill Tiêu đề (bỏ Nhiệm kỳ, dùng Từ ngày... đến ngày...), Số trang, Số tài liệu, Thời hạn bảo quản
       if (currentMold === 'mlhs') {
         const tr = _datePickTargetEl.closest('tr');
         if (tr) tr.dataset.srcTab = tabName;
@@ -5497,13 +5511,13 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
   if (statusEl) {
     statusEl.classList.remove('err');
     statusEl.innerHTML = currentMold === 'mlhs'
-      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề + Nhiệm kỳ</b>, <b>Ngày BĐ - KT</b>, <b>Số trang</b>, <b>Số tài liệu</b> &amp; <b>Thời hạn BQ</b>.'
+      ? 'Chọn 1 Tab — tự điền <b>Tiêu đề</b>, <b>Ngày BĐ - KT</b>, <b>Số trang</b>, <b>Số tài liệu</b> &amp; <b>Thời hạn BQ</b>.'
       : 'Chọn 1 Tab — tự quét ngày sớm nhất &amp; muộn nhất rồi điền dạng <b>dd/mm/yyyy - dd/mm/yyyy</b>.';
   }
   const chipsEl = document.getElementById('dateSheetAutoChips');
   if (chipsEl) {
     chipsEl.innerHTML = currentMold === 'mlhs'
-      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - KT</span><span class="ds-chip">📝 Tiêu đề &amp; NK</span><span class="ds-chip">📄 Số trang</span><span class="ds-chip">📑 Số TL</span><span class="ds-chip">⏳ Thời hạn BQ</span>'
+      ? '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - KT</span><span class="ds-chip">📝 Tiêu đề</span><span class="ds-chip">📄 Số trang</span><span class="ds-chip">📑 Số TL</span><span class="ds-chip">⏳ Thời hạn BQ</span>'
       : '<span>Tự động điền:</span><span class="ds-chip">📅 Ngày BĐ - Ngày KT</span>';
   }
   const bulkMlhsBtn = document.getElementById('btnDsBulkMlhsGreen');
@@ -5536,7 +5550,7 @@ function dsBuildImportRowItem(sh, summary, mold) {
     rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
   }
   const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
-  const tieuDe = (mold === 'mlhs' && minYear)
+  const tieuDe = mold === 'mlhs'
     ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef)
     : formatArchivalTitle(rawTitle);
   const lastPage = String(summary.last_page || '').trim();
