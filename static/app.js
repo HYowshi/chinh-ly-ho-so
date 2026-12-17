@@ -1190,6 +1190,7 @@ function switchMold(mold) {
   const majorSplit = document.getElementById('majorGroupSplit');
   const subSplit = document.getElementById('subGroupSplit');
   const btnPDS = document.getElementById('btnPickDateFromSheet');
+  const btnFormatMlhs = document.getElementById('btnFormatMlhsTitles');
   const btnBulkSheet = document.getElementById('btnBulkImportFromSheet');
   const btnSortBkCat = document.getElementById('btnSortBkCategory');
   const btnBatchPrint = document.getElementById('btnBatchPrintMlvb');
@@ -1199,6 +1200,7 @@ function switchMold(mold) {
   if (majorSplit) majorSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (subSplit) subSplit.style.display = showBkGroupBtns ? 'inline-flex' : 'none';
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
+  if (btnFormatMlhs) btnFormatMlhs.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnBatchPrint) btnBatchPrint.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
@@ -3891,42 +3893,87 @@ function formatArchivalTitle(raw) {
   return String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 }
 
-function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, minDateStr = '', maxDateStr = '') {
-  let title = formatArchivalTitle(rawTitle);
+function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDateStr = '') {
+  let s = formatArchivalTitle(rawTitle);
   // Strip trailing placeholder dots/underscores/dashes
-  title = title.replace(/[\s.…_–\-]+$/, '').trim();
+  s = s.replace(/[\s.…_–\-]+$/, '').trim();
+  // Strip empty/placeholder time range like "TỪ THÁNG ... ĐẾN THÁNG ..."
+  s = s.replace(/\s*từ\s+tháng\s+[.…_\s]+(?:đến\s+tháng\s+[.…_\s]*)?$/i, '').trim();
 
-  const letters = title.replace(/[^A-Za-zÀ-ỹ]/g, '');
+  const letters = s.replace(/[^A-Za-zÀ-ỹ]/g, '');
   const upperCount = (letters.match(/[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ]/g) || []).length;
   const isAllCaps = letters.length === 0 || (upperCount / letters.length) > 0.65;
   const nkLabel = isAllCaps ? 'NHIỆM KỲ' : 'nhiệm kỳ';
   const tuThangLbl = isAllCaps ? 'TỪ THÁNG' : 'từ tháng';
   const denThangLbl = isAllCaps ? 'ĐẾN THÁNG' : 'đến tháng';
+  const thangLbl = isAllCaps ? 'THÁNG' : 'tháng';
   const pad2 = (n) => String(parseInt(n, 10)).padStart(2, '0');
+  const expand2 = (yy) => {
+    const n = parseInt(yy, 10);
+    return n >= 50 ? 1900 + n : 2000 + n;
+  };
 
-  // Remove empty/placeholder time range like "TỪ THÁNG ... ĐẾN THÁNG ..."
-  title = title.replace(/\s*từ\s+tháng\s+[.…_\s]+(?:đến\s+tháng\s+[.…_\s]*)?$/i, '').trim();
+  // Keep non-breaking hyphen in 4-digit year ranges inside body/terms
+  s = s.replace(/\b(19\d{2}|20\d{2})\s*[-–—]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
 
-  // Normalize existing "TỪ THÁNG M/YYYY (-|–|ĐẾN) [THÁNG] M/YYYY" or "TỪ THÁNG M NĂM YYYY (-|–|ĐẾN) [THÁNG] M NĂM YYYY"
-  const rangeNormRe = /từ\s+tháng\s+(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})\s*(?:[-–—\u2011]|đến)\s*(?:tháng\s+)?(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})/i;
-  title = title.replace(rangeNormRe, (_, m1, y1, m2, y2) => (
-    `${tuThangLbl} ${pad2(m1)}/${y1} ${denThangLbl} ${pad2(m2)}/${y2}`
-  ));
+  let rangePart = '';
 
-  // Canonical Nhiệm kỳ placement: if missing, insert RIGHT BEFORE "TỪ THÁNG ..." if present, else append
-  const term = detectTermRange(minYear, maxYear);
-  const nbTerm = term ? term.replace(/[-–]/g, '\u2011') : '';
-  if (nbTerm && !/nhiệm\s*kỳ|\bnk\b/i.test(title)) {
-    const tuThangRe = /từ\s+tháng\s+\d{1,2}\/\d{4}/i;
-    if (tuThangRe.test(title)) {
-      title = title.replace(tuThangRe, (match) => `${nkLabel} ${nbTerm} ${match}`);
-    } else {
-      title = title ? `${title} ${nkLabel} ${nbTerm}` : `${nkLabel} ${nbTerm}`;
+  // Pattern A: Month-year range (e.g. TỪ THÁNG 10/2020 ĐẾN THÁNG 02/2023, THÁNG 01/2025 - THÁNG 02/2025, T1/2025 - T2/2025, TỪ THÁNG 10 NĂM 2020 ĐẾN THÁNG 02 NĂM 2023)
+  const patA = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:tháng\s+|t\s*)(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})\s*(?:[-–—\u2011]|đến)\s*(?:tháng\s+|t\s*)?(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})/gi;
+  s = s.replace(patA, (match, m1, y1, m2, y2) => {
+    const n1 = parseInt(m1, 10);
+    const n2 = parseInt(m2, 10);
+    if (n1 < 1 || n1 > 12 || n2 < 1 || n2 > 12) return match;
+    if (!rangePart) {
+      rangePart = `${tuThangLbl} ${pad2(n1)}/${y1} ${denThangLbl} ${pad2(n2)}/${y2}`;
     }
+    return ' ';
+  });
+
+  // Pattern B: Full date-to-date range (e.g. TỪ 14/05/2021 - 24/05/2021, TỪ 22/06/2021 ĐẾN 30/12/2021, TỪ NGÀY 01/01/2022 ĐẾN NGÀY 31/12/2022)
+  const patB = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?(?:ngày\s+)?(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(?:[-–—\u2011]|đến)\s*(?:ngày\s+)?(\d{1,2})\/(\d{1,2})\/(\d{4})/gi;
+  s = s.replace(patB, (match, d1, m1, y1, d2, m2, y2) => {
+    const n1 = parseInt(m1, 10);
+    const n2 = parseInt(m2, 10);
+    if (n1 < 1 || n1 > 12 || n2 < 1 || n2 > 12) return match;
+    if (!rangePart) {
+      rangePart = `${tuThangLbl} ${pad2(n1)}/${y1} ${denThangLbl} ${pad2(n2)}/${y2}`;
+    }
+    return ' ';
+  });
+
+  // Pattern C: Trailing single month/year (e.g. THÁNG 05/2021 or TỪ THÁNG 05/2021 at the end)
+  const patC = /(?<![A-Za-zÀ-ỹ])(?:từ\s+)?tháng\s+(\d{1,2})(?:\s*\/\s*|\s+năm\s+)(\d{4})\s*$/gi;
+  s = s.replace(patC, (match, m1, y1) => {
+    const n1 = parseInt(m1, 10);
+    if (n1 < 1 || n1 > 12) return match;
+    if (!rangePart) {
+      rangePart = `${thangLbl} ${pad2(n1)}/${y1}`;
+    }
+    return ' ';
+  });
+
+  // Extract & strip ALL NHIỆM KỲ / NK occurrences (keeping the first)
+  let termPart = '';
+  const patTerm = /(?<![A-Za-zÀ-ỹ])(?:nhiệm\s*kỳ|nk)\s*(?:\(\s*)?(?:(19\d{2}|20\d{2})\s*[-–—\u2011]\s*(19\d{2}|20\d{2})|(\d{2})\s*[-–—\u2011]\s*(\d{2}))(?:\s*\))?/gi;
+  s = s.replace(patTerm, (match, y1, y2, s1, s2) => {
+    const fy1 = y1 ? parseInt(y1, 10) : expand2(s1);
+    const fy2 = y2 ? parseInt(y2, 10) : expand2(s2);
+    if (!termPart) {
+      termPart = `${nkLabel} ${fy1}\u2011${fy2}`;
+    }
+    return ' ';
+  });
+
+  // Fallback term from minYear / maxYear
+  if (!termPart) {
+    const term = detectTermRange(minYear, maxYear);
+    const nbTerm = term ? term.replace(/[-–—]/g, '\u2011') : '';
+    if (nbTerm) termPart = `${nkLabel} ${nbTerm}`;
   }
 
-  // If still missing "TỪ THÁNG MM/YYYY ĐẾN THÁNG MM/YYYY" and minDateStr/maxDateStr provided, auto-append
-  if (!/từ\s+tháng\s+\d{1,2}\/\d{4}/i.test(title) && minDateStr && maxDateStr) {
+  // Fallback rangePart from minDateStr / maxDateStr
+  if (!rangePart && minDateStr && maxDateStr) {
     const parseMY = (ds) => {
       const m = String(ds || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
       return m ? { mm: m[2].padStart(2, '0'), yyyy: m[3] } : null;
@@ -3934,24 +3981,119 @@ function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, minDateStr = '', max
     const my1 = parseMY(minDateStr);
     const my2 = parseMY(maxDateStr);
     if (my1 && my2) {
-      const rangeStr = `${tuThangLbl} ${my1.mm}/${my1.yyyy} ${denThangLbl} ${my2.mm}/${my2.yyyy}`;
-      title = title ? `${title} ${rangeStr}` : rangeStr;
+      rangePart = `${tuThangLbl} ${my1.mm}/${my1.yyyy} ${denThangLbl} ${my2.mm}/${my2.yyyy}`;
     }
   }
 
-  // Keep non-breaking hyphen in year ranges (e.g. 2020‑2025)
-  title = title.replace(/\b(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2})\b/g, '$1\u2011$2');
+  // Clean remaining body
+  const body = s
+    .replace(/\s+/g, ' ')
+    .replace(/[\s,:;\-–—\u2011.…_]+$/, '')
+    .trim();
 
-  // Automatic line breaks before NHIỆM KỲ and TỪ THÁNG (when not at start of string)
-  title = title.replace(/\s+(?=nhiệm\s*kỳ(?=$|\s))/i, '\n');
-  title = title.replace(/\s+(?=từ\s+tháng(?=$|\s))/i, '\n');
-
-  return title
-    .split('\n')
-    .map(line => line.trim())
-    .filter(Boolean)
-    .join('\n');
+  return { body, termPart, rangePart, isAllCaps };
 }
+
+function composeMlhsTitleLayout(parts, termFitsFn) {
+  const { body, termPart, rangePart } = parts || {};
+  if (!body) return [termPart, rangePart].filter(Boolean).join(' ');
+  if (!termPart && !rangePart) return body;
+  const fits = typeof termFitsFn === 'function' ? Boolean(termFitsFn(body, termPart)) : false;
+  if (termPart && !rangePart) {
+    return fits ? `${body} ${termPart}` : `${body}\n${termPart}`;
+  }
+  if (!termPart && rangePart) {
+    return `${body}\n${rangePart}`;
+  }
+  return fits
+    ? `${body} ${termPart}\n${rangePart}`
+    : `${body}\n${termPart} ${rangePart}`;
+}
+
+let _mlhsWidthProbeEl = null;
+
+function doesMlhsTermFitOnBodyLine(body, termPart, targetEl = null) {
+  if (!body || !termPart) return false;
+  if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) return false;
+  const el = (targetEl && targetEl.clientWidth > 0)
+    ? targetEl
+    : document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
+  if (!el || el.clientWidth <= 0) return false;
+
+  const cs = window.getComputedStyle(el);
+  const padL = parseFloat(cs.paddingLeft) || 0;
+  const padR = parseFloat(cs.paddingRight) || 0;
+  const innerW = el.clientWidth - padL - padR;
+  if (innerW <= 0) return false;
+
+  if (!_mlhsWidthProbeEl) {
+    _mlhsWidthProbeEl = document.createElement('div');
+    _mlhsWidthProbeEl.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;top:-9999px;left:-9999px;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;box-sizing:border-box;padding:0;border:0;margin:0;';
+    document.body.appendChild(_mlhsWidthProbeEl);
+  }
+  const probe = _mlhsWidthProbeEl;
+  probe.style.fontFamily = cs.fontFamily;
+  probe.style.fontSize = cs.fontSize;
+  probe.style.fontWeight = cs.fontWeight;
+  probe.style.fontStyle = cs.fontStyle;
+  probe.style.letterSpacing = cs.letterSpacing;
+  probe.style.lineHeight = cs.lineHeight;
+  probe.style.width = `${Math.max(120, innerW * 0.94)}px`;
+
+  probe.textContent = body;
+  const hBody = probe.getBoundingClientRect().height;
+  probe.textContent = `${body} ${termPart}`;
+  const hCombined = probe.getBoundingClientRect().height;
+  return hCombined <= hBody + 2;
+}
+
+function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, minDateStr = '', maxDateStr = '', targetEl = null) {
+  const parts = parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr, maxDateStr);
+  return composeMlhsTitleLayout(parts, (b, t) => doesMlhsTermFitOnBodyLine(b, t, targetEl));
+}
+
+function formatAllMlhsTitles() {
+  if (currentMold !== 'mlhs') return;
+  const tbody = document.getElementById('mlhsBody');
+  if (!tbody) return;
+  const trs = [...tbody.querySelectorAll('tr:not(.group-row)')];
+  let total = 0;
+  let updated = 0;
+  recordSnapshot(true);
+  trs.forEach(tr => {
+    const titleEl = tr.querySelector('[data-k="tieu_de"]');
+    if (!titleEl) return;
+    const curVal = String(titleEl.value || '').trim();
+    if (!curVal) return;
+    total++;
+    const dateVal = String(tr.querySelector('[data-k="thoi_gian"]')?.value || '').trim();
+    const dates = extractDatesFromCellText(dateVal);
+    dates.sort((a, b) => a.ts - b.ts);
+    const minD = dates.length ? dates[0] : null;
+    const maxD = dates.length ? dates[dates.length - 1] : null;
+    const nextVal = buildMlhsTitleWithTerm(
+      curVal,
+      minD ? minD.year : 0,
+      maxD ? maxD.year : 0,
+      minD ? minD.label : '',
+      maxD ? maxD.label : '',
+      titleEl
+    );
+    if (nextVal && nextVal !== curVal) {
+      titleEl.value = nextVal;
+      autoResize(titleEl);
+      updated++;
+    }
+  });
+  if (total === 0) {
+    return toast('Chưa có hồ sơ nào để chuẩn hóa tiêu đề!');
+  }
+  saveLocal(true);
+  recordSnapshot(true);
+  toast(`Đã chuẩn hóa tiêu đề ${updated}/${total} hồ sơ`);
+}
+
+document.getElementById('btnFormatMlhsTitles')?.addEventListener('click', formatAllMlhsTitles);
 
 let _dsColorFilter = 'all';
 let _dsPickBusy = false;
@@ -4463,7 +4605,7 @@ async function applyDatesFromSheet(tabName) {
         if (tr) tr.dataset.srcTab = tabName;
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
         if (titleEl && rawSheetTitle) {
-          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear, startLabel, endLabel);
+          filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear, startLabel, endLabel, titleEl);
           titleEl.value = filledTitle;
           autoResize(titleEl);
         }
@@ -5199,8 +5341,9 @@ async function importSelectedTabsFromModal() {
       if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
         rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
       }
+      const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
       const tieuDe = (currentMold === 'mlhs' && minYear)
-        ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel)
+        ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef)
         : formatArchivalTitle(rawTitle);
       const lastPage = String(summary.last_page || '').trim();
       const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
@@ -5351,7 +5494,8 @@ async function bulkImportGreenTabsToMlhs() {
       if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
         rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
       }
-      const tieuDe = minYear ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel) : formatArchivalTitle(rawTitle);
+      const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
+      const tieuDe = minYear ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef) : formatArchivalTitle(rawTitle);
       const lastPage = String(summary.last_page || '').trim();
       const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
       const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0

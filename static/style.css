@@ -1242,8 +1242,10 @@ body {
 .mlhs-table td {
   padding: 4px 2px;
 }
-.mlhs-table .col-num-row th {
-  font-style: normal;
+.mlhs-table .col-num-row,
+.mlhs-table .col-num-row th,
+.mlhs-table .col-num-row * {
+  font-style: normal !important;
 }
 .mlhs-table td {
   vertical-align: middle;
