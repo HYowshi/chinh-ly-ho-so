@@ -73,9 +73,10 @@ class TestMlhs8Col(unittest.TestCase):
 
         row1_tcs = trs[2].findall(f'{W}tc')
         row2_tcs = trs[3].findall(f'{W}tc')
-        self.assertEqual(''.join(t.text or '' for t in row1_tcs[6].findall(f'.//{W}t')), 'Vĩnh viễn')
-        self.assertEqual(''.join(t.text or '' for t in row1_tcs[7].findall(f'.//{W}t')), 'Bản chính')
-        self.assertEqual(''.join(t.text or '' for t in row2_tcs[6].findall(f'.//{W}t')), '70 năm ĐG')
+        _norm_nb = lambda s: s.replace('\u00A0', ' ').replace('\u2011', '-').replace('\u2060', '')
+        self.assertEqual(_norm_nb(''.join(t.text or '' for t in row1_tcs[6].findall(f'.//{W}t'))), 'Vĩnh viễn')
+        self.assertEqual(_norm_nb(''.join(t.text or '' for t in row1_tcs[7].findall(f'.//{W}t'))), 'Bản chính')
+        self.assertEqual(_norm_nb(''.join(t.text or '' for t in row2_tcs[6].findall(f'.//{W}t'))), '70 năm ĐG')
 
         # Default fallback titles match official template
         body_txt = ''.join(t.text or '' for t in root.find(f'{W}body').findall(f'.//{W}t'))

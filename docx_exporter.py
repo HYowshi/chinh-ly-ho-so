@@ -239,6 +239,110 @@ def _clean_xml_text(text):
     return _XML_ILLEGAL_RE.sub('', str(text))
 
 
+_VALID_W_JC = {'left', 'center', 'right', 'both'}
+
+
+def _norm_w_jc(align, default='left'):
+    """Normalize CSS/UI alignment ('left'|'center'|'right'|'justify'|'both') to valid OOXML w:jc value."""
+    a = str(align or '').strip().lower()
+    if a in ('justify', 'both'):
+        return 'both'
+    if a in _VALID_W_JC:
+        return a
+    return default
+
+
+# Non-breaking typography protection for Vietnamese archival documents
+_VI_DOC_CODE_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ0-9])'
+    r'(\d{1,5}(?:\s*[-–]\s*|\s*/\s*)[A-Za-zÀ-ỹ0-9/.\-–]{2,}(?:/[A-Za-zÀ-ỹ0-9.\-–]+)*)'
+    r'(?![A-Za-zÀ-ỹ0-9])'
+)
+_VI_PREFIX_NUM_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ])'
+    r'(số|ngày|tháng|năm|khóa|khoá|lần\s+thứ|tập|đợt|mục|phần|điều|khoản|bộ|kỳ)\s+'
+    r'(?=[0-9IVXLCDM])',
+    re.IGNORECASE,
+)
+_VI_COMPOUNDS = sorted(set((
+    'bến xe', 'dự bị', 'chính thức', 'công ty', 'đồng nai', 'bình phước', 'việt nam',
+    'chi bộ', 'đảng ủy', 'đảng bộ', 'đảng viên', 'tỉnh ủy', 'thành ủy', 'huyện ủy',
+    'bí thư', 'trung ương', 'chính phủ', 'quốc hội', 'nhà nước', 'ủy ban', 'hội đồng',
+    'hội nghị', 'đại hội', 'tổ chức', 'cơ sở', 'doanh nghiệp', 'kinh tế', 'chính trị',
+    'xã hội', 'văn hóa', 'giáo dục', 'y tế', 'quốc phòng', 'an ninh', 'cán bộ',
+    'công chức', 'viên chức', 'quần chúng', 'nhân dân', 'đoàn viên', 'hội viên',
+    'lãnh đạo', 'quản lý', 'chỉ đạo', 'hướng dẫn', 'kiểm tra', 'giám sát',
+    'khen thưởng', 'kỷ luật', 'kỉ luật', 'kết nạp', 'thành lập', 'giải thể',
+    'kiện toàn', 'sáp nhập', 'bổ nhiệm', 'miễn nhiệm', 'điều động', 'luân chuyển',
+    'quy hoạch', 'đào tạo', 'bồi dưỡng', 'tổng kết', 'sơ kết', 'báo cáo', 'kế hoạch',
+    'chương trình', 'nghị quyết', 'quyết định', 'quy định', 'quy chế', 'kết luận',
+    'thông báo', 'tờ trình', 'công văn', 'chỉ thị', 'đề án', 'dự án', 'giấy mời',
+    'biên bản', 'hồ sơ', 'tài liệu', 'lưu trữ', 'văn thư', 'hành chính', 'nhiệm kỳ',
+    'chủ tịch', 'giám đốc', 'thành viên', 'quản trị', 'kiểm soát', 'cổ phần',
+    'trách nhiệm', 'hữu hạn', 'nhà máy', 'xí nghiệp', 'chi nhánh', 'văn phòng',
+    'đại diện', 'trung tâm', 'bệnh viện', 'trường học', 'ngân hàng', 'xây dựng',
+    'giao thông', 'vận tải', 'tài chính', 'tư pháp', 'nội vụ', 'thông tin',
+    'truyền thông', 'khoa học', 'công nghệ', 'thực hiện', 'triển khai', 'hoạt động',
+    'công tác', 'phát triển', 'nâng cao', 'chất lượng', 'hiệu quả', 'công nhận',
+    'đánh giá', 'xếp loại', 'tiêu chuẩn', 'thẩm định', 'xác minh', 'xóa tên',
+    'phát thẻ', 'huy hiệu', 'tập thể', 'cá nhân', 'đơn vị', 'cơ quan', 'địa phương',
+    'toàn quốc', 'nhiệm vụ', 'quyền hạn', 'mục tiêu', 'giải pháp', 'kết quả',
+    'tình hình', 'chuyên đề', 'vấn đề', 'thường trực', 'thường vụ', 'chấp hành',
+    'mở rộng', 'định kỳ', 'đột xuất', 'trực tuyến', 'trực tiếp', 'dân chủ',
+    'công khai', 'bảo vệ', 'bí mật', 'nội bộ', 'tư tưởng', 'đạo đức', 'lối sống',
+    'phong cách', 'tham nhũng', 'tiêu cực', 'tiết kiệm', 'cải cách', 'tăng cường',
+    'đẩy mạnh', 'tiếp tục', 'an toàn', 'trật tự', 'vệ sinh', 'thi đua',
+    'tuyên truyền', 'vận động', 'đối ngoại', 'hợp tác', 'kinh doanh', 'sản xuất',
+    'thương mại', 'dịch vụ', 'đầu tư', 'bảo hiểm', 'ngân sách', 'tài sản',
+    'đảng phí', 'kinh phí', 'thanh tra', 'giải quyết', 'khiếu nại', 'tố cáo',
+    'pháp luật', 'chính sách', 'chế độ', 'tiền lương', 'phụ cấp', 'giấy khen',
+    'bằng khen', 'danh hiệu', 'hoàn thành', 'xuất sắc', 'tiêu biểu', 'vững mạnh',
+    'trong sạch', 'vi phạm', 'xử lý', 'khiển trách', 'cảnh cáo', 'cách chức',
+    'khai trừ', 'đình chỉ', 'thi hành', 'đoàn kết', 'kỷ cương', 'phê bình',
+    'chỉnh đốn', 'đổi mới', 'hội nhập', 'đất nước', 'cộng sản', 'cách mạng',
+    'truyền thống', 'lịch sử', 'kỷ niệm', 'bầu cử', 'kỳ họp', 'phiên họp',
+    'cuộc họp', 'giao ban', 'chuyên môn', 'nghiệp vụ', 'hội thảo', 'tọa đàm',
+    'tập huấn', 'tổng hợp', 'thống kê', 'rà soát', 'đối chiếu', 'bàn giao',
+    'tiếp nhận', 'công bố', 'phối hợp', 'hiệp y', 'ký kết', 'hợp đồng', 'bảo đảm',
+    'khắc phục', 'chấn chỉnh', 'ngăn chặn', 'đấu tranh', 'phản bác', 'quan điểm',
+    'sai trái', 'thù địch', 'nền tảng', 'tuyển dụng', 'nghỉ hưu', 'thôi việc',
+    'điều chỉnh', 'bổ sung', 'sửa đổi', 'thay thế', 'bãi bỏ', 'ban hành',
+    'phê duyệt', 'thông qua', 'đề nghị', 'kiến nghị', 'yêu cầu', 'tiểu ban',
+    'văn kiện', 'nhân sự', 'hậu cần', 'vĩnh viễn', 'tối mật', 'tuyệt mật',
+    'bản gốc', 'bản chính', 'bản sao', 'cấp ủy', 'chức vụ', 'chức danh',
+    'biên chế', 'cơ cấu', 'thủ tục', 'nguyên tắc', 'nội dung', 'phạm vi',
+    'đối tượng', 'thẩm quyền', 'cơ chế', 'thường xuyên', 'nghiêm túc', 'kịp thời',
+    'chính xác', 'khách quan', 'công bằng', 'hợp pháp', 'chính đáng', 'độc lập',
+    'hạnh phúc',
+)), key=len, reverse=True)
+_VI_COMPOUNDS_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ])(' + '|'.join(re.escape(w) for w in _VI_COMPOUNDS) + r')(?![A-Za-zÀ-ỹ])',
+    re.IGNORECASE,
+)
+PROTECT_BREAK_KEYS = {'trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia'}
+
+
+def _protect_doc_code_match(m):
+    tok = m.group(1)
+    # Skip pure date/number-only strings like 07/03/2013 or 2020-2025 unless they contain letters
+    if not re.search(r'[A-Za-zÀ-ỹ]', tok):
+        return tok
+    tok = re.sub(r'(\s*)[-–](\s*)', lambda gm: ('\u00A0' if gm.group(1) else '') + '\u2011' + ('\u00A0' if gm.group(2) else ''), tok)
+    tok = re.sub(r'\s*/\s*', '/\u2060', tok)
+    return tok
+
+
+def protect_vi_text_breaks(text):
+    """Insert invisible non-breaking characters (NBSP, NB-hyphen, Word Joiner) so Word never splits doc codes or 2-syllable Vietnamese compounds across lines."""
+    s = str(text or '')
+    if not s:
+        return s
+    s = _VI_DOC_CODE_RE.sub(_protect_doc_code_match, s)
+    s = _VI_PREFIX_NUM_RE.sub(lambda m: re.sub(r'\s+', '\u00A0', m.group(1)) + '\u00A0', s)
+    s = _VI_COMPOUNDS_RE.sub(lambda m: m.group(1).replace(' ', '\u00A0'), s)
+    return s
+
+
 def _set_para_text(p_elem, text, strip_numpr=False):
     rpr = _get_first_rpr(p_elem)
     ppr = p_elem.find(f'{W}pPr')
@@ -279,7 +383,7 @@ def _build_styled_title_para(proto_p, item):
     jc = pPr.find(f'{W}jc')
     if jc is None:
         jc = ET.SubElement(pPr, f'{W}jc')
-    jc.set(f'{W}val', item.get('align', 'center'))
+    jc.set(f'{W}val', _norm_w_jc(item.get('align'), 'center'))
 
     sz_val = str(int(round(float(item.get('size', 14)) * 2)))
     for r_el in p_el.findall(f'{W}r'):
@@ -401,7 +505,7 @@ def _set_tc_align(tc_elem, align):
     jc = pPr.find(f'{W}jc')
     if jc is None:
         jc = ET.SubElement(pPr, f'{W}jc')
-    jc.set(f'{W}val', align)
+    jc.set(f'{W}val', _norm_w_jc(align, 'left'))
 
 
 def _compute_twip_widths(columns, total_twips):
@@ -582,7 +686,8 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
         if is_stt and keep_stt_numpr:
             _set_cell_text(tc, '', strip_numpr=False)
         else:
-            _set_cell_text(tc, val, strip_numpr=True)
+            disp_val = protect_vi_text_breaks(val) if col.get('key') in PROTECT_BREAK_KEYS else val
+            _set_cell_text(tc, disp_val, strip_numpr=True)
             _set_tc_align(tc, col.get('align') or ('left' if col.get('key') in ('trich_yeu', 'noi_dung', 'ten_dvbq') else 'center'))
             default_va = 'middle' if col.get('key') in MIDDLE_VALIGN_KEYS else 'top'
             custom_va = (cell_styles.get(col['key']) or {}).get('valign')
@@ -1173,7 +1278,7 @@ def render_bia(data):
         p = ET.Element(f'{W}p')
         pPr = ET.SubElement(p, f'{W}pPr')
         jc = ET.SubElement(pPr, f'{W}jc')
-        jc.set(f'{W}val', align or 'center')
+        jc.set(f'{W}val', _norm_w_jc(align, 'center'))
         sp = ET.SubElement(pPr, f'{W}spacing')
         sp.set(f'{W}before', '0')
         sp.set(f'{W}after', str(sp_after))
@@ -1447,7 +1552,7 @@ def _bhs_make_p(text='', size_pt=13.5, bold=False, italic=False, align='left', s
     p = ET.Element(f'{W}p')
     pPr = ET.SubElement(p, f'{W}pPr')
     jc = ET.SubElement(pPr, f'{W}jc')
-    jc.set(f'{W}val', align)
+    jc.set(f'{W}val', _norm_w_jc(align, 'left'))
     sp = ET.SubElement(pPr, f'{W}spacing')
     sp.set(f'{W}before', str(space_before))
     sp.set(f'{W}after', str(space_after))
@@ -1746,7 +1851,7 @@ def render_nhanhop2(data):
         p = ET.Element(f'{W}p')
         pPr = ET.SubElement(p, f'{W}pPr')
         jc = ET.SubElement(pPr, f'{W}jc')
-        jc.set(f'{W}val', align)
+        jc.set(f'{W}val', _norm_w_jc(align, 'center'))
         sp = ET.SubElement(pPr, f'{W}spacing')
         sp.set(f'{W}before', str(sp_before))
         sp.set(f'{W}after', str(sp_after))

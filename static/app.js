@@ -363,6 +363,7 @@ function bindTitleElement(el) {
     if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('rbBold').click(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); document.getElementById('rbItalic').click(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('rbUnderline').click(); return; }
+    if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); document.querySelector('#headerRibbon [data-align="justify"]')?.click(); return; }
     // Enter works like Word (inserts line break); ArrowUp/ArrowDown moves between header lines when at edge
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const val = el.value || '';
@@ -2790,6 +2791,7 @@ function addNhanHop2Label(data = {}) {
       if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('rbBold')?.click(); }
       else if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); document.getElementById('rbItalic')?.click(); }
       else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('rbUnderline')?.click(); }
+      else if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); document.querySelector('#headerRibbon [data-align="justify"]')?.click(); }
     });
   });
   div.querySelectorAll('textarea').forEach(ta => {
@@ -6011,6 +6013,14 @@ document.addEventListener('paste', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') {
+    const active = document.activeElement;
+    if (active && active.closest && active.closest('.paper')) {
+      e.preventDefault();
+      document.querySelector('#headerRibbon [data-align="justify"]')?.click();
+      return;
+    }
+  }
   if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     performUndo();
@@ -6622,8 +6632,10 @@ function setPrintPageOrientation(landscape, forceSuppressPageNum = false) {
   } else {
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
   }
-  const biaEl = document.getElementById('sheet-bia');
-  if (biaEl) biaEl.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+  ['sheet-mlvb', 'sheet-mlhs', 'sheet-hop', 'sheet-bangke', 'sheet-bia'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.padding = `${m.top}cm ${m.right}cm ${m.bottom}cm ${m.left}cm`;
+  });
 }
 
 let currentTotalPages = 1;
@@ -7472,6 +7484,102 @@ function optimizePrintTableColumns(clone, mold) {
   }
 }
 
+// Non-destructive print-only line-break protector for Vietnamese document codes & 2-syllable compound words
+const VI_COMPOUND_PAIRS = Array.from(new Set([
+  'bến xe', 'dự bị', 'chính thức', 'công ty', 'đồng nai', 'bình phước', 'việt nam', 'chí minh',
+  'chi bộ', 'đảng ủy', 'đảng bộ', 'đảng viên', 'tỉnh ủy', 'thành ủy', 'huyện ủy', 'bí thư',
+  'trung ương', 'chính phủ', 'quốc hội', 'nhà nước', 'ủy ban', 'hội đồng', 'hội nghị', 'đại hội',
+  'tổ chức', 'cơ sở', 'doanh nghiệp', 'kinh tế', 'chính trị', 'xã hội', 'văn hóa', 'giáo dục',
+  'y tế', 'quốc phòng', 'an ninh', 'cán bộ', 'công chức', 'viên chức', 'quần chúng', 'nhân dân',
+  'đoàn viên', 'hội viên', 'lãnh đạo', 'quản lý', 'chỉ đạo', 'hướng dẫn', 'kiểm tra', 'giám sát',
+  'khen thưởng', 'kỷ luật', 'kỉ luật', 'kết nạp', 'thành lập', 'giải thể', 'kiện toàn', 'sáp nhập',
+  'bổ nhiệm', 'miễn nhiệm', 'điều động', 'luân chuyển', 'quy hoạch', 'đào tạo', 'bồi dưỡng', 'tổng kết',
+  'sơ kết', 'báo cáo', 'kế hoạch', 'chương trình', 'nghị quyết', 'quyết định', 'quy định', 'quy chế',
+  'kết luận', 'thông báo', 'tờ trình', 'công văn', 'chỉ thị', 'đề án', 'dự án', 'giấy mời',
+  'biên bản', 'hồ sơ', 'tài liệu', 'lưu trữ', 'văn thư', 'hành chính', 'nhiệm kỳ', 'chủ tịch',
+  'giám đốc', 'thành viên', 'quản trị', 'kiểm soát', 'cổ phần', 'trách nhiệm', 'hữu hạn', 'nhà máy',
+  'xí nghiệp', 'chi nhánh', 'văn phòng', 'đại diện', 'trung tâm', 'bệnh viện', 'trường học', 'ngân hàng',
+  'bưu điện', 'viễn thông', 'điện lực', 'cấp nước', 'môi trường', 'giao thông', 'vận tải', 'xây dựng',
+  'công thương', 'nông nghiệp', 'tài nguyên', 'tài chính', 'lao động', 'thương binh', 'tư pháp', 'nội vụ',
+  'ngoại vụ', 'thông tin', 'truyền thông', 'khoa học', 'công nghệ', 'thể thao', 'du lịch', 'dân tộc',
+  'tôn giáo', 'mặt trận', 'tổ quốc', 'công đoàn', 'phụ nữ', 'thanh niên', 'nông dân', 'thực hiện',
+  'triển khai', 'hoạt động', 'công tác', 'phát triển', 'nâng cao', 'chất lượng', 'hiệu quả', 'công nhận',
+  'đánh giá', 'xếp loại', 'tiêu chuẩn', 'thẩm định', 'thẩm tra', 'xác minh', 'xóa tên', 'phát thẻ',
+  'huy hiệu', 'tập thể', 'cá nhân', 'đơn vị', 'cơ quan', 'bộ phận', 'địa phương', 'toàn quốc',
+  'nhiệm vụ', 'quyền hạn', 'mục tiêu', 'giải pháp', 'kết quả', 'tình hình', 'nguyên nhân', 'hạn chế',
+  'khuyết điểm', 'kinh nghiệm', 'phương hướng', 'trọng tâm', 'chuyên đề', 'vấn đề', 'thường trực', 'thường vụ',
+  'chấp hành', 'mở rộng', 'bất thường', 'định kỳ', 'đột xuất', 'trực tuyến', 'trực tiếp', 'tập trung',
+  'dân chủ', 'công khai', 'minh bạch', 'bảo vệ', 'bí mật', 'nội bộ', 'tư tưởng', 'đạo đức',
+  'lối sống', 'phong cách', 'học tập', 'làm theo', 'tham nhũng', 'tiêu cực', 'lãng phí', 'tiết kiệm',
+  'cải cách', 'tăng cường', 'đẩy mạnh', 'tiếp tục', 'giữ vững', 'ổn định', 'an toàn', 'trật tự',
+  'vệ sinh', 'dịch bệnh', 'thiên tai', 'cháy nổ', 'từ thiện', 'nhân đạo', 'an sinh', 'giảm nghèo',
+  'nông thôn', 'đô thị', 'văn minh', 'thi đua', 'yêu nước', 'tuyên truyền', 'vận động', 'đối ngoại',
+  'hợp tác', 'quốc tế', 'kinh doanh', 'sản xuất', 'thương mại', 'dịch vụ', 'đầu tư', 'bảo hiểm',
+  'ngân sách', 'tài sản', 'đấu thầu', 'mua sắm', 'sử dụng', 'đảng phí', 'kinh phí', 'dự toán',
+  'quyết toán', 'kiểm toán', 'thanh tra', 'giải quyết', 'khiếu nại', 'tố cáo', 'phản ánh', 'công dân',
+  'pháp luật', 'chính sách', 'chế độ', 'tiền lương', 'phụ cấp', 'trợ cấp', 'hỗ trợ', 'học bổng',
+  'giấy khen', 'bằng khen', 'chiến sĩ', 'danh hiệu', 'hoàn thành', 'xuất sắc', 'tiêu biểu', 'điển hình',
+  'tiên tiến', 'vững mạnh', 'trong sạch', 'đặc biệt', 'quan trọng', 'cơ bản', 'toàn diện', 'đồng bộ',
+  'bền vững', 'lâu dài', 'khẩn trương', 'nghiêm túc', 'kịp thời', 'đầy đủ', 'chính xác', 'khách quan',
+  'trung thực', 'công bằng', 'hợp lý', 'hợp pháp', 'vi phạm', 'xử lý', 'khiển trách', 'cảnh cáo',
+  'cách chức', 'khai trừ', 'đình chỉ', 'bản án', 'thi hành', 'quyền lợi', 'nghĩa vụ', 'lợi ích',
+  'chính đáng', 'đoàn kết', 'kỷ cương', 'nêu gương', 'phê bình', 'chỉnh đốn', 'đổi mới', 'sáng tạo',
+  'hội nhập', 'đất nước', 'chủ nghĩa', 'cộng sản', 'cách mạng', 'truyền thống', 'lịch sử', 'kỷ niệm',
+  'nguyên đán', 'bầu cử', 'ứng cử', 'đề cử', 'hiệp thương', 'tiếp xúc', 'cử tri', 'kỳ họp',
+  'phiên họp', 'cuộc họp', 'giao ban', 'chuyên môn', 'nghiệp vụ', 'hội thảo', 'tọa đàm', 'tập huấn',
+  'tổng hợp', 'thống kê', 'rà soát', 'đối chiếu', 'bàn giao', 'tiếp nhận', 'công bố', 'niêm yết',
+  'góp ý', 'tham gia', 'phối hợp', 'hiệp y', 'thỏa thuận', 'ký kết', 'hợp đồng', 'cam kết',
+  'bảo đảm', 'duy trì', 'phát huy', 'khắc phục', 'chấn chỉnh', 'ngăn chặn', 'đấu tranh', 'phản bác',
+  'quan điểm', 'nền tảng', 'tuyển dụng', 'nghỉ hưu', 'thôi việc', 'điều chỉnh', 'bổ sung', 'sửa đổi',
+  'thay thế', 'bãi bỏ', 'ban hành', 'phê duyệt', 'thông qua', 'chấp thuận', 'đề nghị', 'kiến nghị',
+  'yêu cầu', 'tòa án', 'công an', 'quân sự', 'biên phòng', 'hải quan', 'kho bạc', 'bến cảng',
+  'sân bay', 'nhà ga', 'bưu cục', 'cửa hàng', 'siêu thị', 'khách sạn', 'nhà hàng', 'tổng cục',
+  'cục trưởng', 'chi cục', 'phòng ban', 'tổ trưởng', 'tổ phó', 'đội trưởng', 'phó phòng', 'trưởng phòng',
+  'trưởng ban', 'tiểu ban', 'văn kiện', 'nhân sự', 'hậu cần', 'phục vụ', 'tài khoản', 'hiện đại',
+  'công nghiệp', 'thủ công', 'lâm nghiệp', 'thủy sản', 'thủy lợi', 'khoáng sản', 'dầu khí', 'hóa chất',
+  'cơ khí', 'điện tử', 'phần mềm', 'chứng khoán', 'tín dụng', 'tiền tệ', 'vật tư', 'thiết bị',
+  'máy móc', 'nguyên liệu', 'nhiên liệu', 'năng lượng', 'hạ tầng', 'kỹ thuật', 'thời gian', 'thời hạn',
+  'kết thúc', 'bắt đầu', 'số trang', 'bản gốc', 'bản chính', 'bản sao', 'độ mật', 'tối mật',
+  'tuyệt mật', 'vĩnh viễn', 'ghi chú', 'tác giả', 'trích yếu', 'tên loại', 'ký hiệu', 'mục lục',
+  'bảng kê', 'chứng từ', 'thường xuyên', 'cụ thể', 'chi tiết', 'cơ cấu', 'biên chế', 'chức danh',
+  'chức vụ', 'tiêu chí', 'điều kiện', 'trình tự', 'thủ tục', 'nguyên tắc', 'nội dung', 'hình thức',
+  'phạm vi', 'đối tượng', 'thẩm quyền', 'biện pháp', 'cấp ủy', 'tỉnh đoàn', 'thành đoàn', 'huyện đoàn',
+  'liên hiệp', 'chỉnh lý', 'số hóa', 'khai thác', 'tra cứu', 'bảo quản', 'công trình', 'nhân viên',
+  'công nhân', 'kế toán', 'thủ quỹ', 'chuyên gia', 'chuyên viên', 'giảng viên', 'giáo viên', 'học sinh',
+  'sinh viên', 'học viên', 'nghiên cứu', 'bãi xe', 'hội trường', 'phòng họp', 'thư viện', 'bảo tàng',
+  'công viên', 'quảng trường', 'liệt sĩ', 'di tích', 'biên giới', 'hải đảo', 'chủ quyền', 'lãnh thổ',
+  'độc lập', 'tự do', 'hạnh phúc', 'bình đẳng', 'hòa bình', 'hữu nghị', 'tiến bộ',
+]));
+const VI_COMPOUND_RE = new RegExp(
+  `(?<![A-Za-zÀ-ỹ])(${VI_COMPOUND_PAIRS.join('|')})(?![A-Za-zÀ-ỹ])`,
+  'gi'
+);
+
+function protectVietnameseTextBreaks(text) {
+  let s = String(text ?? '');
+  if (!s) return s;
+  // 1. Document reference codes with hyphen: 170-QĐ/TW, 02 - QĐ/ĐUK, 395-CV/ĐU
+  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]?)(\s*)-(\s*)([A-ZÀ-Ỹa-zà-ỹĐđ0-9]+(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
+    (_, num, sp1, sp2, rest) => {
+      const nb1 = sp1 ? '\u00A0' : '';
+      const nb2 = sp2 ? '\u00A0' : '';
+      const safeRest = rest.replace(/\//g, '/\u2060').replace(/-/g, '\u2011');
+      return `${num}${nb1}\u2011${nb2}${safeRest}`;
+    }
+  );
+  // 2. Document reference codes with slash first: 12/TB-ĐUK, 05/2020/QĐ-UBND (must have letter after slash so dates 07/03/2013 aren't matched)
+  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+(?:\/\d{4})?\/[A-ZÀ-Ỹa-zà-ỹĐđ][A-ZÀ-Ỹa-zà-ỹĐđ0-9]*(?:-[A-ZÀ-Ỹa-zà-ỹĐđ0-9\/]+)*)/g,
+    (match) => match.replace(/\//g, '/\u2060').replace(/-/g, '\u2011')
+  );
+  // 3. Short archival prefixes + numbers/dates/Roman numerals
+  s = s.replace(/(?<![A-Za-zÀ-ỹ])(số|ngày|tháng|năm|khóa|lần\s+thứ|tập|đợt|hộp|mục|phần|quyển)\s+(?=[0-9IVXLCDM])/gi,
+    (_, pref) => `${pref.replace(/\s+/g, '\u00A0')}\u00A0`
+  );
+  // 4. Curated 2-syllable Vietnamese compound words (preserve exact original casing)
+  s = s.replace(VI_COMPOUND_RE, (match) => match.replace(/ /g, '\u00A0'));
+  return s;
+}
+
 function buildCleanPrintClone(mold = currentMold) {
   const src = document.getElementById(`sheet-${mold}`);
   if (!src) return null;
@@ -7497,6 +7605,7 @@ function buildCleanPrintClone(mold = currentMold) {
 
   // Convert all <textarea>/<input> to crisp static <div> (or <span> for inline inputs) so Chrome/Edge printing NEVER clips or wraps inline values
   const DATE_KEYS = new Set(['ngay_thang', 'thoi_gian', 'ngay']);
+  const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia']);
   clone.querySelectorAll('textarea, input').forEach(el => {
     const isInlineInp = el.classList.contains('bia-inline') || el.classList.contains('nh2-inline') || el.classList.contains('bhs-inline-inp');
     const div = document.createElement(isInlineInp ? 'span' : 'div');
@@ -7505,19 +7614,23 @@ function buildCleanPrintClone(mold = currentMold) {
     if (DATE_KEYS.has(k) && rawVal.includes('/')) {
       // Soft break opportunity after "/" as fallback if column is ever squeezed
       div.innerHTML = esc(rawVal).replace(/\//g, '/<wbr>');
+    } else if (PROTECT_BREAK_KEYS.has(k)) {
+      div.textContent = protectVietnameseTextBreaks(rawVal);
     } else {
       div.textContent = rawVal;
     }
     div.className = (el.className || '') + ' print-static-text';
     if (k) div.dataset.k = k;
     div.style.cssText = el.style.cssText;
+    if (div.style.textAlign === 'justify') {
+      div.style.textAlignLast = 'left';
+    }
     div.style.height = 'auto';
     div.style.minHeight = '0';
     el.replaceWith(div);
   });
 
-  // Solution 3: Auto-balance narrow date/code columns for print so dates stay 1 line & short words never split
-  optimizePrintTableColumns(clone, mold);
+  // Preserve exact 1:1 Web column widths in Print (do NOT call optimizePrintTableColumns which silently steals width from trich_yeu!)
   return clone;
 }
 

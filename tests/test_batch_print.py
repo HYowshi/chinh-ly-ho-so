@@ -22,7 +22,8 @@ def _read_docx_xml(docx_bytes, member='word/document.xml'):
 
 
 def _all_text(elem):
-    return ''.join(t.text or '' for t in elem.findall(f'.//{W}t'))
+    raw = ''.join(t.text or '' for t in elem.findall(f'.//{W}t'))
+    return raw.replace('\u00A0', ' ').replace('\u2011', '-').replace('\u2060', '')
 
 
 class TestBatchPrintDocx(unittest.TestCase):

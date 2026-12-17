@@ -1223,6 +1223,15 @@ body {
   font-family: 'Times New Roman', Times, serif;
   font-size: 12.5pt;
 }
+/* Hang 40px .col-act into right margin on screen ONLY when .col-act exists so data cols match Print 1:1 */
+@media screen {
+  .paper {
+    overflow: visible;
+  }
+  .paper .word-table:has(th.col-act, td.col-act) {
+    width: calc(100% + 40px);
+  }
+}
 .word-table th, .word-table td {
   border: 1px solid #000;
   padding: 4px 5px;
@@ -1404,6 +1413,13 @@ body {
 .cell-inp:focus, .cell-area:focus {
   outline: none;
   background: #eff6ff;
+}
+.cell-area[style*="text-align: justify"],
+.print-static-text[style*="text-align: justify"],
+.title-input[style*="text-align: justify"] {
+  text-align: justify;
+  text-align-last: left;
+  text-justify: inter-word;
 }
 td.cell-selected {
   background: #dbeafe !important;
