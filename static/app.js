@@ -1397,9 +1397,9 @@ const DEFAULT_COLUMNS = {
     { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 28.5, align: 'left' },
     { key: 'tac_gia', label: 'Tác giả', width_pct: 8.5, align: 'center' },
     { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.5, align: 'center' },
-    { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.5, align: 'center' },
-    { key: 'do_mat', label: 'Độ\nmật', width_pct: 6.5, align: 'center' },
-    { key: 'so_trang', label: 'Trang\nsố', width_pct: 7.0, align: 'center' },
+    { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.0, align: 'center' },
+    { key: 'do_mat', label: 'Độ\nmật', width_pct: 6.0, align: 'center' },
+    { key: 'so_trang', label: 'Trang\nsố', width_pct: 8.0, align: 'center' },
     { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
   ],
   mlhs: [
@@ -3209,6 +3209,15 @@ function applyPayload(mold, data) {
         c.label = 'Bản gốc/\nBản chính';
       }
     });
+    // Auto-upgrade unmodified legacy column widths (7.0/6.5/6.5 -> 8.0/6.0/6.0) so "103/104" never clips
+    const cTrang = tableColumns.mlvb.find(c => c && c.key === 'so_trang');
+    const cSao = tableColumns.mlvb.find(c => c && c.key === 'ban_sao');
+    const cMat = tableColumns.mlvb.find(c => c && c.key === 'do_mat');
+    if (cTrang && cSao && cMat && cTrang.width_pct === 7.0 && cSao.width_pct === 6.5 && cMat.width_pct === 6.5) {
+      cTrang.width_pct = 8.0;
+      cSao.width_pct = 6.0;
+      cMat.width_pct = 6.0;
+    }
     renderTableHead('mlvb');
     const defT = [
       { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
@@ -8281,6 +8290,9 @@ function buildCleanPrintClone(mold = currentMold) {
     } else if (DATE_KEYS.has(k) && rawVal.includes('/')) {
       // Soft break opportunity after "/" as fallback if column is ever squeezed
       div.innerHTML = esc(rawVal).replace(/\//g, '/<wbr>');
+    } else if (k === 'so_trang' && /[\/,\-]/.test(rawVal)) {
+      // Soft break after "/", "-", or "," in Trang số (e.g. 103/<wbr>104) so digits never clip
+      div.innerHTML = esc(rawVal).replace(/([\/,\-])/g, '$1<wbr>');
     } else if (PROTECT_BREAK_KEYS.has(k)) {
       div.textContent = protectVietnameseTextBreaks(rawVal);
     } else {

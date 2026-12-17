@@ -893,9 +893,9 @@ DEFAULT_MLVB_COLS = [
     {'key': 'trich_yeu', 'label': 'Tên loại và trích yếu', 'width_pct': 28.5, 'align': 'left'},
     {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 8.5, 'align': 'center'},
     {'key': 'ban_goc_chinh', 'label': 'Bản gốc/\nBản chính', 'width_pct': 7.5, 'align': 'center'},
-    {'key': 'ban_sao', 'label': 'Bản\nsao', 'width_pct': 6.5, 'align': 'center'},
-    {'key': 'do_mat', 'label': 'Độ\nmật', 'width_pct': 6.5, 'align': 'center'},
-    {'key': 'so_trang', 'label': 'Trang\nsố', 'width_pct': 7.0, 'align': 'center'},
+    {'key': 'ban_sao', 'label': 'Bản\nsao', 'width_pct': 6.0, 'align': 'center'},
+    {'key': 'do_mat', 'label': 'Độ\nmật', 'width_pct': 6.0, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Trang\nsố', 'width_pct': 8.0, 'align': 'center'},
     {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 7.5, 'align': 'center'},
 ]
 
