@@ -4120,9 +4120,19 @@ function dsSetLoadingStep(stepNum, pct, titleText, isDone = false) {
   }
 }
 
-function dsShowLoading(tabName) {
+let _dsBatchCancelled = false;
+
+function dsShowLoading(tabName, showCancel = false) {
   const ov = document.getElementById('dateSheetLoadingOverlay');
   if (!ov) return;
+  _dsBatchCancelled = false;
+  const cancelWrap = document.getElementById('dsLoadCancelWrap');
+  const cancelBtn = document.getElementById('btnDsCancelBatch');
+  if (cancelWrap) cancelWrap.classList.toggle('hidden', !showCancel);
+  if (cancelBtn) {
+    cancelBtn.disabled = false;
+    cancelBtn.textContent = 'Dừng';
+  }
   const pill = document.getElementById('dsLoadTabName');
   if (pill) pill.textContent = tabName || 'Google Sheets';
   const hint = document.getElementById('dsLoadHint');
@@ -4142,7 +4152,36 @@ function dsShowLoading(tabName) {
 function dsHideLoading() {
   clearInterval(_dsLoadTimerId);
   _dsLoadTimerId = null;
+  document.getElementById('dsLoadCancelWrap')?.classList.add('hidden');
   document.getElementById('dateSheetLoadingOverlay')?.classList.add('hidden');
+}
+
+function dsHideFailedTabsBox() {
+  document.getElementById('dsFailedTabsBox')?.classList.add('hidden');
+}
+
+function dsShowFailedTabsBox(failed, totalCount) {
+  const box = document.getElementById('dsFailedTabsBox');
+  const titleEl = document.getElementById('dsFailedTabsTitle');
+  const listEl = document.getElementById('dsFailedTabsList');
+  const retryBtn = document.getElementById('btnDsRetryFailed');
+  if (!box || !listEl) return;
+  if (!Array.isArray(failed) || !failed.length) {
+    box.classList.add('hidden');
+    return;
+  }
+  if (titleEl) {
+    titleEl.textContent = `Không đọc được ${failed.length}/${totalCount} tab (các tab khác đã được lưu vào bảng):`;
+  }
+  if (retryBtn) {
+    retryBtn.textContent = `Thử lại ${failed.length} tab bị lỗi`;
+  }
+  listEl.innerHTML = failed.map(f => {
+    const nm = String(f?.tab?.name || f?.sheet_name || '');
+    const err = String(f?.error || 'Lỗi không xác định');
+    return `<div class="ds-failed-item"><span class="ds-failed-name">${esc(nm)}</span><span class="ds-failed-err">${esc(err)}</span></div>`;
+  }).join('');
+  box.classList.remove('hidden');
 }
 
 function renderDateSheetColorBar() {
@@ -4540,8 +4579,18 @@ function gsParseSummaryYear(dateStr, tsVal) {
 function updateDateSheetApiTipUI() {
   const tipEl = document.getElementById('dateSheetApiTip');
   if (!tipEl) return;
-  if (_gasSupportsSummaryApi === false || _gasLastUsedSheetsApi === false) {
-    tipEl.innerHTML = '💡 <b>Mẹo tăng tốc:</b> Cập nhật Apps Script <b>v3.13</b> + bật dịch vụ <b>Google Sheets API</b> để đọc mỗi Tab trong ~1 giây (thay vì chờ lâu trên file nhiều Tab).';
+  tipEl.classList.remove('tip-danger', 'tip-warn', 'tip-ok');
+  if (_gasSupportsSummaryApi === false) {
+    tipEl.classList.add('tip-danger');
+    tipEl.innerHTML = 'Apps Script hiện tại là bản cũ (&lt; v3.13) nên đọc rất chậm (~30–55s/tab). Hãy vào mục <b>Sheets → Hướng dẫn</b>, copy mã <b>v3.14</b> mới, dán đè và triển khai <b>Phiên bản mới</b>.';
+    tipEl.classList.remove('hidden');
+  } else if (_gasLastUsedSheetsApi === false) {
+    tipEl.classList.add('tip-warn');
+    tipEl.innerHTML = `Apps Script đã là <b>v${esc(_gasVersion || '3.13+')}</b> nhưng <b>CHƯA bật dịch vụ Google Sheets API</b>. Trong Apps Script, bấm dấu <b>+</b> cạnh <b>Dịch vụ (Services)</b> → thêm <b>Google Sheets API</b> → Lưu &amp; triển khai <b>Phiên bản mới</b>.`;
+    tipEl.classList.remove('hidden');
+  } else if (_gasLastUsedSheetsApi === true) {
+    tipEl.classList.add('tip-ok');
+    tipEl.innerHTML = `Đang dùng <b>Google Sheets API</b> tốc độ cao (<b>v${esc(_gasVersion || '3.13+')}</b>) — đọc gộp ~25 tab/lần.`;
     tipEl.classList.remove('hidden');
   } else {
     tipEl.classList.add('hidden');
@@ -4985,16 +5034,22 @@ async function bulkImportFromSheetToBangke() {
 
   _dsPickBusy = true;
   openModal('modalPickSheetDate');
-  dsShowLoading(`Nhiệm kỳ ${term.label} · ${candidateTabs.length} Tab xanh`);
+  dsShowLoading(`Nhiệm kỳ ${term.label} · ${candidateTabs.length} Tab xanh`, true);
   dsSetLoadingStep(1, 10, `Đang quét nhanh ${candidateTabs.length} Tab màu xanh (25 tab/lượt)...`, false);
 
   try {
     const matched = [];
     const totalTabs = candidateTabs.length;
-    const batchResults = await gsFetchTabsSummaryBatch(candidateTabs, (doneCnt, total) => {
-      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
-      dsSetLoadingStep(2, pct, `Đã quét ${doneCnt}/${total} Tab xanh (${term.label})...`, false);
+    const batchOut = await gsFetchTabsSummaryBatch(candidateTabs, {
+      onProgress: (doneCnt, total, okCnt, failCnt, statusMsg) => {
+        const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
+        const txt = statusMsg || `Đã quét ${doneCnt}/${total} Tab xanh (${term.label})${failCnt ? ` · ${failCnt} lỗi` : ''}...`;
+        dsSetLoadingStep(2, pct, txt, false);
+      },
+      isCancelled: () => _dsBatchCancelled,
     });
+    const batchResults = batchOut.results || [];
+    const batchFailed = batchOut.failed || [];
     updateDateSheetApiTipUI();
 
     const startBoundary = new Date(term.start, 7, 5).getTime();
@@ -5062,7 +5117,12 @@ async function bulkImportFromSheetToBangke() {
     closeModal('modalPickSheetDate');
 
     if (!matched.length) {
-      return toast(`Không tìm thấy Tab màu xanh nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
+      return toast(batchFailed.length
+        ? `Cảnh báo: ${batchFailed.length} tab bị lỗi không tải được và không có tab nào khớp nhiệm kỳ ${term.label}!`
+        : `Không tìm thấy Tab màu xanh nào thuộc nhiệm kỳ ${term.label} trên Google Sheets!`);
+    }
+    if (batchFailed.length > 0) {
+      toast(`Cảnh báo: ${batchFailed.length} tab bị lỗi không tải được (vẫn tiếp tục với ${matched.length} tab hợp lệ)`);
     }
 
     const sortChoice = await openBulkCatOrderModal(matched, term.label, 'Đổ vào Mục III', true);
@@ -5280,6 +5340,7 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
   const bulkMlhsBtn = document.getElementById('btnDsBulkMlhsGreen');
   if (bulkMlhsBtn) bulkMlhsBtn.classList.toggle('hidden', currentMold !== 'mlhs');
   _dsSelectedTabs.clear();
+  dsHideFailedTabsBox();
   populateDateSheetFilterOptions();
   updateDateSheetApiTipUI();
   renderDateSheetColorBar();
@@ -5287,6 +5348,126 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
   openModal('modalPickSheetDate');
   setTimeout(() => searchInp?.focus(), 40);
 });
+
+function dsBuildImportRowItem(sh, summary, mold) {
+  const tabName = String(sh.name || '').trim();
+  const minLabel = String(summary.min_date || '').trim();
+  const maxLabel = String(summary.max_date || '').trim();
+  const startLabel = minLabel || maxLabel;
+  const endLabel = maxLabel || minLabel;
+  const thoiGian = startLabel
+    ? (startLabel === endLabel
+      ? startLabel
+      : (mold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`))
+    : '';
+  const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
+  const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
+  let rawTitle = String(summary.sheet_title || '').trim();
+  if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
+    rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  }
+  const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
+  const tieuDe = (mold === 'mlhs' && minYear)
+    ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef)
+    : formatArchivalTitle(rawTitle);
+  const lastPage = String(summary.last_page || '').trim();
+  const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
+  const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
+    ? Number(summary.min_ts)
+    : extractTabSortTs(tabName);
+  return {
+    tabName,
+    rawTitle,
+    tieu_de: tieuDe,
+    thoi_gian: thoiGian,
+    so_trang: lastPage ? padTwoDigit(lastPage) : '',
+    so_tailieu: lastStt ? padTwoDigit(lastStt) : '',
+    thoi_han: mold === 'mlhs'
+      ? detectMlhsRetentionPeriod(rawTitle, tabName)
+      : detectRetentionPeriod(rawTitle, tabName),
+    ghi_chu: summary.has_mat ? 'Mật' : '',
+    minTs,
+  };
+}
+
+function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
+  if (!chunkItems.length) return;
+  if (mold === 'mlhs') {
+    const tbody = document.getElementById('mlhsBody');
+    if (!tbody) return;
+    while (tbody.lastElementChild) {
+      const tr = tbody.lastElementChild;
+      const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
+      if (!hasVal) tr.remove();
+      else break;
+    }
+    const frag = document.createDocumentFragment();
+    chunkItems.forEach(item => {
+      addMlhsRow({
+        _src_tab: item.tabName,
+        hop: '',
+        so_hoso: '',
+        tieu_de: item.tieu_de,
+        thoi_gian: item.thoi_gian,
+        so_trang: item.so_trang,
+        so_tailieu: item.so_tailieu,
+        thoi_han: item.thoi_han,
+        ghi_chu: item.ghi_chu,
+      }, false, frag);
+      const tr = frag.lastElementChild;
+      if (tr) newlyInsertedRows.push({ tr, minTs: item.minTs });
+    });
+    tbody.appendChild(frag);
+    renumberMlhsSoHoSo();
+    batchAutoResize(tbody);
+    checkDuplicates('mlhs');
+    if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
+  } else if (mold === 'bangke') {
+    const tbody = document.getElementById('bkBody');
+    if (!tbody) return;
+    while (tbody.lastElementChild && !tbody.lastElementChild.classList.contains('group-row')) {
+      const tr = tbody.lastElementChild;
+      const hasVal = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '');
+      if (!hasVal) tr.remove();
+      else break;
+    }
+    const frag = document.createDocumentFragment();
+    chunkItems.forEach(item => {
+      addBkRow({
+        _src_tab: item.tabName,
+        so_hop: '',
+        so_dvbq: '',
+        ten_dvbq: item.tieu_de,
+        ngay: item.thoi_gian,
+        so_to: item.so_trang,
+        so_tai_lieu: item.so_tailieu,
+        thoi_han: item.thoi_han,
+        ghi_chu: item.ghi_chu,
+      }, false, frag);
+      const tr = frag.lastElementChild;
+      if (tr) newlyInsertedRows.push({ tr, minTs: item.minTs });
+    });
+    tbody.appendChild(frag);
+    renumberBkDvbq();
+    batchAutoResize(tbody);
+    checkDuplicates('bangke');
+    if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
+  }
+}
+
+function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
+  if (newlyInsertedRows.length < 2) return;
+  const tbody = document.getElementById(mold === 'mlhs' ? 'mlhsBody' : 'bkBody');
+  if (!tbody) return;
+  const alive = newlyInsertedRows.filter(x => x.tr && x.tr.parentNode === tbody);
+  if (alive.length < 2) return;
+  alive.sort((a, b) => a.minTs - b.minTs);
+  const frag = document.createDocumentFragment();
+  alive.forEach(x => frag.appendChild(x.tr));
+  tbody.appendChild(frag);
+  if (mold === 'mlhs') renumberMlhsSoHoSo();
+  else if (mold === 'bangke') renumberBkDvbq();
+}
 
 async function importSelectedTabsFromModal() {
   if (_dsPickBusy) return;
@@ -5304,141 +5485,85 @@ async function importSelectedTabsFromModal() {
 
   if (!toImportNames.length) {
     _dsSelectedTabs.clear();
+    dsHideFailedTabsBox();
     renderDateSheetPickerList();
     return toast(`Tất cả ${skippedDup} Tab đã chọn đều đã có trong bảng!`);
   }
 
   const sheetMap = new Map((gsState.sheets || []).map(s => [String(s.name || ''), s]));
   const tabsToFetch = toImportNames.map(nm => sheetMap.get(nm) || { name: nm, sheet_id: gsGetSheetId(nm) });
+  const mold = currentMold;
 
   _dsPickBusy = true;
-  dsShowLoading(`Đang lấy ${tabsToFetch.length} Tab đã chọn`);
-  dsSetLoadingStep(1, 10, `Đang tải nhanh ${tabsToFetch.length} Tab đã chọn (25 tab/lượt)...`, false);
+  dsHideFailedTabsBox();
+  dsShowLoading(`Đang lấy ${tabsToFetch.length} Tab đã chọn`, true);
+  dsSetLoadingStep(1, 10, `Đang tải nhanh ${tabsToFetch.length} Tab đã chọn...`, false);
+
+  let insertedCount = 0;
+  let tookStartSnapshot = false;
+  const newlyInsertedRows = [];
 
   try {
-    const batchResults = await gsFetchTabsSummaryBatch(tabsToFetch, (doneCnt, total) => {
-      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
-      dsSetLoadingStep(2, pct, `Đã đọc ${doneCnt}/${total} Tab...`, false);
+    const batchOut = await gsFetchTabsSummaryBatch(tabsToFetch, {
+      onProgress: (doneCnt, total, okCnt, failCnt, statusMsg) => {
+        const pct = Math.min(94, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
+        const txt = statusMsg || `Đã đọc ${doneCnt}/${total} Tab (thành công ${okCnt}${failCnt ? `, lỗi ${failCnt}` : ''})...`;
+        dsSetLoadingStep(2, pct, txt, false);
+      },
+      onChunkDone: (chunkItems) => {
+        const validItems = chunkItems
+          .filter(x => x && x.summary && x.summary.ok)
+          .map(x => dsBuildImportRowItem(x.tab, x.summary, mold));
+        if (!validItems.length) return;
+        if (!tookStartSnapshot) {
+          recordSnapshot(true);
+          tookStartSnapshot = true;
+        }
+        dsAppendBatchItemsToSheet(validItems, mold, newlyInsertedRows);
+        validItems.forEach(it => _dsSelectedTabs.delete(it.tabName));
+        insertedCount += validItems.length;
+        saveLocal(true);
+      },
+      isCancelled: () => _dsBatchCancelled,
     });
     updateDateSheetApiTipUI();
 
-    const items = [];
-    for (const { tab: sh, summary } of batchResults) {
-      if (!summary || !summary.ok) continue;
-      const tabName = String(sh.name || '').trim();
-      const minLabel = String(summary.min_date || '').trim();
-      const maxLabel = String(summary.max_date || '').trim();
-      const startLabel = minLabel || maxLabel;
-      const endLabel = maxLabel || minLabel;
-      const thoiGian = startLabel
-        ? (startLabel === endLabel
-          ? startLabel
-          : (currentMold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`))
-        : '';
-      const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
-      const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
-      let rawTitle = String(summary.sheet_title || '').trim();
-      if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
-        rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      }
-      const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
-      const tieuDe = (currentMold === 'mlhs' && minYear)
-        ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef)
-        : formatArchivalTitle(rawTitle);
-      const lastPage = String(summary.last_page || '').trim();
-      const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
-      const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
-        ? Number(summary.min_ts)
-        : extractTabSortTs(tabName);
-      items.push({
-        tabName,
-        rawTitle,
-        tieu_de: tieuDe,
-        thoi_gian: thoiGian,
-        so_trang: lastPage ? padTwoDigit(lastPage) : '',
-        so_tailieu: lastStt ? padTwoDigit(lastStt) : '',
-        thoi_han: currentMold === 'mlhs'
-          ? detectMlhsRetentionPeriod(rawTitle, tabName)
-          : detectRetentionPeriod(rawTitle, tabName),
-        ghi_chu: summary.has_mat ? 'Mật' : '',
-        minTs,
-      });
+    if (insertedCount > 0) {
+      dsSortNewlyInsertedRows(mold, newlyInsertedRows);
+      saveLocal(true);
+      recordSnapshot(true);
     }
 
-    if (!items.length) {
-      dsHideLoading();
-      return toast('Không đọc được dữ liệu hợp lệ từ các Tab đã chọn!');
-    }
+    const failed = batchOut.failed || [];
+    const cancelled = Boolean(batchOut.cancelled);
 
-    items.sort((a, b) => a.minTs - b.minTs);
-    dsSetLoadingStep(3, 100, `Hoàn tất! Đang đổ ${items.length} hồ sơ vào bảng...`, true);
-
-    recordSnapshot(true);
-    if (currentMold === 'mlhs') {
-      const tbody = document.getElementById('mlhsBody');
-      while (tbody && tbody.lastElementChild) {
-        const tr = tbody.lastElementChild;
-        const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
-        if (!hasVal) tr.remove();
-        else break;
-      }
-      const frag = document.createDocumentFragment();
-      items.forEach(item => {
-        addMlhsRow({
-          _src_tab: item.tabName,
-          hop: '',
-          so_hoso: '',
-          tieu_de: item.tieu_de,
-          thoi_gian: item.thoi_gian,
-          so_trang: item.so_trang,
-          so_tailieu: item.so_tailieu,
-          thoi_han: item.thoi_han,
-          ghi_chu: item.ghi_chu,
-        }, false, frag);
-      });
-      tbody.appendChild(frag);
-      renumberMlhsSoHoSo();
-      batchAutoResize(tbody);
-      checkDuplicates('mlhs');
-      if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
-    } else if (currentMold === 'bangke') {
-      const tbody = document.getElementById('bkBody');
-      while (tbody && tbody.lastElementChild && !tbody.lastElementChild.classList.contains('group-row')) {
-        const tr = tbody.lastElementChild;
-        const hasVal = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '');
-        if (!hasVal) tr.remove();
-        else break;
-      }
-      const frag = document.createDocumentFragment();
-      items.forEach(item => {
-        addBkRow({
-          _src_tab: item.tabName,
-          so_hop: '',
-          so_dvbq: '',
-          ten_dvbq: item.tieu_de,
-          ngay: item.thoi_gian,
-          so_to: item.so_trang,
-          so_tai_lieu: item.so_tailieu,
-          thoi_han: item.thoi_han,
-          ghi_chu: item.ghi_chu,
-        }, false, frag);
-      });
-      tbody.appendChild(frag);
-      renumberBkDvbq();
-      batchAutoResize(tbody);
-      checkDuplicates('bangke');
-      if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
-    }
-
-    saveLocal(true);
-    recordSnapshot(true);
-    _dsSelectedTabs.clear();
-    renderDateSheetPickerList();
-
-    await new Promise(r => setTimeout(r, 240));
+    dsSetLoadingStep(3, 100, `Hoàn tất! Đã lưu ${insertedCount} hồ sơ${failed.length ? ` · ${failed.length} tab lỗi` : ''}`, true);
+    await new Promise(r => setTimeout(r, 220));
     dsHideLoading();
-    closeModal('modalPickSheetDate');
-    toast(`✅ Đã lấy ${items.length} tab${skippedDup > 0 ? ` (bỏ qua ${skippedDup} tab trùng)` : ''}!`);
+
+    if (failed.length > 0 || cancelled) {
+      // Keep ONLY failed/unfinished tabs checked so user can 1-click retry!
+      if (failed.length > 0) {
+        _dsSelectedTabs.clear();
+        failed.forEach(f => {
+          const nm = String(f?.tab?.name || '');
+          if (nm) _dsSelectedTabs.add(nm);
+        });
+        dsShowFailedTabsBox(failed, tabsToFetch.length);
+      }
+      renderDateSheetPickerList();
+      if (cancelled) {
+        toast(`Đã dừng: đã lưu ${insertedCount} tab vào bảng${failed.length ? ` (${failed.length} tab lỗi)` : ''}.`);
+      } else {
+        toast(`Đã lấy ${insertedCount} tab — ${failed.length} tab bị lỗi (bấm "Thử lại" để lấy tiếp).`);
+      }
+    } else {
+      _dsSelectedTabs.clear();
+      dsHideFailedTabsBox();
+      renderDateSheetPickerList();
+      closeModal('modalPickSheetDate');
+      toast(`Đã lấy ${insertedCount} tab${skippedDup > 0 ? ` (bỏ qua ${skippedDup} tab trùng)` : ''}!`);
+    }
   } catch (err) {
     dsHideLoading();
     toast('Lỗi lấy các Tab đã chọn: ' + (err.message || err));
@@ -5455,108 +5580,84 @@ async function bulkImportGreenTabsToMlhs() {
     return;
   }
   const kw = gsNormSearch(document.getElementById('inpDateSheetSearch')?.value || '');
+  const importedTracker = getAlreadyImportedTabSet('mlhs');
   const greenTabs = (gsState.sheets || []).filter(s => {
     const nm = String(s.name || '').trim();
     if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
     if (!isGreenTabHex(s.tab_color)) return false;
     if (kw && !gsNormSearch(nm).includes(kw)) return false;
+    if (importedTracker.isImported(nm)) return false;
     return true;
   });
   if (!greenTabs.length) {
-    return toast(kw ? `Không có Tab xanh lá nào khớp từ khóa "${kw}"!` : 'Không tìm thấy Tab nào được tô màu xanh lá trên Google Sheets!');
+    return toast(kw ? `Không có Tab xanh lá mới nào khớp từ khóa "${kw}"!` : 'Tất cả Tab xanh lá đã có trong bảng hoặc không tìm thấy Tab xanh lá!');
   }
 
   _dsPickBusy = true;
-  dsShowLoading(`Nhập hàng loạt · ${greenTabs.length} Tab xanh`);
-  dsSetLoadingStep(1, 10, `Đang tải nhanh ${greenTabs.length} Tab màu xanh (25 tab/lượt)...`, false);
+  dsHideFailedTabsBox();
+  dsShowLoading(`Nhập hàng loạt · ${greenTabs.length} Tab xanh`, true);
+  dsSetLoadingStep(1, 10, `Đang tải nhanh ${greenTabs.length} Tab màu xanh...`, false);
+
+  let insertedCount = 0;
+  let tookStartSnapshot = false;
+  const newlyInsertedRows = [];
 
   try {
-    const batchResults = await gsFetchTabsSummaryBatch(greenTabs, (doneCnt, total) => {
-      const pct = Math.min(92, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
-      dsSetLoadingStep(2, pct, `Đã đọc ${doneCnt}/${total} Tab xanh...`, false);
+    const batchOut = await gsFetchTabsSummaryBatch(greenTabs, {
+      onProgress: (doneCnt, total, okCnt, failCnt, statusMsg) => {
+        const pct = Math.min(94, Math.max(12, Math.round((doneCnt / Math.max(1, total)) * 90)));
+        const txt = statusMsg || `Đã đọc ${doneCnt}/${total} Tab xanh (thành công ${okCnt}${failCnt ? `, lỗi ${failCnt}` : ''})...`;
+        dsSetLoadingStep(2, pct, txt, false);
+      },
+      onChunkDone: (chunkItems) => {
+        const validItems = chunkItems
+          .filter(x => x && x.summary && x.summary.ok)
+          .map(x => dsBuildImportRowItem(x.tab, x.summary, 'mlhs'));
+        if (!validItems.length) return;
+        if (!tookStartSnapshot) {
+          recordSnapshot(true);
+          tookStartSnapshot = true;
+        }
+        dsAppendBatchItemsToSheet(validItems, 'mlhs', newlyInsertedRows);
+        insertedCount += validItems.length;
+        saveLocal(true);
+      },
+      isCancelled: () => _dsBatchCancelled,
     });
     updateDateSheetApiTipUI();
 
-    const items = [];
-    for (const { tab: sh, summary } of batchResults) {
-      if (!summary || !summary.ok) continue;
-      const tabName = String(sh.name || '').trim();
-      const minLabel = String(summary.min_date || '').trim();
-      const maxLabel = String(summary.max_date || '').trim();
-      const startLabel = minLabel || maxLabel;
-      const endLabel = maxLabel || minLabel;
-      const thoiGian = startLabel
-        ? (startLabel === endLabel ? startLabel : `${startLabel}-\n${endLabel}`)
-        : '';
-      const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
-      const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
-      let rawTitle = String(summary.sheet_title || '').trim();
-      if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
-        rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      }
-      const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
-      const tieuDe = minYear ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef) : formatArchivalTitle(rawTitle);
-      const lastPage = String(summary.last_page || '').trim();
-      const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
-      const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
-        ? Number(summary.min_ts)
-        : extractTabSortTs(tabName);
-      items.push({
-        tabName,
-        tieu_de: tieuDe,
-        thoi_gian: thoiGian,
-        so_trang: lastPage ? padTwoDigit(lastPage) : '',
-        so_tailieu: lastStt ? padTwoDigit(lastStt) : '',
-        thoi_han: detectMlhsRetentionPeriod(rawTitle, tabName),
-        ghi_chu: summary.has_mat ? 'Mật' : '',
-        minTs,
-      });
+    if (insertedCount > 0) {
+      dsSortNewlyInsertedRows('mlhs', newlyInsertedRows);
+      saveLocal(true);
+      recordSnapshot(true);
     }
 
-    if (!items.length) {
-      dsHideLoading();
-      return toast('Không đọc được dữ liệu hợp lệ từ các Tab xanh lá!');
-    }
+    const failed = batchOut.failed || [];
+    const cancelled = Boolean(batchOut.cancelled);
 
-    items.sort((a, b) => a.minTs - b.minTs);
-    dsSetLoadingStep(3, 100, `Hoàn tất! Đang đổ ${items.length} hồ sơ vào Mục lục HS...`, true);
-
-    recordSnapshot(true);
-    const tbody = document.getElementById('mlhsBody');
-    // Remove trailing completely blank placeholder rows before appending
-    while (tbody && tbody.lastElementChild) {
-      const tr = tbody.lastElementChild;
-      const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
-      if (!hasVal) tr.remove();
-      else break;
-    }
-
-    const frag = document.createDocumentFragment();
-    items.forEach(item => {
-      addMlhsRow({
-        _src_tab: item.tabName,
-        hop: '',
-        so_hoso: '',
-        tieu_de: item.tieu_de,
-        thoi_gian: item.thoi_gian,
-        so_trang: item.so_trang,
-        so_tailieu: item.so_tailieu,
-        thoi_han: item.thoi_han,
-        ghi_chu: item.ghi_chu,
-      }, false, frag);
-    });
-    tbody.appendChild(frag);
-    renumberMlhsSoHoSo();
-    batchAutoResize(tbody);
-    checkDuplicates('mlhs');
-    if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
-    saveLocal(true);
-    recordSnapshot(true);
-
-    await new Promise(r => setTimeout(r, 260));
+    dsSetLoadingStep(3, 100, `Hoàn tất! Đã lưu ${insertedCount} hồ sơ vào Mục lục HS`, true);
+    await new Promise(r => setTimeout(r, 220));
     dsHideLoading();
-    closeModal('modalPickSheetDate');
-    toast(`Đã nhập hàng loạt ${items.length} Tab xanh lá vào Mục lục HS!`);
+
+    if (failed.length > 0 || cancelled) {
+      if (failed.length > 0) {
+        _dsSelectedTabs.clear();
+        failed.forEach(f => {
+          const nm = String(f?.tab?.name || '');
+          if (nm) _dsSelectedTabs.add(nm);
+        });
+        dsShowFailedTabsBox(failed, greenTabs.length);
+      }
+      renderDateSheetPickerList();
+      toast(cancelled
+        ? `Đã dừng: đã lưu ${insertedCount} Tab xanh vào Mục lục HS.`
+        : `Đã nhập ${insertedCount} Tab xanh — ${failed.length} tab bị lỗi (bấm "Thử lại" để lấy tiếp).`);
+    } else {
+      dsHideFailedTabsBox();
+      renderDateSheetPickerList();
+      closeModal('modalPickSheetDate');
+      toast(`Đã nhập hàng loạt ${insertedCount} Tab xanh lá vào Mục lục HS!`);
+    }
   } catch (err) {
     dsHideLoading();
     toast('Lỗi nhập hàng loạt Tab xanh: ' + (err.message || err));
@@ -5567,6 +5668,16 @@ async function bulkImportGreenTabsToMlhs() {
 
 document.getElementById('btnDsBulkMlhsGreen')?.addEventListener('click', bulkImportGreenTabsToMlhs);
 document.getElementById('btnDsImportSelected')?.addEventListener('click', importSelectedTabsFromModal);
+document.getElementById('btnDsRetryFailed')?.addEventListener('click', importSelectedTabsFromModal);
+document.getElementById('btnDsHideFailed')?.addEventListener('click', dsHideFailedTabsBox);
+document.getElementById('btnDsCancelBatch')?.addEventListener('click', () => {
+  _dsBatchCancelled = true;
+  const btn = document.getElementById('btnDsCancelBatch');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang dừng sau lượt này...';
+  }
+});
 
 document.getElementById('inpDateSheetSearch')?.addEventListener('input', renderDateSheetPickerList);
 document.getElementById('dsFilterTerm')?.addEventListener('change', renderDateSheetPickerList);
@@ -9788,6 +9899,7 @@ const gsState = {
   connected: false,
   spreadsheetName: '',
   spreadsheetUrl: '',
+  spreadsheetId: '',
   sheets: [],
   activeSheet: '',
   loadedSheet: '', // Safety guard: NEVER auto-sync to a tab until user explicitly loads or creates it!
@@ -10057,8 +10169,36 @@ async function gsCallProxyOnce(body) {
 const GS_SUMMARY_SESSION_KEY = 'chinhly_gs_summary_cache_v1';
 const gsTabSummaryCache = new Map();
 let _gsSummaryCacheHydrated = false;
+let _gasVersion = '';
 let _gasSupportsSummaryApi = null; // null = unknown, true = v3.13+, false = legacy GAS
 let _gasLastUsedSheetsApi = null;  // true/false from GAS response
+
+function gsExtractSpreadsheetId(urlOrId) {
+  const s = String(urlOrId || '').trim();
+  if (!s) return '';
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(s)) return s;
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : '';
+}
+
+function gsSyncCapabilitiesFromResponse(res) {
+  if (!res || typeof res !== 'object') return;
+  const sid = gsExtractSpreadsheetId(res.spreadsheet_id) || gsExtractSpreadsheetId(res.spreadsheet_url);
+  if (sid) gsState.spreadsheetId = sid;
+  if (res.gas_version) {
+    _gasVersion = String(res.gas_version).trim();
+    const numVer = parseFloat(_gasVersion);
+    if (Number.isFinite(numVer) && numVer >= 3.13) {
+      _gasSupportsSummaryApi = true;
+    }
+  }
+  if (typeof res.sheets_api_enabled === 'boolean') {
+    _gasLastUsedSheetsApi = res.sheets_api_enabled;
+  }
+  if (typeof res.used_sheets_api === 'boolean') {
+    _gasLastUsedSheetsApi = res.used_sheets_api;
+  }
+}
 
 function gsHydrateSummaryCache() {
   if (_gsSummaryCacheHydrated) return;
@@ -10085,6 +10225,7 @@ function gsPersistSummaryCache() {
 
 function gsClearTabSummaryCache() {
   gsTabSummaryCache.clear();
+  _gasVersion = '';
   _gasSupportsSummaryApi = null;
   _gasLastUsedSheetsApi = null;
   try { sessionStorage.removeItem(GS_SUMMARY_SESSION_KEY); } catch (_) {}
@@ -10152,10 +10293,11 @@ async function gsFetchTabSummary(sheetName, sheetId = null, opts = {}) {
         action: 'get_tab_summary',
         sheet_name: sheetName,
         sheet_id: sheetId ?? gsGetSheetId(sheetName),
+        spreadsheet_id: gsState.spreadsheetId || '',
         refresh: Boolean(opts.refresh),
       });
       _gasSupportsSummaryApi = true;
-      if (typeof res.used_sheets_api === 'boolean') _gasLastUsedSheetsApi = res.used_sheets_api;
+      gsSyncCapabilitiesFromResponse(res);
       gsTabSummaryCache.set(key, res);
       gsPersistSummaryCache();
       return res;
@@ -10181,95 +10323,186 @@ async function gsFetchTabSummary(sheetName, sheetId = null, opts = {}) {
   return summary;
 }
 
-async function gsFetchTabsSummaryBatch(tabs, onProgress = null, opts = {}) {
+function isGsTimeoutOrNetworkError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return err?.status === 504 || err?.status === 502 || msg.includes('timed out') || msg.includes('timeout') || msg.includes('55 giây') || msg.includes('failed to fetch');
+}
+
+async function gsFetchTabsSummaryBatch(tabs, optsOrOnProgress = null, legacyOpts = {}) {
   gsHydrateSummaryCache();
+  const opts = (typeof optsOrOnProgress === 'function')
+    ? { ...(legacyOpts || {}), onProgress: optsOrOnProgress }
+    : (optsOrOnProgress && typeof optsOrOnProgress === 'object' ? optsOrOnProgress : {});
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+  const onChunkDone = typeof opts.onChunkDone === 'function' ? opts.onChunkDone : null;
+  const isCancelled = typeof opts.isCancelled === 'function' ? opts.isCancelled : () => false;
+
   const normalized = (tabs || []).map(t => (typeof t === 'string'
     ? { name: t, sheet_id: gsGetSheetId(t) }
     : { name: String(t.name || '').trim(), sheet_id: t.sheet_id ?? gsGetSheetId(t.name) }));
   const total = normalized.length;
   const resultMap = new Map();
+  const errorMap = new Map();
+  const failed = [];
   const uncached = [];
+  const cachedItems = [];
 
   normalized.forEach(t => {
     const key = gsSummaryCacheKey(t.name);
     if (!opts.refresh && gsTabSummaryCache.has(key)) {
-      resultMap.set(t.name, { ...gsTabSummaryCache.get(key), cached: true });
+      const sum = { ...gsTabSummaryCache.get(key), cached: true };
+      resultMap.set(t.name, sum);
+      cachedItems.push({ tab: t, summary: sum, error: null });
     } else {
       uncached.push(t);
     }
   });
 
-  let doneCount = resultMap.size;
-  if (typeof onProgress === 'function' && doneCount > 0) onProgress(doneCount, total);
+  let doneCount = cachedItems.length;
+  let succeededCount = cachedItems.length;
+  let cancelled = false;
+  if (cachedItems.length) {
+    if (onChunkDone) onChunkDone(cachedItems, doneCount, total);
+    if (onProgress) onProgress(doneCount, total, succeededCount, failed.length);
+  }
 
   const fallbackQueue = [];
   if (uncached.length && _gasSupportsSummaryApi !== false) {
-    const BATCH_SIZE = 25;
-    for (let i = 0; i < uncached.length; i += BATCH_SIZE) {
-      const slice = uncached.slice(i, i + BATCH_SIZE);
+    let currentBatchSize = (_gasLastUsedSheetsApi === false) ? 6 : 25;
+    const queue = uncached.slice();
+    while (queue.length > 0) {
+      if (isCancelled()) {
+        cancelled = true;
+        break;
+      }
+      const slice = queue.splice(0, currentBatchSize);
       if (_gasSupportsSummaryApi === false) {
-        fallbackQueue.push(...slice);
-        continue;
+        fallbackQueue.push(...slice, ...queue);
+        queue.length = 0;
+        break;
       }
       try {
         const res = await gsCallApi({
           action: 'get_tabs_summary_batch',
           sheet_names: slice.map(x => x.name),
+          spreadsheet_id: gsState.spreadsheetId || '',
           refresh: Boolean(opts.refresh),
         });
         _gasSupportsSummaryApi = true;
-        if (typeof res.used_sheets_api === 'boolean') _gasLastUsedSheetsApi = res.used_sheets_api;
+        gsSyncCapabilitiesFromResponse(res);
+        if (res.used_sheets_api === false && currentBatchSize > 6) {
+          currentBatchSize = 6;
+        }
         const items = Array.isArray(res.items) ? res.items : [];
-        items.forEach(item => {
-          if (item && item.sheet_name) {
-            resultMap.set(item.sheet_name, item);
-            if (item.ok) gsTabSummaryCache.set(gsSummaryCacheKey(item.sheet_name), item);
+        const byName = new Map(items.filter(it => it && it.sheet_name).map(it => [it.sheet_name, it]));
+        const chunkSucceeded = [];
+
+        slice.forEach(t => {
+          const item = byName.get(t.name);
+          if (item && item.ok) {
+            resultMap.set(t.name, item);
+            gsTabSummaryCache.set(gsSummaryCacheKey(t.name), item);
+            chunkSucceeded.push({ tab: t, summary: item, error: null });
+            succeededCount++;
+          } else {
+            const errText = (item && item.error) ? String(item.error) : 'Không nhận được dữ liệu từ Google Sheets';
+            errorMap.set(t.name, errText);
+            failed.push({ tab: t, error: errText });
           }
+          doneCount++;
         });
         gsPersistSummaryCache();
-        doneCount += slice.length;
-        if (typeof onProgress === 'function') onProgress(Math.min(total, doneCount), total);
+        if (chunkSucceeded.length && onChunkDone) onChunkDone(chunkSucceeded, doneCount, total);
+        if (onProgress) onProgress(Math.min(total, doneCount), total, succeededCount, failed.length);
       } catch (err) {
         if (isGasUnknownActionError(err)) {
           _gasSupportsSummaryApi = false;
           _gasLastUsedSheetsApi = false;
-          fallbackQueue.push(...uncached.slice(i));
+          if (typeof updateDateSheetApiTipUI === 'function') updateDateSheetApiTipUI();
+          fallbackQueue.push(...slice, ...queue);
+          queue.length = 0;
           break;
         }
-        // On non-fatal batch error, still continue next batch
-        doneCount += slice.length;
-        if (typeof onProgress === 'function') onProgress(Math.min(total, doneCount), total);
+        if (slice.length > 1 && isGsTimeoutOrNetworkError(err)) {
+          const nextSize = slice.length > 12 ? 8 : (slice.length > 4 ? 3 : 1);
+          currentBatchSize = Math.min(currentBatchSize, nextSize);
+          queue.unshift(...slice);
+          if (onProgress) {
+            onProgress(
+              Math.min(total, doneCount),
+              total,
+              succeededCount,
+              failed.length,
+              `Lô ${slice.length} tab phản hồi chậm — tự động chia nhỏ còn ${nextSize} tab/lần...`
+            );
+          }
+          continue;
+        }
+        // Single tab failed or non-retryable error: record explicitly (ZERO silent drops!)
+        const errText = String(err?.message || 'Quá thời gian phản hồi (55s)');
+        slice.forEach(t => {
+          errorMap.set(t.name, errText);
+          failed.push({ tab: t, error: errText });
+          doneCount++;
+        });
+        if (onProgress) onProgress(Math.min(total, doneCount), total, succeededCount, failed.length);
       }
     }
   } else if (uncached.length) {
     fallbackQueue.push(...uncached);
   }
 
-  // Legacy fallback: load_sheet in batches of 3
-  if (fallbackQueue.length) {
-    for (let i = 0; i < fallbackQueue.length; i += 3) {
-      const slice = fallbackQueue.slice(i, i + 3);
+  // Legacy <= v3.12 fallback: load_sheet with adaptive concurrency (2 -> 1 on timeout), ZERO silent drops
+  if (fallbackQueue.length && !cancelled) {
+    let concurrency = 2;
+    let idx = 0;
+    while (idx < fallbackQueue.length) {
+      if (isCancelled()) {
+        cancelled = true;
+        break;
+      }
+      const slice = fallbackQueue.slice(idx, idx + concurrency);
+      idx += slice.length;
+      let waveHadTimeout = false;
       const resArr = await Promise.all(slice.map(async (t) => {
         try {
           const d = await gsCallApi({ action: 'load_sheet', sheet_name: t.name, sheet_id: t.sheet_id });
-          return { t, summary: d && d.ok ? buildSummaryFromLoadSheetPayload(t.name, d.payload) : null };
-        } catch (_) {
-          return { t, summary: null };
+          if (d && d.ok) {
+            return { tab: t, summary: buildSummaryFromLoadSheetPayload(t.name, d.payload), error: null };
+          }
+          return { tab: t, summary: null, error: String(d?.error || 'Lỗi đọc tab') };
+        } catch (err) {
+          if (isGsTimeoutOrNetworkError(err)) waveHadTimeout = true;
+          return { tab: t, summary: null, error: String(err?.message || 'Quá thời gian phản hồi (55s)') };
         }
       }));
-      resArr.forEach(({ t, summary }) => {
+      if (waveHadTimeout && concurrency > 1) concurrency = 1;
+      const chunkSucceeded = [];
+      resArr.forEach(({ tab: t, summary, error }) => {
         if (summary) {
           resultMap.set(t.name, summary);
           gsTabSummaryCache.set(gsSummaryCacheKey(t.name), summary);
+          chunkSucceeded.push({ tab: t, summary, error: null });
+          succeededCount++;
+        } else {
+          const errText = error || 'Lỗi đọc tab';
+          errorMap.set(t.name, errText);
+          failed.push({ tab: t, error: errText });
         }
+        doneCount++;
       });
       gsPersistSummaryCache();
-      doneCount += slice.length;
-      if (typeof onProgress === 'function') onProgress(Math.min(total, doneCount), total);
+      if (chunkSucceeded.length && onChunkDone) onChunkDone(chunkSucceeded, doneCount, total);
+      if (onProgress) onProgress(Math.min(total, doneCount), total, succeededCount, failed.length);
     }
   }
 
-  return normalized.map(t => ({ tab: t, summary: resultMap.get(t.name) || null }));
+  const results = normalized.map(t => ({
+    tab: t,
+    summary: resultMap.get(t.name) || null,
+    error: errorMap.get(t.name) || null,
+  }));
+  return { results, map: resultMap, failed, cancelled };
 }
 
 async function gsCallApi(body) {
@@ -10733,6 +10966,7 @@ async function gsConnect(silent = false, forceRefresh = false) {
   const prevUrl = gsState.url;
   if (forceRefresh || (prevUrl && prevUrl !== url)) {
     gsClearTabSummaryCache();
+    if (prevUrl && prevUrl !== url) gsState.spreadsheetId = '';
   }
   gsState.url = url;
   gsState.userName = user;
@@ -10745,6 +10979,8 @@ async function gsConnect(silent = false, forceRefresh = false) {
     gsState.connected = true;
     gsState.spreadsheetName = cached.name || gsState.spreadsheetName || 'Google Sheets';
     gsState.spreadsheetUrl = cached.spUrl || gsState.spreadsheetUrl || '#';
+    const cachedSid = gsExtractSpreadsheetId(gsState.spreadsheetUrl);
+    if (cachedSid) gsState.spreadsheetId = cachedSid;
     gsState.sheets = cached.sheets;
     document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
     document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
@@ -10758,10 +10994,16 @@ async function gsConnect(silent = false, forceRefresh = false) {
   gsSetStatus(cached ? `Đang làm mới danh sách (${cached.sheets.length} Tab)...` : 'Đang kết nối Google Sheets...', '');
   if (!silent && !cached) gsShowLoading(true, 'Đang kết nối Google Sheets...', 'Đang lấy danh sách các Tab từ file...');
   try {
-    const data = await gsCallApi({ action: 'list_sheets', refresh: Boolean(forceRefresh) });
+    const data = await gsCallApi({
+      action: 'list_sheets',
+      refresh: Boolean(forceRefresh),
+      spreadsheet_id: gsState.spreadsheetId || '',
+    });
     gsState.connected = true;
     gsState.spreadsheetName = data.spreadsheet_name || 'Google Sheets';
     gsState.spreadsheetUrl = data.spreadsheet_url || '#';
+    gsSyncCapabilitiesFromResponse(data);
+    updateDateSheetApiTipUI();
     gsState.sheets = data.sheets || [];
     gsSaveConfig();
     gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);

@@ -3933,16 +3933,97 @@ body.col-resizing, body.col-resizing * {
 }
 .ds-search-clear:hover { background: #cbd5e1; color: #0f172a; }
 .ds-api-tip {
-  margin: 0 16px 6px;
-  padding: 6px 10px;
+  margin: 8px 18px 0;
+  padding: 7px 11px;
   background: #fffbeb;
   border: 1px solid #fde68a;
-  border-radius: 6px;
-  font-size: 11.5px;
+  border-radius: 7px;
+  font-size: 12px;
   color: #92400e;
-  line-height: 1.4;
+  line-height: 1.45;
+}
+.ds-api-tip.tip-danger {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+.ds-api-tip.tip-warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.ds-api-tip.tip-ok {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
 }
 .ds-api-tip.hidden { display: none !important; }
+.ds-failed-box {
+  margin: 8px 18px 0;
+  padding: 9px 11px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  color: #7f1d1d;
+}
+.ds-failed-box.hidden { display: none !important; }
+.ds-failed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.ds-failed-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ds-failed-list {
+  margin-top: 6px;
+  max-height: 110px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.ds-failed-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 7px;
+  background: #ffffff;
+  border: 1px solid #fecaca;
+  border-radius: 5px;
+}
+.ds-failed-name {
+  font-weight: 600;
+  color: #7f1d1d;
+  word-break: break-word;
+}
+.ds-failed-err {
+  color: #b91c1c;
+  flex-shrink: 0;
+  max-width: 48%;
+  text-align: right;
+}
+.ds-load-cancel-wrap {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+.ds-load-cancel-wrap.hidden { display: none !important; }
+.ds-cancel-btn {
+  min-width: 96px;
+  justify-content: center;
+  color: #b91c1c !important;
+  border-color: #fca5a5 !important;
+}
+.ds-cancel-btn:hover:not(:disabled) {
+  background: #fef2f2 !important;
+}
 .ds-color-bar {
   display: flex;
   align-items: center;
