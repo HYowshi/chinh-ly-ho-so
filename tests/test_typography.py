@@ -76,7 +76,7 @@ class TestTypographyAndJustify(unittest.TestCase):
         self.assertEqual(fn('số 170-QĐ/TW'), 'số\u00A0170\u2011QĐ/\u2060TW')
         self.assertEqual(
             fn('Công ty TNHH Bến xe TMT Đồng Nai'),
-            'Công\u00A0ty TNHH Bến\u00A0xe TMT Đồng\u00A0Nai',
+            'Công\u00A0ty\u00A0TNHH Bến\u00A0xe TMT Đồng\u00A0Nai',
         )
         self.assertEqual(fn('đảng viên dự bị'), 'đảng\u00A0viên dự\u00A0bị')
         self.assertEqual(fn(''), '')
@@ -125,6 +125,56 @@ class TestTypographyAndJustify(unittest.TestCase):
             twice = fn(once)
             self.assertEqual(twice, once, msg=f'Not idempotent on: {sample}')
             self.assertEqual(exp.strip_vi_break_chars(once), sample)
+
+    def test_goi2_corpus_doc_codes_enterprise_and_compounds(self):
+        fn = exp.protect_vi_text_breaks
+
+        # All new real-corpus Layer 1 doc-code patterns
+        self.assertEqual(fn('28b-QĐ/ĐU'), '28b\u2011QĐ/\u2060ĐU')
+        self.assertEqual(fn('126b - QĐ/ĐU'), '126b\u00A0\u2011\u00A0QĐ/\u2060ĐU')
+        self.assertEqual(fn('33b/TB-ĐU'), '33b/\u2060TB\u2011ĐU')
+        self.assertEqual(fn('155a-QĐ-/ĐUK'), '155a\u2011QĐ\u2011/\u2060ĐUK')
+        self.assertEqual(fn('01: GXN/ĐUK'), '01:\u00A0GXN/\u2060ĐUK')
+        self.assertEqual(fn('29=QĐ/ĐU'), '29=QĐ/\u2060ĐU')
+        self.assertEqual(fn('74 - QĐ /ĐU'), '74\u00A0\u2011\u00A0QĐ\u00A0/\u2060ĐU')
+        self.assertEqual(fn('1419CV/ĐUK'), '1419CV/\u2060ĐUK')
+        self.assertEqual(fn('01-QCPH/ĐU-BQLKCN'), '01\u2011QCPH/\u2060ĐU\u2011BQLKCN')
+
+        # Numeric math ranges & dates must NOT be mangled by Layer 1
+        self.assertEqual(fn('10 - 20'), '10 - 20')
+        self.assertIn('10 - 20', fn('từ 10 - 20 người'))
+        self.assertEqual(fn('ngày 07/03/2013'), 'ngày\u00A007/03/2013')
+
+        # Roman numeral + year & prefix
+        self.assertEqual(fn('Quý I/2004'), 'Quý\u00A0I/\u20602004')
+        self.assertEqual(fn('II/2017'), 'II/\u20602017')
+
+        # Enterprise / bank abbreviations
+        self.assertEqual(fn('Công ty CP Đồng Tiến'), 'Công\u00A0ty\u00A0CP Đồng\u00A0Tiến')
+        self.assertEqual(fn('Công ty TNHH MTV'), 'Công\u00A0ty\u00A0TNHH\u00A0MTV')
+        self.assertEqual(fn('Ngân hàng TMCP Công thương'), 'Ngân\u00A0hàng\u00A0TMCP Công\u00A0thương')
+
+        # New corpus compounds + qui/quy variant
+        self.assertEqual(fn('chấp thuận chủ nhiệm'), 'chấp\u00A0thuận chủ\u00A0nhiệm')
+        self.assertEqual(fn('qui chế dự thảo chỉ định'), 'qui\u00A0chế dự\u00A0thảo chỉ\u00A0định')
+
+        # Idempotency & exact round-trip across all new patterns
+        samples = (
+            '28b-QĐ/ĐU',
+            '126b - QĐ/ĐU',
+            '33b/TB-ĐU',
+            '155a-QĐ-/ĐUK',
+            '01: GXN/ĐUK',
+            '29=QĐ/ĐU',
+            '74 - QĐ /ĐU',
+            '1419CV/ĐUK',
+            'Quý I/2004 Công ty CP Đồng Tiến chấp thuận dự thảo qui chế',
+            'Ngân hàng TMCP Công thương Công ty TNHH MTV chỉ định chủ nhiệm II/2017',
+        )
+        for sample in samples:
+            once = fn(sample)
+            self.assertEqual(fn(once), once, msg=f'Not idempotent on: {sample}')
+            self.assertEqual(exp.strip_vi_break_chars(once), sample, msg=f'Round-trip mismatch on: {sample}')
 
     def test_xlsx_exporter_strips_invisible_break_chars(self):
         protected = exp.protect_vi_text_breaks('170-QĐ/TW Công ty Chế biến Đồng Tiến 2020-2025')

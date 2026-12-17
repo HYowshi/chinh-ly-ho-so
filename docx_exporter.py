@@ -254,10 +254,25 @@ def _norm_w_jc(align, default='left'):
 
 
 # Non-breaking typography protection (5-layer idempotent engine) for Vietnamese archival documents
-_VI_DOC_CODE_RE = re.compile(
+_VI_DOC_CODE_DASH_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ0-9])'
-    r'(\d{1,5}(?:\s*[-–]\s*|\s*/\s*)[A-Za-zÀ-ỹ0-9/.\-–]{2,}(?:/[A-Za-zÀ-ỹ0-9.\-–]+)*)'
+    r'(\d+[A-Za-zÀ-ỹ]?)'
+    r'(\s*[-–=]\s*)'
+    r'([A-Za-zÀ-ỹ0-9]+(?:(?:-?\/|\s+\/|\/|-)[A-Za-zÀ-ỹ0-9]+)*)'
     r'(?![A-Za-zÀ-ỹ0-9])'
+)
+_VI_DOC_CODE_COLON_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ0-9])'
+    r'(\d+[A-Za-zÀ-ỹ]?\s*:\s*[A-ZÀ-Ỹ][A-Za-zÀ-ỹ0-9]*/[A-Za-zÀ-ỹ0-9\-]+)'
+    r'(?![A-Za-zÀ-ỹ0-9])'
+)
+_VI_DOC_CODE_SLASH_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ0-9])'
+    r'(\d+[A-Za-zÀ-ỹ]*(?:/\d{4})?/[A-Za-zÀ-ỹ][A-Za-zÀ-ỹ0-9\-]*(?:/[A-Za-zÀ-ỹ0-9\-]+)*)'
+    r'(?![A-Za-zÀ-ỹ0-9])'
+)
+_VI_ROMAN_YEAR_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ0-9])([IVX]{1,4})/((?:19|20)\d{2})(?![A-Za-zÀ-ỹ0-9])'
 )
 _VI_SLASH_ABBR_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ])(v/v|đ/c)(?![A-Za-zÀ-ỹ])',
@@ -268,16 +283,19 @@ _VI_YEAR_RANGE_RE = re.compile(
 )
 _VI_PREFIX_NUM_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ\u00A0])'
-    r'(số|ngày|tháng|năm|khóa|khoá|lần\s+thứ|tập|đợt|quý|quí|mục|phần|điều|khoản|điểm)\s+'
-    r'(?=[0-9IVXLCDM])',
+    r'(số|ngày|tháng|năm|khóa|khoá|lần\s+thứ|tập|đợt|hộp|quý|quí|mục|phần|quyển|điều|khoản|điểm)\s+'
+    r'(?=[0-9]|(?-i:[IVXLCDM]+)(?![A-Za-zÀ-ỹ]))',
     re.IGNORECASE,
 )
 _VI_NUM_UNIT_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ0-9\u00A0])(\d{1,4}) (tháng|năm|ngày|tuần|giờ)(?![A-Za-zÀ-ỹ\u00A0])',
     re.IGNORECASE,
 )
-_VI_CTY_ABBR_RE = re.compile(
-    r'(?<![A-Za-zÀ-ỹ\u00A0])(Cty) (CP|TNHH)(?![A-Za-zÀ-ỹ\u00A0])',
+_VI_ENTERPRISE_ABBR_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ\u00A0])'
+    r'(Công\s+ty|Cty|Ngân\s+hàng)\s+'
+    r'((?-i:CP|TNHH(?:\s+MTV)?|TMCP|CNTP))'
+    r'(?![A-Za-zÀ-ỹ\u00A0])',
     re.IGNORECASE,
 )
 
@@ -286,6 +304,7 @@ _VI_TONE_SWAP_PAIRS = (
     ('òa', 'oà'), ('óa', 'oá'), ('ỏa', 'oả'), ('ọa', 'oạ'),
     ('òe', 'oè'), ('óe', 'oé'), ('ỏe', 'oẻ'), ('ọe', 'oẹ'),
     ('kỷ', 'kỉ'), ('kỹ', 'kĩ'), ('lý', 'lí'), ('mỹ', 'mĩ'),
+    ('quy', 'qui'),
 )
 
 
@@ -381,6 +400,15 @@ _BASE_VI_COMPOUNDS = (
     'thống nhất', 'cẩm mỹ', 'xuân lộc', 'định quán', 'tân phú', 'bình dương',
     'hà nội', 'đà nẵng', 'cần thơ', 'hải phòng', 'nha trang', 'đà lạt', 'vũng tàu',
     'tây ninh', 'long an', 'chí minh', 'sài gòn',
+    # Top missing compounds from 383-tab corpus audit (Gói 2)
+    'chấp thuận', 'chủ nhiệm', 'chỉ định', 'dự thảo', 'xác nhận', 'công nghiệp',
+    'triệu tập', 'tham gia', 'kiểm điểm', 'học tập', 'hỗ trợ', 'đăng ký', 'sao gửi',
+    'giới thiệu', 'lý luận', 'kỹ thuật', 'kiến thức', 'đóng dấu', 'xem xét',
+    'nông nghiệp', 'thời gian', 'gói thầu', 'lao động', 'phục vụ', 'nhận xét',
+    'sử dụng', 'tấm gương', 'đổi tên', 'chào mừng', 'phòng chống', 'thay đổi',
+    'hệ thống', 'sửa chữa', 'xét tặng', 'ngoại thương', 'chuyển giao', 'mua sắm',
+    'phong trào', 'văn bản', 'phê chuẩn', 'điện máy', 'bảo lãnh', 'hướng tới',
+    'xây lắp', 'đại diện', 'tổng cục', 'tiếp nhận', 'bàn giao', 'ban hành',
 )
 
 _EXPANDED_VI_COMPOUNDS = set()
@@ -409,14 +437,22 @@ def strip_vi_break_chars(text):
     return str(text or '').replace('\u00A0', ' ').replace('\u2011', '-').replace('\u2060', '')
 
 
-def _protect_doc_code_match(m):
-    tok = m.group(1)
-    # Skip pure date/number-only strings like 07/03/2013 or 2020-2025 unless they contain letters
-    if not re.search(r'[A-Za-zÀ-ỹ]', tok):
-        return tok
-    tok = re.sub(r'(\s*)[-–](\s*)', lambda gm: ('\u00A0' if gm.group(1) else '') + '\u2011' + ('\u00A0' if gm.group(2) else ''), tok)
-    tok = re.sub(r'\s*/\s*', '/\u2060', tok)
+def _protect_doc_code_dash_match(m):
+    rhs = m.group(3)
+    # Require at least one letter in RHS so numeric math ranges like '10 - 20' are untouched
+    if not re.search(r'[A-Za-zÀ-ỹ]', rhs):
+        return m.group(0)
+    tok = m.group(0)
+    tok = tok.replace('-', '\u2011').replace('–', '\u2011').replace(' ', '\u00A0').replace('/', '/\u2060')
     return tok
+
+
+def _protect_doc_code_colon_match(m):
+    return m.group(1).replace(' ', '\u00A0').replace('-', '\u2011').replace('/', '/\u2060')
+
+
+def _protect_doc_code_slash_match(m):
+    return m.group(1).replace('/', '/\u2060').replace('-', '\u2011')
 
 
 def _protect_title_pair_match(m):
@@ -466,14 +502,17 @@ def protect_vi_text_breaks(text):
         return s
     # Idempotency reset: normalize any prior invisible break-protection chars first
     s = strip_vi_break_chars(s)
-    # Layer 1: doc codes, v/v, đ/c, tight year ranges
-    s = _VI_DOC_CODE_RE.sub(_protect_doc_code_match, s)
+    # Layer 1: doc codes (-/=, :, /, attached letters), Roman/year, v/v, đ/c, tight year ranges
+    s = _VI_DOC_CODE_DASH_RE.sub(_protect_doc_code_dash_match, s)
+    s = _VI_DOC_CODE_COLON_RE.sub(_protect_doc_code_colon_match, s)
+    s = _VI_DOC_CODE_SLASH_RE.sub(_protect_doc_code_slash_match, s)
+    s = _VI_ROMAN_YEAR_RE.sub(lambda m: m.group(1) + '/\u2060' + m.group(2), s)
     s = _VI_SLASH_ABBR_RE.sub(lambda m: m.group(1)[0] + '/\u2060' + m.group(1)[2], s)
     s = _VI_YEAR_RANGE_RE.sub(lambda m: m.group(1) + '\u2011' + m.group(2), s)
-    # Layer 2: prefixes + numbers, number + time units, Cty CP/TNHH
+    # Layer 2: prefixes + numbers/Roman, number + time units, enterprise/bank abbreviations
     s = _VI_PREFIX_NUM_RE.sub(lambda m: re.sub(r'\s+', '\u00A0', m.group(1)) + '\u00A0', s)
     s = _VI_NUM_UNIT_RE.sub(lambda m: m.group(1) + '\u00A0' + m.group(2), s)
-    s = _VI_CTY_ABBR_RE.sub(lambda m: m.group(1) + '\u00A0' + m.group(2), s)
+    s = _VI_ENTERPRISE_ABBR_RE.sub(lambda m: re.sub(r'\s+', '\u00A0', m.group(0)), s)
     # Layer 3: expanded 2-syllable compounds (with tone variants)
     s = _VI_COMPOUNDS_RE.sub(lambda m: m.group(1).replace(' ', '\u00A0'), s)
     # Layer 4: structural Title-Case proper noun pairs + trailing single uppercase letter

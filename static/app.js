@@ -1034,6 +1034,46 @@ document.getElementById('btnJustifyColumn')?.addEventListener('click', () => {
   document.getElementById('rbJustifyMenu')?.classList.add('hidden');
   justifyEntireCurrentColumn();
 });
+document.getElementById('btnCleanTrichYeuNewlines')?.addEventListener('click', () => {
+  document.getElementById('rbJustifyMenu')?.classList.add('hidden');
+  cleanHardNewlinesInProseColumn();
+});
+function cleanHardNewlinesInProseColumn() {
+  if (currentMold === 'mlhs') {
+    return toast('Mục lục Hồ sơ giữ nguyên ngắt dòng Tiêu đề (2–3 dòng chuẩn lưu trữ).');
+  }
+  const tbody = getTbodyForMold(currentMold);
+  if (!tbody) return toast('Chức năng này dùng cho bảng Mục lục văn bản / Hộp số / Bảng kê.');
+  let colKey = 'trich_yeu';
+  if (currentMold === 'hop') {
+    colKey = activeCursorEl?.dataset?.k || 'noi_dung';
+  } else if (currentMold === 'bangke') {
+    colKey = activeCursorEl?.dataset?.k || 'ten_dvbq';
+  }
+  const areas = [...tbody.querySelectorAll(`tr:not(.group-row) .cell-area[data-k="${colKey}"]`)];
+  if (!areas.length) return toast('Không tìm thấy dòng nào để xử lý.');
+  let fixedCount = 0;
+  recordSnapshot(true);
+  areas.forEach(ta => {
+    const orig = ta.value || '';
+    const stripped = stripBreakProtectChars(orig);
+    if (!/[\r\n]/.test(stripped) && !/ {2,}/.test(stripped)) return;
+    const collapsed = stripped.replace(/[\r\n]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+    const next = PROTECT_BREAK_KEYS.has(colKey) ? protectVietnameseTextBreaks(collapsed) : collapsed;
+    if (next !== orig) {
+      ta.value = next;
+      autoResize(ta);
+      fixedCount++;
+    }
+  });
+  if (fixedCount > 0) {
+    saveLocal(true);
+    recordSnapshot(true);
+    toast(`Đã gọt xuống dòng thừa ở ${fixedCount} dòng`);
+  } else {
+    toast('Không có dòng nào bị xuống dòng thừa');
+  }
+}
 document.getElementById('chkAutoJustifyProse')?.addEventListener('change', (e) => {
   const on = Boolean(e.target.checked);
   setAutoJustifyProseEnabled(on);
@@ -7867,6 +7907,14 @@ const VI_COMPOUND_PAIRS = expandViToneVariants([
   'cần thơ', 'hải phòng', 'nha trang', 'đà lạt', 'vũng tàu', 'tây ninh', 'long an', 'bình thuận',
   'lâm đồng', 'đắk nông', 'đắk lắk', 'gia lai', 'kon tum', 'sài gòn', 'miền nam', 'miền bắc',
   'miền trung', 'tây nguyên', 'đông nam', 'tây nam',
+  // Top corpus compounds from 383-tab audit
+  'chấp thuận', 'chủ nhiệm', 'chỉ định', 'dự thảo', 'xác nhận', 'công nghiệp', 'triệu tập', 'tham gia',
+  'kiểm điểm', 'học tập', 'hỗ trợ', 'đăng ký', 'sao gửi', 'giới thiệu', 'lý luận', 'kỹ thuật',
+  'kiến thức', 'đóng dấu', 'xem xét', 'nông nghiệp', 'thời gian', 'gói thầu', 'lao động', 'phục vụ',
+  'nhận xét', 'sử dụng', 'tấm gương', 'đổi tên', 'chào mừng', 'phòng chống', 'thay đổi', 'hệ thống',
+  'sửa chữa', 'xét tặng', 'ngoại thương', 'chuyển giao', 'mua sắm', 'phong trào', 'văn bản', 'phê chuẩn',
+  'điện máy', 'bảo lãnh', 'hướng tới', 'xây lắp', 'đại diện', 'tổng cục', 'tiếp nhận', 'bàn giao',
+  'ban hành',
 ]);
 const VI_COMPOUND_RE = new RegExp(
   `(?<![A-Za-zÀ-ỹ\\u00A0])(${VI_COMPOUND_PAIRS.join('|')})(?![A-Za-zÀ-ỹ\\u00A0])`,
@@ -7879,31 +7927,50 @@ function protectVietnameseTextBreaks(text) {
   // Normalize & strip pre-existing break-protection chars so repeated calls are 100% idempotent
   s = stripBreakProtectChars(s.normalize('NFC'));
 
-  // Layer 1a. Document reference codes with hyphen (170-QĐ/TW, 02 - QĐ/ĐUK, 263-TB/ĐU) & tight year ranges (2020-2025)
-  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]?)([ \t]*)-([ \t]*)([A-ZÀ-Ỹa-zà-ỹĐđ0-9]+(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
-    (_, num, sp1, sp2, rest) => {
-      if (/^(?:19|20)\d{2}$/.test(num) && /^(?:19|20)\d{2}$/.test(rest) && (sp1 || sp2)) {
-        return `${num}${sp1}-${sp2}${rest}`;
+  // Layer 1a. Document reference codes with '-' or '=' (170-QĐ/TW, 02 - QĐ/ĐUK, 28b-QĐ/ĐU, 155a-QĐ-/ĐUK, 29=QĐ/ĐU, 74 - QĐ /ĐU, 01-QCPH/ĐU-BQLKCN)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]?)([ \t]*[-=][ \t]*)([A-ZÀ-Ỹa-zà-ỹĐđ0-9]+(?:(?:-?\/|[ \t]+\/|\/|-)[A-ZÀ-Ỹa-zà-ỹĐđ0-9]+)*)/g,
+    (m, num, sep, rest) => {
+      // Guard: require at least one letter in RHS (so numeric ranges like 10 - 20 aren't touched), EXCEPT tight 4-digit year ranges (2020-2025)
+      if (!/[A-Za-zÀ-ỹĐđ]/.test(rest)) {
+        if (/^(?:19|20)\d{2}$/.test(num) && /^(?:19|20)\d{2}$/.test(rest) && sep === '-') {
+          return `${num}\u2011${rest}`;
+        }
+        return m;
       }
-      const nb1 = sp1 ? '\u00A0' : '';
-      const nb2 = sp2 ? '\u00A0' : '';
-      const safeRest = rest.replace(/\//g, '/\u2060').replace(/-/g, '\u2011');
-      return `${num}${nb1}\u2011${nb2}${safeRest}`;
+      const safeSep = sep.replace(/ /g, '\u00A0').replace(/-/g, '\u2011');
+      const safeRest = rest.replace(/ /g, '\u00A0').replace(/\//g, '/\u2060').replace(/-/g, '\u2011');
+      return `${num}${safeSep}${safeRest}`;
     }
   );
-  // Layer 1b. Document reference codes with slash first (12/TB-ĐUK, 05/2020/QĐ-UBND; must have letter after slash so dates 07/03/2013 aren't matched)
-  s = s.replace(/(?<![A-Za-zÀ-ỹ0-9])(\d+(?:\/\d{4})?\/[A-ZÀ-Ỹa-zà-ỹĐđ][A-ZÀ-Ỹa-zà-ỹĐđ0-9]*(?:-[A-ZÀ-Ỹa-zà-ỹĐđ0-9\/]+)*)/g,
+  // Layer 1b. Document reference codes with ':' separator (01: GXN/ĐUK)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]?)([ \t]*:[ \t]*)([A-ZÀ-ỸĐ][A-ZÀ-Ỹa-zà-ỹĐđ0-9]*\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)/g,
+    (_, num, sep, rest) => {
+      const safeSep = sep.replace(/ /g, '\u00A0');
+      const safeRest = rest.replace(/\//g, '/\u2060').replace(/-/g, '\u2011');
+      return `${num}${safeSep}${safeRest}`;
+    }
+  );
+  // Layer 1c. Document reference codes with '/' or no-dash attached letters (33b/TB-ĐU, 12/TB-ĐUK, 05/2020/QĐ-UBND, 1419CV/ĐUK; letter required after '/' so dates 07/03/2013 aren't matched)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]*(?:\/\d{4})?\/[A-ZÀ-Ỹa-zà-ỹĐđ][A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]*(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
     (match) => match.replace(/\//g, '/\u2060').replace(/-/g, '\u2011')
   );
-  // Layer 1c. Common slash abbreviations (v/v, đ/c) preserving original case
+  // Layer 1d. Uppercase Roman numeral + 4-digit year (I/2004, II/2017, III/2020, IV/2021)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ0-9])([IVX]{1,4})\/((?:19|20)\d{2})(?![A-Za-zÀ-ỹ0-9])/g,
+    '$1/\u2060$2'
+  );
+  // Layer 1e. Common slash abbreviations (v/v, đ/c) preserving original case
   s = s.replace(/(?<![A-Za-zÀ-ỹ])([vV]\/[vV]|[đĐ]\/[cC])(?![A-Za-zÀ-ỹ])/g,
     (m) => m.replace('/', '/\u2060')
   );
 
-  // Layer 2a. Archival prefixes + numbers/dates/uppercase Roman numerals
-  s = s.replace(/(?<![A-Za-zÀ-ỹ\u00A0])(số|ngày|tháng|năm|khóa|khoá|lần[ \t]+thứ|tập|đợt|hộp|quý|quí|mục|phần|quyển|điều|khoản|điểm)([ \t]+)([0-9]+(?:[\/.\-–\u2011][0-9A-Za-zÀ-ỹ\u2060]+)*|[IVXLCDM]+(?![A-Za-zÀ-ỹ]))/gi,
+  // Layer 2a. Archival prefixes + numbers/dates/uppercase Roman numerals (including I/\u20602004)
+  s = s.replace(/(?<![A-Za-zÀ-ỹ\u00A0])(số|ngày|tháng|năm|khóa|khoá|lần[ \t]+thứ|tập|đợt|hộp|quý|quí|mục|phần|quyển|điều|khoản|điểm)([ \t]+)([0-9]+(?:[\/.\-–\u2011][0-9A-Za-zÀ-ỹ\u2060]+)*|[IVXLCDM]+(?:\/\u2060?(?:19|20)\d{2})?(?![A-Za-zÀ-ỹ]))/gi,
     (m, pref, _sp, num) => {
-      if (!/^[0-9]/.test(num) && !/^[IVXLCDM]+$/.test(num)) return m;
+      if (!/^[0-9]/.test(num) && !/^[IVXLCDM]+(?:\/\u2060?(?:19|20)\d{2})?$/.test(num)) return m;
       return `${pref.replace(/[ \t]+/g, '\u00A0')}\u00A0${num}`;
     }
   );
@@ -7911,9 +7978,13 @@ function protectVietnameseTextBreaks(text) {
   s = s.replace(/(?<![A-Za-zÀ-ỹ0-9\u00A0])(\d+)[ \t]+(tháng|năm|ngày|tuần|giờ)(?![A-Za-zÀ-ỹ\u00A0])/gi,
     (_, n, unit) => `${n}\u00A0${unit}`
   );
-  // Layer 2c. Company abbreviations (Cty CP, Cty TNHH)
-  s = s.replace(/(?<![A-Za-zÀ-ỹ\u00A0])(Cty)[ \t]+(CP|TNHH)(?![A-Za-zÀ-ỹ\u00A0])/gi,
-    (_, cty, suf) => `${cty}\u00A0${suf}`
+  // Layer 2c. Enterprise & bank abbreviations (Công ty CP, Công ty TNHH, Công ty TNHH MTV, Công ty CNTP, Cty CP, Cty TNHH MTV, Ngân hàng TMCP)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ\u00A0])(công[ \t]+ty|cty|ngân[ \t]+hàng)[ \t]+(CP|TNHH(?:[ \t]+MTV)?|TMCP|CNTP)(?![A-Za-zÀ-ỹ\u00A0])/gi,
+    (m, org, suf) => {
+      if (suf !== suf.toUpperCase()) return m;
+      return `${org.replace(/[ \t]+/g, '\u00A0')}\u00A0${suf.replace(/[ \t]+/g, '\u00A0')}`;
+    }
   );
 
   // Layer 3. Expanded 2-syllable Vietnamese compound dictionary with auto tone variants
