@@ -240,6 +240,7 @@ function getElStyle(el) {
     const ta = cs.textAlign.toLowerCase();
     if (ta === 'center') defaultAlign = 'center';
     else if (ta === 'right' || ta === 'end') defaultAlign = 'right';
+    else if (ta === 'justify') defaultAlign = 'justify';
     else if (ta === 'left' || ta === 'start') defaultAlign = 'left';
   }
 
@@ -306,6 +307,8 @@ function applyElStyle(el, st) {
   if (st.align) {
     el.classList.remove('center');
     el.style.textAlign = st.align;
+    el.style.textAlignLast = (st.align === 'justify') ? 'left' : '';
+    el.style.textJustify = (st.align === 'justify') ? 'inter-word' : '';
   }
   if (st.valign) {
     const td = el.closest('td, th');
@@ -363,7 +366,7 @@ function bindTitleElement(el) {
     if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('rbBold').click(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); document.getElementById('rbItalic').click(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('rbUnderline').click(); return; }
-    if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); document.querySelector('#headerRibbon [data-align="justify"]')?.click(); return; }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); e.stopPropagation(); document.querySelector('#headerRibbon [data-align="justify"]')?.click(); return; }
     // Enter works like Word (inserts line break); ArrowUp/ArrowDown moves between header lines when at edge
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const val = el.value || '';
@@ -420,6 +423,9 @@ function applyFormatChange(mutator) {
   syncRibbonFromEl(targets[0]);
   saveLocal();
   recordSnapshot(true);
+  if (targets.length >= 2) {
+    toast(`Đã định dạng ${targets.length} ô`);
+  }
 }
 
 document.getElementById('rbBold').onclick = () => applyFormatChange(st => ({ bold: !st.bold }));
@@ -974,6 +980,72 @@ document.getElementById('btnApplyFontSheet')?.addEventListener('click', () => {
   recordSnapshot(true);
   toast(`✨ Đã áp dụng phông "${fontName}" cho toàn bộ tờ hiện tại (${allEls.length} vùng chữ)!`);
 });
+const AUTO_JUSTIFY_PROSE_KEY = 'clhs_auto_justify_prose';
+const AUTO_JUSTIFY_PROSE_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
+
+function isAutoJustifyProseEnabled() {
+  try { return localStorage.getItem(AUTO_JUSTIFY_PROSE_KEY) === '1'; } catch (_) { return false; }
+}
+
+function setAutoJustifyProseEnabled(enabled) {
+  const on = Boolean(enabled);
+  try { localStorage.setItem(AUTO_JUSTIFY_PROSE_KEY, on ? '1' : '0'); } catch (_) {}
+  document.body.classList.toggle('auto-justify-prose', on);
+  const chk = document.getElementById('chkAutoJustifyProse');
+  if (chk) chk.checked = on;
+  if (activeCursorEl) syncRibbonFromEl(activeCursorEl);
+}
+
+function applyAutoJustifyToExportPayload(payload) {
+  if (!isAutoJustifyProseEnabled() || !payload || !Array.isArray(payload.rows)) return payload;
+  const rows = payload.rows.map(row => {
+    if (!row || typeof row !== 'object' || row.is_group) return row;
+    let styles = row._styles ? { ...row._styles } : null;
+    let changed = false;
+    for (const k of AUTO_JUSTIFY_PROSE_KEYS) {
+      if (!(k in row)) continue;
+      const curSt = styles && styles[k];
+      if (curSt && curSt.align) continue;
+      if (!styles) styles = {};
+      styles[k] = { ...(curSt || {}), align: 'justify' };
+      changed = true;
+    }
+    return changed ? { ...row, _styles: styles } : row;
+  });
+  return { ...payload, rows };
+}
+
+// Initialize auto-justify prose preference on load
+setAutoJustifyProseEnabled(isAutoJustifyProseEnabled());
+
+document.getElementById('btnJustifyMenu')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = document.getElementById('rbJustifyMenu');
+  if (!menu) return;
+  const willOpen = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !willOpen);
+  e.currentTarget.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+});
+document.getElementById('btnJustifySelected')?.addEventListener('click', () => {
+  document.getElementById('rbJustifyMenu')?.classList.add('hidden');
+  applyFormatChange(() => ({ align: 'justify' }));
+});
+document.getElementById('btnJustifyColumn')?.addEventListener('click', () => {
+  document.getElementById('rbJustifyMenu')?.classList.add('hidden');
+  justifyEntireCurrentColumn();
+});
+document.getElementById('chkAutoJustifyProse')?.addEventListener('change', (e) => {
+  const on = Boolean(e.target.checked);
+  setAutoJustifyProseEnabled(on);
+  toast(on ? 'Đã bật tự động căn đều cột Trích yếu / Tiêu đề (áp dụng cả In & Word)' : 'Đã tắt tự động căn đều cột Trích yếu / Tiêu đề');
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#rbJustifyWrap')) {
+    document.getElementById('rbJustifyMenu')?.classList.add('hidden');
+    document.getElementById('btnJustifyMenu')?.setAttribute('aria-expanded', 'false');
+  }
+});
+
 document.querySelectorAll('#headerRibbon [data-align]').forEach(btn => {
   btn.onclick = () => applyFormatChange(() => ({ align: btn.dataset.align }));
 });
@@ -1520,7 +1592,7 @@ function renderTableHead(mold) {
   const tblEl = thead.closest('table');
   if (tblEl) tblEl.classList.toggle('dense-cols', cols.length >= 9);
   const colNumRowHtml = (mold === 'mlvb' || mold === 'mlhs' || mold === 'bangke')
-    ? `<tr class="col-num-row">${cols.map((_, idx) => `<th class="col-num-cell">${idx + 1}</th>`).join('')}<th class="col-act no-print"></th></tr>`
+    ? `<tr class="col-num-row">${cols.map((c, idx) => `<th class="col-num-cell" data-col-idx="${idx}"${c.is_stt ? '' : ` data-col-key="${esc(c.key)}" title="Bấm để chọn toàn bộ cột này"`}>${idx + 1}</th>`).join('')}<th class="col-act no-print"></th></tr>`
     : '';
   thead.innerHTML = `<tr>${cols.map((c, idx) => `
     <th style="width:${c.width_pct}%" data-col-idx="${idx}" data-col-key="${esc(c.key)}">
@@ -1592,6 +1664,14 @@ function renderTableHead(mold) {
       if (tableColumns[mold][idx]) tableColumns[mold][idx].label = ta.value;
       autoResize(ta);
       saveLocal();
+    });
+  });
+
+  thead.querySelectorAll('.col-num-cell[data-col-key]').forEach(th => {
+    th.addEventListener('mousedown', (e) => e.preventDefault());
+    th.addEventListener('click', () => {
+      const colKey = th.dataset.colKey;
+      if (colKey) selectEntireTableColumn(mold, colKey);
     });
   });
 
@@ -2791,7 +2871,7 @@ function addNhanHop2Label(data = {}) {
       if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('rbBold')?.click(); }
       else if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); document.getElementById('rbItalic')?.click(); }
       else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('rbUnderline')?.click(); }
-      else if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); document.querySelector('#headerRibbon [data-align="justify"]')?.click(); }
+      else if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') { e.preventDefault(); e.stopPropagation(); document.querySelector('#headerRibbon [data-align="justify"]')?.click(); }
     });
   });
   div.querySelectorAll('textarea').forEach(ta => {
@@ -5815,7 +5895,20 @@ function getCellCoords(el) {
 }
 
 function getSelectedCells() {
-  if (!selState.tbody || !selState.anchor || !selState.focus) return [];
+  if (!selState.tbody) return [];
+  if (selState.colKey) {
+    const rows = [...selState.tbody.children];
+    const out = [];
+    for (let r = 0; r < rows.length; r++) {
+      if (rows[r].classList.contains('group-row')) continue;
+      const area = rows[r].querySelector(`.cell-area[data-k="${selState.colKey}"]`);
+      if (area) {
+        out.push([{ td: area.closest('td'), area, r, c: 0 }]);
+      }
+    }
+    return out;
+  }
+  if (!selState.anchor || !selState.focus) return [];
   const r1 = Math.min(selState.anchor.r, selState.focus.r);
   const r2 = Math.max(selState.anchor.r, selState.focus.r);
   const c1 = Math.min(selState.anchor.c, selState.focus.c);
@@ -5838,6 +5931,43 @@ function clearCellSelection() {
   selState.tbody = null;
   selState.anchor = null;
   selState.focus = null;
+  selState.colKey = null;
+}
+
+function selectEntireTableColumn(mold = currentMold, colKey = '') {
+  if (!colKey) return false;
+  const tbody = getTbodyForMold(mold);
+  if (!tbody) return false;
+  const areas = [...tbody.querySelectorAll(`tr:not(.group-row) .cell-area[data-k="${colKey}"]`)];
+  if (!areas.length) return false;
+  clearCellSelection();
+  selState.tbody = tbody;
+  selState.colKey = colKey;
+  const firstPos = getCellCoords(areas[0]);
+  const lastPos = getCellCoords(areas[areas.length - 1]);
+  if (firstPos) {
+    selState.anchor = { r: firstPos.r, c: firstPos.c };
+    selState.focus = { r: lastPos ? lastPos.r : firstPos.r, c: firstPos.c };
+  }
+  activeCursorEl = areas[0];
+  renderCellSelection();
+  syncRibbonFromEl(areas[0]);
+  toast(`Đã chọn toàn bộ cột (${areas.length} ô) — bấm Ctrl+J hoặc nút định dạng để áp dụng`);
+  return true;
+}
+
+function justifyEntireCurrentColumn() {
+  const colKey = activeCursorEl?.dataset?.k
+    || selState.colKey
+    || getSelectedCells()[0]?.[0]?.area?.dataset?.k
+    || '';
+  if (!colKey) {
+    return toast('Hãy bấm vào 1 ô trong cột muốn căn đều trước!');
+  }
+  if (!selectEntireTableColumn(currentMold, colKey)) {
+    return toast('Không tìm thấy cột để căn đều!');
+  }
+  applyFormatChange(() => ({ align: 'justify' }));
 }
 
 function renderCellSelection() {
@@ -5857,7 +5987,9 @@ document.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   const pos = getCellCoords(e.target);
   if (!pos) {
-    if (!e.target.closest('.modal')) clearCellSelection();
+    if (!e.target.closest('.modal, #headerRibbon, .unified-bar, .topbar, .color-popup, .rb-menu, .rb-lh-menu, .rb-size-menu, .rb-font-menu, .rb-justify-menu, .col-num-cell')) {
+      clearCellSelection();
+    }
     return;
   }
   if (e.shiftKey && selState.tbody === pos.tbody && selState.anchor) {
@@ -6013,9 +6145,14 @@ document.addEventListener('paste', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') {
+  if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') {
+    e.preventDefault();
+    justifyEntireCurrentColumn();
+    return;
+  }
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j') {
     const active = document.activeElement;
-    if (active && active.closest && active.closest('.paper')) {
+    if (isMultiSelected() || (active && active.closest && active.closest('.paper'))) {
       e.preventDefault();
       document.querySelector('#headerRibbon [data-align="justify"]')?.click();
       return;
@@ -6755,7 +6892,7 @@ async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
     const docRes = await fetch(`/api/render/${currentMold}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(applyAutoJustifyToExportPayload(payload)),
     });
     if (!docRes.ok) return { ok: false, error: 'Không tạo được file Word để in!' };
     const b64 = arrayBufferToBase64(await docRes.arrayBuffer());
@@ -6779,7 +6916,7 @@ async function sendPrintRequest(mode, step = 'all', pageNum = 1) {
   const res = await fetch(`${base}/api/print/${currentMold}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(applyAutoJustifyToExportPayload(payload)),
   });
   return res.json();
 }
@@ -7621,6 +7758,7 @@ function buildCleanPrintClone(mold = currentMold) {
     }
     div.className = (el.className || '') + ' print-static-text';
     if (k) div.dataset.k = k;
+    if (el.dataset?.align) div.dataset.align = el.dataset.align;
     div.style.cssText = el.style.cssText;
     if (div.style.textAlign === 'justify') {
       div.style.textAlignLast = 'left';
@@ -8083,8 +8221,15 @@ function bpBuildCompactTabPayload(tabName, rawData) {
       if (bcbs === 'BC') r.ban_goc_chinh = sb || 'x';
       else if (bcbs === 'BS') r.ban_sao = sb || 'x';
     }
-    const cleanSt = bpCompactRowStyles(src._styles);
-    if (cleanSt) r._styles = cleanSt;
+    const cleanSt = bpCompactRowStyles(src._styles) || {};
+    if (isAutoJustifyProseEnabled()) {
+      const tySt = cleanSt.trich_yeu ? { ...cleanSt.trich_yeu } : {};
+      if (!tySt.align) {
+        tySt.align = 'justify';
+        cleanSt.trich_yeu = tySt;
+      }
+    }
+    if (Object.keys(cleanSt).length > 0) r._styles = cleanSt;
     compacted.push(r);
   });
 
@@ -9320,7 +9465,7 @@ document.getElementById('btnExportWord').onclick = async () => {
     const res = await fetch(`/api/render/${currentMold}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(applyAutoJustifyToExportPayload(payload)),
     });
     if (!res.ok) throw new Error(await res.text());
     const blob = await res.blob();

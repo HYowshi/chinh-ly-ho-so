@@ -1414,12 +1414,106 @@ body {
   outline: none;
   background: #eff6ff;
 }
+.cell-area[data-align="justify"],
+.print-static-text[data-align="justify"],
+.title-input[data-align="justify"],
 .cell-area[style*="text-align: justify"],
 .print-static-text[style*="text-align: justify"],
-.title-input[style*="text-align: justify"] {
+.title-input[style*="text-align: justify"],
+body.auto-justify-prose .cell-area[data-k="trich_yeu"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .cell-area[data-k="tieu_de"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .cell-area[data-k="ten_dvbq"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .cell-area[data-k="noi_dung"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .print-static-text[data-k="trich_yeu"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .print-static-text[data-k="tieu_de"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .print-static-text[data-k="ten_dvbq"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]),
+body.auto-justify-prose .print-static-text[data-k="noi_dung"]:not([data-align="left"]):not([data-align="center"]):not([data-align="right"]) {
   text-align: justify;
   text-align-last: left;
   text-justify: inter-word;
+}
+.word-table thead th.col-num-cell[data-col-key] {
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s, color 0.12s;
+}
+.word-table thead th.col-num-cell[data-col-key]:hover {
+  background: #dbeafe !important;
+  color: #1d4ed8;
+}
+.rb-justify-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.rb-justify-caret {
+  width: 14px !important;
+  padding: 0 !important;
+  font-size: 9.5px !important;
+  margin-left: -1px;
+}
+.rb-justify-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 1200;
+  min-width: 248px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rb-justify-menu.hidden {
+  display: none !important;
+}
+.rb-justify-item {
+  border: none;
+  background: transparent;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+.rb-justify-item:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.rb-justify-item small {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+.rb-justify-sep {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 4px 2px;
+}
+.rb-justify-chk {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+  user-select: none;
+}
+.rb-justify-chk:hover {
+  background: #f8fafc;
 }
 td.cell-selected {
   background: #dbeafe !important;
