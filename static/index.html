@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261216g" />
+  <link rel="stylesheet" href="/static/style.css?v=20261217a" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1435,6 +1435,61 @@
         </button>
       </div>
 
+      <!-- SHARED 2-WAY PAGE SETUP STRIP (VISIBLE IN BOTH STEP 1 & STEP 2) -->
+      <div class="bp-ps-wrap">
+        <div id="bpPageSetupSummaryBar" class="bp-ps-bar">
+          <span id="bpPageSetupText" class="bp-ps-text">📄 A4 · Khổ dọc (Portrait) · Lề 2 / 2 / 2 / 1.4 cm · Số trang: Bật</span>
+          <div class="bp-ps-bar-actions">
+            <button type="button" class="btn btn-primary btn-xs hidden" id="btnBpRerenderDocx" title="Áp dụng cài đặt trang in mới mà không cần tải lại từ Google Sheets">🔄 Áp dụng cài đặt &amp; Tạo lại bản in</button>
+            <button type="button" class="btn btn-outline btn-xs" id="btnBpTogglePageSetup" aria-expanded="false">⚙️ Chỉnh trang in</button>
+          </div>
+        </div>
+        <div id="bpPageSetupEditor" class="bp-ps-editor hidden">
+          <div class="bp-ps-grid">
+            <div class="bp-field">
+              <label for="selBpPaperSize">Loại giấy</label>
+              <select id="selBpPaperSize" class="bp-select">
+                <option value="A4">A4 (21 × 29.7 cm)</option>
+                <option value="A3">A3 (29.7 × 42 cm)</option>
+                <option value="A5">A5 (14.8 × 21 cm)</option>
+                <option value="Letter">Letter (21.6 × 27.9 cm)</option>
+                <option value="Legal">Legal (21.6 × 35.6 cm)</option>
+                <option value="B4">B4 (25 × 35.3 cm)</option>
+                <option value="B5">B5 (17.6 × 25 cm)</option>
+              </select>
+            </div>
+            <div class="bp-field">
+              <label>Hướng giấy</label>
+              <div class="bp-ori-seg">
+                <button type="button" class="bp-ori-btn active" id="btnBpOriPortrait" data-ori="portrait">Khổ dọc</button>
+                <button type="button" class="bp-ori-btn" id="btnBpOriLandscape" data-ori="landscape">Khổ ngang</button>
+              </div>
+            </div>
+            <div class="bp-field">
+              <label>Đánh số trang</label>
+              <label class="bp-pn-chk">
+                <input type="checkbox" id="chkBpPageNum" checked />
+                <span>Đánh số trang (1, 2, 3...)</span>
+              </label>
+            </div>
+          </div>
+          <div class="bp-ps-mar-row">
+            <span class="bp-ps-mar-lbl">Lề giấy (cm):</span>
+            <div class="bp-ps-mar-inputs">
+              <label>Trên <input type="number" id="bpMarTop" step="0.1" min="0.3" max="5" value="2.0" /></label>
+              <label>Dưới <input type="number" id="bpMarBottom" step="0.1" min="0.3" max="5" value="2.0" /></label>
+              <label>Trái <input type="number" id="bpMarLeft" step="0.1" min="0.3" max="5" value="2.0" /></label>
+              <label>Phải <input type="number" id="bpMarRight" step="0.1" min="0.3" max="5" value="1.4" /></label>
+            </div>
+            <div class="bp-ps-presets" id="bpPsPresets">
+              <button type="button" class="ps-preset-btn" data-preset="nd30">Chuẩn NĐ30</button>
+              <button type="button" class="ps-preset-btn" data-preset="medium">Vừa</button>
+              <button type="button" class="ps-preset-btn" data-preset="narrow">Hẹp</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- STEP 1: CHỌN TAB & TẠO BẢN IN WORD -->
       <div id="bpStep1" class="bp-step-pane">
         <div class="bp-filter-grid bp-filter-grid-3">
@@ -1469,6 +1524,10 @@
             <button type="button" class="btn btn-outline btn-xs" id="btnBatchPrintCheckAll">Chọn tất cả</button>
             <button type="button" class="btn btn-outline btn-xs" id="btnBatchPrintUncheckAll">Bỏ chọn</button>
           </div>
+          <label class="bulk-cat-chk bp-layout-inherit-chk" title="Kế thừa độ rộng cột, phông chữ và cỡ chữ đang chỉnh trên khuôn Mục lục VB">
+            <input type="checkbox" id="chkBatchUseCurrentLayout" checked />
+            <span>Áp dụng độ rộng cột &amp; phông/cỡ chữ hiện tại của Mục lục VB cho tất cả các Tab</span>
+          </label>
         </div>
 
         <div id="batchPrintTabList" class="bulk-cat-list" style="min-height:175px;max-height:300px"></div>
@@ -1713,6 +1772,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261216g"></script>
+  <script src="/static/app.js?v=20261217a"></script>
 </body>
 </html>

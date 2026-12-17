@@ -6978,6 +6978,7 @@ function syncPageSetupPopoverUI() {
       ? `Tự động theo ${moldShort}: ${pnOn ? 'Bật (từ 2 trang trở lên)' : 'Tắt'}`
       : `${pnOn ? 'Đang bật (từ 2 trang trở lên)' : 'Đang tắt'} (tùy chỉnh cho ${moldShort})`;
   }
+  if (typeof bpSyncPageSetupUI === 'function') bpSyncPageSetupUI();
 }
 
 function triggerDirectPrint() {
@@ -7384,7 +7385,153 @@ const bpState = {
   duplexMode: 'simplex',
   chunkSize: 20,
   chunks: [],
+  fetchedTabs: [],
+  layoutDirty: false,
 };
+
+function bpSyncPageSetupUI() {
+  const pKey = getPagePaperSizeKey();
+  const ori = getMoldOrientation('mlvb');
+  const m = getPageMarginsCm();
+  const pn = getMoldPageNumbers('mlvb');
+
+  const txt = document.getElementById('bpPageSetupText');
+  if (txt) {
+    const oriLbl = ori === 'landscape' ? 'Khổ ngang (Landscape)' : 'Khổ dọc (Portrait)';
+    txt.textContent = `📄 ${pKey} · ${oriLbl} · Lề ${m.top} / ${m.bottom} / ${m.left} / ${m.right} cm · Số trang: ${pn ? 'Bật' : 'Tắt'}`;
+  }
+  const selPaper = document.getElementById('selBpPaperSize');
+  if (selPaper) selPaper.value = pKey;
+  document.getElementById('btnBpOriPortrait')?.classList.toggle('active', ori !== 'landscape');
+  document.getElementById('btnBpOriLandscape')?.classList.toggle('active', ori === 'landscape');
+  const chkPn = document.getElementById('chkBpPageNum');
+  if (chkPn) chkPn.checked = pn;
+
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+  setV('bpMarTop', m.top);
+  setV('bpMarBottom', m.bottom);
+  setV('bpMarLeft', m.left);
+  setV('bpMarRight', m.right);
+
+  const rerenderBtn = document.getElementById('btnBpRerenderDocx');
+  if (rerenderBtn) {
+    rerenderBtn.classList.toggle('hidden', !(bpState.step === 2 && bpState.layoutDirty && bpState.fetchedTabs.length > 0));
+  }
+}
+
+function bpMarkLayoutDirtyIfStep2() {
+  if (bpState.step === 2 && bpState.fetchedTabs.length > 0) {
+    bpState.layoutDirty = true;
+  }
+  bpSyncPageSetupUI();
+}
+
+function bpCaptureLiveMlvbLayout() {
+  const colWidthByKey = {};
+  const headerStyleByKey = {};
+  (tableColumns.mlvb || []).forEach(c => {
+    if (c && c.key) {
+      colWidthByKey[c.key] = c.width_pct;
+      if (c.header_style) headerStyleByKey[c.key] = { ...c.header_style };
+    }
+  });
+  document.querySelectorAll('#mlvbHead th[data-col-key]').forEach(th => {
+    const k = th.dataset.colKey;
+    const ta = th.querySelector('.th-area');
+    if (k && ta) {
+      const st = getElStyle(ta);
+      if (st.font || st.size || st.bold !== undefined || st.italic || st.color) {
+        headerStyleByKey[k] = {
+          ...(headerStyleByKey[k] || {}),
+          font: st.font,
+          size: st.size,
+          bold: st.bold,
+          italic: st.italic,
+          color: st.color,
+        };
+      }
+    }
+  });
+
+  const titleStyles = collectTitles('sheet-mlvb').map(t => ({
+    font: t.font,
+    size: t.size,
+    bold: t.bold,
+    italic: t.italic,
+    underline: t.underline,
+    color: t.color,
+    align: t.align,
+    lineHeight: t.lineHeight,
+  }));
+
+  let cellDefaultStyle = null;
+  const sampleCell = document.querySelector('#mlvbBody tr textarea[data-k="trich_yeu"]')
+    || document.querySelector('#mlvbBody tr textarea.cell-area');
+  if (sampleCell) {
+    const st = getElStyle(sampleCell);
+    const defObj = {};
+    if (st.font && st.font !== 'Times New Roman') defObj.font = st.font;
+    if (st.size && Number(st.size) > 0 && Number(st.size) !== 12.5) defObj.size = Number(st.size);
+    if (st.lineHeight && Number(st.lineHeight) > 0) defObj.lineHeight = Number(st.lineHeight);
+    if (Object.keys(defObj).length) cellDefaultStyle = defObj;
+  }
+
+  const liveFonts = collectUsedEmbeddedFonts(collectPayload('mlvb'), 'mlvb');
+  return { colWidthByKey, headerStyleByKey, titleStyles, cellDefaultStyle, liveFonts };
+}
+
+function bpApplyLiveLayoutToTab(tab, liveLayout) {
+  if (!tab || !liveLayout) return tab;
+  if (Array.isArray(tab.columns) && tab.columns.length) {
+    tab.columns.forEach(c => {
+      if (liveLayout.colWidthByKey[c.key] !== undefined) {
+        c.width_pct = liveLayout.colWidthByKey[c.key];
+      }
+      if (liveLayout.headerStyleByKey[c.key]) {
+        c.header_style = { ...liveLayout.headerStyleByKey[c.key] };
+      }
+    });
+    rebalanceColumnWidths(tab.columns);
+  }
+  if (Array.isArray(tab.titles) && liveLayout.titleStyles.length) {
+    tab.titles = tab.titles.map((t, idx) => {
+      const ref = liveLayout.titleStyles[Math.min(idx, liveLayout.titleStyles.length - 1)];
+      if (!ref) return t;
+      const obj = typeof t === 'string' ? { text: t } : { ...t };
+      return { ...ref, text: obj.text ?? '' };
+    });
+  }
+  if (liveLayout.cellDefaultStyle && Array.isArray(tab.rows) && Array.isArray(tab.columns)) {
+    const colKeys = tab.columns.filter(c => !c.is_stt).map(c => c.key);
+    tab.rows.forEach(r => {
+      if (!r || r.is_group) return;
+      const styles = r._styles ? { ...r._styles } : {};
+      let touched = false;
+      colKeys.forEach(k => {
+        const cur = styles[k] ? { ...styles[k] } : {};
+        let changed = false;
+        if (liveLayout.cellDefaultStyle.font && !cur.font) {
+          cur.font = liveLayout.cellDefaultStyle.font;
+          changed = true;
+        }
+        if (liveLayout.cellDefaultStyle.size && !cur.size) {
+          cur.size = liveLayout.cellDefaultStyle.size;
+          changed = true;
+        }
+        if (liveLayout.cellDefaultStyle.lineHeight && !cur.lineHeight) {
+          cur.lineHeight = liveLayout.cellDefaultStyle.lineHeight;
+          changed = true;
+        }
+        if (changed) {
+          styles[k] = cur;
+          touched = true;
+        }
+      });
+      if (touched) r._styles = styles;
+    });
+  }
+  return tab;
+}
 
 function bpSimpleHash(str) {
   let h = 2166136261;
@@ -7702,7 +7849,9 @@ function openBatchPrintMlvbModal() {
     selCat.innerHTML = opts.join('');
   }
   bpSetBuildProgress(false);
+  bpState.layoutDirty = false;
   bpSetStep(1);
+  bpSyncPageSetupUI();
   renderBatchPrintTabList();
   openModal('modalBatchPrintMlvb');
 }
@@ -8144,6 +8293,98 @@ function bpPrintNextChunk() {
   }
 }
 
+async function bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage }) {
+  const useLiveLayout = Boolean(document.getElementById('chkBatchUseCurrentLayout')?.checked ?? true);
+  const liveLayout = useLiveLayout ? bpCaptureLiveMlvbLayout() : null;
+  const compactTabs = fetched.map(({ sh, data }) => {
+    const tab = bpBuildCompactTabPayload(sh.name, data.payload);
+    return liveLayout ? bpApplyLiveLayoutToTab(tab, liveLayout) : tab;
+  });
+
+  const tabFonts = bpCollectEmbeddedFontsForTabs(compactTabs);
+  const fontByName = new Map();
+  tabFonts.forEach(f => fontByName.set(String(f.name || '').toLowerCase(), f));
+  if (liveLayout && Array.isArray(liveLayout.liveFonts)) {
+    liveLayout.liveFonts.forEach(f => fontByName.set(String(f.name || '').toLowerCase(), f));
+  }
+  const embeddedFonts = [...fontByName.values()];
+  const filename = `MucLucVB_${bpSanitizeFilenamePart(termVal)}_${bpSanitizeFilenamePart(catVal)}.docx`;
+
+  const payload = {
+    tabs: compactTabs,
+    orientation: getMoldOrientation('mlvb'),
+    paper_size: getPagePaperSizeKey(),
+    margins_cm: getPageMarginsCm(),
+    page_numbers: getMoldPageNumbers('mlvb'),
+    start_page: startPage,
+    filename,
+  };
+  if (embeddedFonts.length) payload._embedded_fonts = embeddedFonts;
+
+  const jsonStr = JSON.stringify(payload);
+  if (isCloudMode && jsonStr.length > 4_000_000) {
+    toast('Cảnh báo: Dữ liệu khá lớn (>4MB), nếu lỗi hãy chia bớt số Tab mỗi lần tạo.');
+  }
+
+  const res = await fetch('/api/render/mlvb_batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: jsonStr,
+  });
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const j = await res.json();
+      if (j && j.error) errMsg = j.error;
+    } catch (_) {}
+    throw new Error(errMsg);
+  }
+
+  const buf = await res.arrayBuffer();
+  bpState.term = termVal;
+  bpState.cat = catVal;
+  bpState.startPage = startPage;
+  bpState.fetchedTabs = fetched;
+  bpState.layoutDirty = false;
+  bpState.tabNames = fetched.map(x => String(x.sh.name || ''));
+  bpState.filename = filename;
+  bpState.docxBlob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  bpState.docxBase64 = arrayBufferToBase64(buf);
+  bpState.docId = '';
+  bpState.totalPages = 0;
+  bpState.previewUrl = '';
+  bpState.chunks = [];
+  bpHideCooldownBanner();
+  bpSyncPageSetupUI();
+}
+
+async function bpRerenderFromCachedTabs() {
+  if (bpState.busy || !bpState.fetchedTabs.length) return;
+  const btn = document.getElementById('btnBpRerenderDocx');
+  const hint = document.getElementById('bpStep2StatusHint');
+  const origText = btn ? btn.textContent : '';
+  bpState.busy = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang tạo lại file Word...'; }
+  if (hint) hint.textContent = `Đang áp dụng cài đặt trang in mới cho ${bpState.fetchedTabs.length} Tab (không cần tải lại Sheets)...`;
+  try {
+    await bpRenderDocxFromFetched(bpState.fetchedTabs, {
+      termVal: bpState.term,
+      catVal: bpState.cat,
+      startPage: bpState.startPage,
+    });
+    bpUpdateStep2HeaderUI();
+    await bpInitBridgeAndCount();
+    toast('Đã cập nhật bản in Word theo cài đặt trang in mới!');
+  } catch (err) {
+    console.error('bpRerenderFromCachedTabs error:', err);
+    toast('Lỗi tạo lại bản in: ' + (err.message || err));
+  } finally {
+    bpState.busy = false;
+    if (btn) { btn.disabled = false; btn.textContent = origText || '🔄 Áp dụng cài đặt & Tạo lại bản in'; }
+    bpSyncPageSetupUI();
+  }
+}
+
 async function executeBatchPrintBuildDocx() {
   if (bpState.busy) return;
   const selected = bpGetCheckedTabs();
@@ -8177,57 +8418,11 @@ async function executeBatchPrintBuildDocx() {
     bpSetBuildProgress(true, 82, `Đang gộp ${fetched.length} Tab thành file Word (.docx)...`);
     if (btnGo) btnGo.textContent = 'Đang tạo file Word...';
 
-    const compactTabs = fetched.map(({ sh, data }) => bpBuildCompactTabPayload(sh.name, data.payload));
-    const embeddedFonts = bpCollectEmbeddedFontsForTabs(compactTabs);
-    const filename = `MucLucVB_${bpSanitizeFilenamePart(termVal)}_${bpSanitizeFilenamePart(catVal)}.docx`;
-
-    const payload = {
-      tabs: compactTabs,
-      orientation: getMoldOrientation('mlvb'),
-      paper_size: getPagePaperSizeKey(),
-      margins_cm: getPageMarginsCm(),
-      page_numbers: getMoldPageNumbers('mlvb'),
-      start_page: startPage,
-      filename,
-    };
-    if (embeddedFonts.length) payload._embedded_fonts = embeddedFonts;
-
-    const jsonStr = JSON.stringify(payload);
-    if (isCloudMode && jsonStr.length > 4_000_000) {
-      toast('Cảnh báo: Dữ liệu khá lớn (>4MB), nếu lỗi hãy chia bớt số Tab mỗi lần tạo.');
-    }
-
-    const res = await fetch('/api/render/mlvb_batch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: jsonStr,
-    });
-    if (!res.ok) {
-      let errMsg = `HTTP ${res.status}`;
-      try {
-        const j = await res.json();
-        if (j && j.error) errMsg = j.error;
-      } catch (_) {}
-      throw new Error(errMsg);
-    }
-
-    bpSetBuildProgress(true, 95, 'Đang chuẩn bị bản in chia lô...');
-    const buf = await res.arrayBuffer();
-    bpState.term = termVal;
-    bpState.cat = catVal;
-    bpState.startPage = startPage;
-    bpState.tabNames = fetched.map(x => String(x.sh.name || ''));
-    bpState.filename = filename;
-    bpState.docxBlob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-    bpState.docxBase64 = arrayBufferToBase64(buf);
-    bpState.docId = '';
-    bpState.totalPages = 0;
-    bpState.previewUrl = '';
-    bpState.chunks = [];
-    bpHideCooldownBanner();
+    await bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage });
 
     bpSetBuildProgress(false);
     bpSetStep(2);
+    bpSyncPageSetupUI();
     bpUpdateStep2HeaderUI();
     await bpInitBridgeAndCount();
   } catch (err) {
@@ -8274,10 +8469,15 @@ async function executeBatchPrintMlvbBrowserFallback() {
     }
 
     bpSetBuildProgress(true, 92, 'Đang dựng bản in trình duyệt...');
+    const useLiveLayout = Boolean(document.getElementById('chkBatchUseCurrentLayout')?.checked ?? true);
+    const liveLayout = useLiveLayout ? bpCaptureLiveMlvbLayout() : null;
     gsState.isApplyingRemote = true;
     try {
-      for (const { data: item } of fetched) {
-        applyPayload('mlvb', item.payload);
+      for (const { sh, data: item } of fetched) {
+        const tabPayload = liveLayout
+          ? bpApplyLiveLayoutToTab(bpBuildCompactTabPayload(sh.name, item.payload), liveLayout)
+          : item.payload;
+        applyPayload('mlvb', tabPayload);
         const clone = buildCleanPrintClone('mlvb');
         if (clone) clones.push(clone);
       }
@@ -8321,7 +8521,7 @@ async function executeBatchPrintMlvbBrowserFallback() {
     stage.appendChild(wrap);
   });
 
-  setPrintPageOrientation(isLand, false);
+  setPrintPageOrientation(isLand, !getMoldPageNumbers('mlvb'));
   document.body.classList.add('printing-stage');
 
   const origTitle = document.title;
@@ -8384,6 +8584,68 @@ document.getElementById('inpBpChunkSize')?.addEventListener('change', () => {
 document.getElementById('btnBpPrintNext')?.addEventListener('click', bpPrintNextChunk);
 document.getElementById('btnBpResetProgress')?.addEventListener('click', bpClearCurrentProgress);
 document.getElementById('btnBpDismissCooldown')?.addEventListener('click', bpHideCooldownBanner);
+document.getElementById('btnBpRerenderDocx')?.addEventListener('click', bpRerenderFromCachedTabs);
+document.getElementById('btnBpTogglePageSetup')?.addEventListener('click', () => {
+  const ed = document.getElementById('bpPageSetupEditor');
+  const btn = document.getElementById('btnBpTogglePageSetup');
+  if (!ed) return;
+  const willOpen = ed.classList.contains('hidden');
+  ed.classList.toggle('hidden', !willOpen);
+  if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) bpSyncPageSetupUI();
+});
+document.getElementById('selBpPaperSize')?.addEventListener('change', (e) => {
+  const key = PAPER_SIZES[e.target.value] ? e.target.value : 'A4';
+  try { localStorage.setItem(PAPER_SIZE_STORE_KEY, key); } catch (_) {}
+  applyOrientationUI('mlvb');
+  syncPageSetupPopoverUI();
+  bpMarkLayoutDirtyIfStep2();
+});
+['btnBpOriPortrait', 'btnBpOriLandscape'].forEach(id => {
+  document.getElementById(id)?.addEventListener('click', () => {
+    const ori = id === 'btnBpOriLandscape' ? 'landscape' : 'portrait';
+    const nat = detectNaturalMoldOrientation('mlvb');
+    if (ori === nat) delete moldOrientations.mlvb;
+    else moldOrientations.mlvb = ori;
+    try { localStorage.setItem(ORIENT_STORE_KEY, JSON.stringify(moldOrientations)); } catch (_) {}
+    applyOrientationUI('mlvb');
+    syncPageSetupPopoverUI();
+    bpMarkLayoutDirtyIfStep2();
+  });
+});
+document.getElementById('chkBpPageNum')?.addEventListener('change', (e) => {
+  const next = Boolean(e.target.checked);
+  const def = Boolean(DEFAULT_PAGE_NUMBERS.mlvb);
+  if (next === def) delete moldPageNumbers.mlvb;
+  else moldPageNumbers.mlvb = next;
+  try { localStorage.setItem(PAGE_NUM_STORE_KEY, JSON.stringify(moldPageNumbers)); } catch (_) {}
+  setPrintPageOrientation(getMoldOrientation('mlvb') === 'landscape');
+  syncPageSetupPopoverUI();
+  bpMarkLayoutDirtyIfStep2();
+});
+['bpMarTop', 'bpMarBottom', 'bpMarLeft', 'bpMarRight'].forEach(id => {
+  document.getElementById(id)?.addEventListener('change', () => {
+    const g = (elId, def) => {
+      const v = parseFloat(document.getElementById(elId)?.value);
+      return (!isNaN(v) && v >= 0.3 && v <= 5) ? v : def;
+    };
+    savePageMarginsCm({
+      top: g('bpMarTop', 2.0),
+      bottom: g('bpMarBottom', 2.0),
+      left: g('bpMarLeft', 2.0),
+      right: g('bpMarRight', 1.4),
+    });
+    bpMarkLayoutDirtyIfStep2();
+  });
+});
+document.getElementById('bpPsPresets')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.ps-preset-btn[data-preset]');
+  if (!btn) return;
+  const preset = PS_MARGIN_PRESETS[btn.dataset.preset];
+  if (!preset) return;
+  savePageMarginsCm({ ...preset });
+  bpMarkLayoutDirtyIfStep2();
+});
 
 document.getElementById('btnPrintOnePage').onclick = async () => {
   if (!hasDirectPrinterDriver()) {
