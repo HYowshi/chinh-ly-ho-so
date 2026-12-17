@@ -1189,6 +1189,34 @@ function toast(msg) {
 function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
+function formatViAdminMonth(m) {
+  const n = parseInt(m, 10);
+  if (isNaN(n) || n < 1 || n > 12) return String(m ?? '').trim();
+  return n <= 2 ? String(n).padStart(2, '0') : String(n);
+}
+
+function formatViAdminDateStr(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const mFull = s.match(/^(\d{1,2})\s*[/.\-\\]\s*(\d{1,2})\s*[/.\-\\]\s*(\d{2,4})$/);
+  if (mFull) {
+    const d = parseInt(mFull[1], 10);
+    const mo = parseInt(mFull[2], 10);
+    let y = parseInt(mFull[3], 10);
+    if (y < 100) y += (y >= 50 ? 1900 : 2000);
+    if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 1900 || y > 2100) return s;
+    return `${String(d).padStart(2, '0')}/${formatViAdminMonth(mo)}/${y}`;
+  }
+  const mMy = s.match(/^(\d{1,2})\s*[/.\-\\]\s*(\d{4})$/);
+  if (mMy) {
+    const mo = parseInt(mMy[1], 10);
+    const y = parseInt(mMy[2], 10);
+    if (mo < 1 || mo > 12 || y < 1900 || y > 2100) return s;
+    return `${formatViAdminMonth(mo)}/${y}`;
+  }
+  return s;
+}
+
 function normalizeDate(raw) {
   let s = String(raw || '').trim();
   if (!s) return '';
@@ -1196,22 +1224,31 @@ function normalizeDate(raw) {
   // Strip accidental leading/trailing slashes, dots, dashes, commas
   const trimmed = s.replace(/^[/.\-\\,\s]+|[/.\-\\,\s]+$/g, '');
   if (!trimmed) return '';
-  // 8-digit compact date: 04032025 -> 04/03/2025
+  // 8-digit compact date: 04032025 -> 04/3/2025, 05022024 -> 05/02/2024
   if (/^\d{8}$/.test(trimmed)) {
+    const d = parseInt(trimmed.slice(0, 2), 10);
+    const m = parseInt(trimmed.slice(2, 4), 10);
+    const y = parseInt(trimmed.slice(4, 8), 10);
+    if (d >= 1 && d <= 31 && m >= 1 && m <= 12 && y >= 1900 && y <= 2100) {
+      return `${String(d).padStart(2, '0')}/${formatViAdminMonth(m)}/${y}`;
+    }
     return `${trimmed.slice(0, 2)}/${trimmed.slice(2, 4)}/${trimmed.slice(4, 8)}`;
   }
-  // Handle repeated/mixed separators & spaces: 23//5//2016, 23/5//2016, 23 \ 5 - 16 -> 23/05/2016
+  // Handle repeated/mixed separators & spaces: 23//5//2016 -> 23/5/2016, 5/2/2024 -> 05/02/2024
   const mFull = trimmed.match(/^(\d{1,2})\s*[/.\-\\]+\s*(\d{1,2})\s*[/.\-\\]+\s*(\d{2,4})$/);
   if (mFull) {
-    const dd = mFull[1].padStart(2, '0');
-    const mm = mFull[2].padStart(2, '0');
+    const d = parseInt(mFull[1], 10);
+    const m = parseInt(mFull[2], 10);
     const yy = mFull[3].length === 2 ? '20' + mFull[3] : mFull[3];
-    return `${dd}/${mm}/${yy}`;
+    const mmStr = (m >= 1 && m <= 12) ? formatViAdminMonth(m) : mFull[2].padStart(2, '0');
+    return `${String(d).padStart(2, '0')}/${mmStr}/${yy}`;
   }
-  // Month/Year only: 5//2016 -> 05/2016
+  // Month/Year only: 5//2016 -> 5/2016, 2//2024 -> 02/2024
   const mMy = trimmed.match(/^(\d{1,2})\s*[/.\-\\]+\s*(\d{4})$/);
   if (mMy) {
-    return `${mMy[1].padStart(2, '0')}/${mMy[2]}`;
+    const m = parseInt(mMy[1], 10);
+    const mmStr = (m >= 1 && m <= 12) ? formatViAdminMonth(m) : mMy[1].padStart(2, '0');
+    return `${mmStr}/${mMy[2]}`;
   }
   // Collapse any double slashes even in range/partial text (e.g. 04//09/2023 - 18//09/2023)
   return trimmed.replace(/\s*\/{2,}\s*/g, '/').replace(/\s*\\+\s*/g, '/');
@@ -1220,8 +1257,8 @@ function normalizeDate(raw) {
 function isValidArchivalDate(raw) {
   const s = String(raw || '').trim();
   if (!s) return true; // blank is OK
-  // Valid full date dd/mm/yyyy
-  const mFull = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  // Valid full date dd/m/yyyy or dd/mm/yyyy
+  const mFull = s.match(/^(\d{2})\/(\d{1,2})\/(\d{4})$/);
   if (mFull) {
     const d = parseInt(mFull[1], 10);
     const m = parseInt(mFull[2], 10);
@@ -1230,8 +1267,8 @@ function isValidArchivalDate(raw) {
     const dt = new Date(y, m - 1, d);
     return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
   }
-  // Valid mm/yyyy or yyyy (common in archival records when exact day is unknown)
-  const mMy = s.match(/^(\d{2})\/(\d{4})$/);
+  // Valid m/yyyy, mm/yyyy, or yyyy (common in archival records when exact day is unknown)
+  const mMy = s.match(/^(\d{1,2})\/(\d{4})$/);
   if (mMy) {
     const m = parseInt(mMy[1], 10);
     const y = parseInt(mMy[2], 10);
@@ -2322,7 +2359,8 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     if (c.is_stt) return `<td class="stt-cell"></td>`;
     const cls = c.align === 'left' ? 'cell-area' : 'cell-area center';
     const rawVal = data[c.key] || '';
-    const baseVal = TWO_DIGIT_MLVB_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    let baseVal = TWO_DIGIT_MLVB_KEYS.has(c.key) ? padTwoDigit(rawVal) : rawVal;
+    if (c.key === 'ngay_thang' && baseVal) baseVal = normalizeDate(baseVal);
     const dispVal = PROTECT_BREAK_KEYS.has(c.key) ? protectVietnameseTextBreaks(baseVal) : baseVal;
     return `<td><textarea class="${cls}" rows="1" data-k="${esc(c.key)}">${esc(dispVal)}</textarea></td>`;
   }).join('') + `<td class="col-act"><span class="row-drag-handle no-print" draggable="true" title="Kéo thả để di chuyển nguyên hàng này">⋮⋮</span><button class="btn-del-row" title="Xóa dòng">✕</button></td>`;
@@ -3996,28 +4034,10 @@ document.getElementById('btnAddSubGroup')?.addEventListener('click', () => {
 // ---- Auto-fill Start & End Dates from any Google Sheets Tab ----
 let _datePickTargetEl = null;
 
-function formatViAdminDateStr(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  const m = s.match(/^(\d{1,2})\s*[/.\-\\]\s*(\d{1,2})\s*[/.\-\\]\s*(\d{2,4})$/);
-  if (!m) return s;
-  const d = parseInt(m[1], 10);
-  const mo = parseInt(m[2], 10);
-  let y = parseInt(m[3], 10);
-  if (y < 100) y += (y >= 50 ? 1900 : 2000);
-  if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 1900 || y > 2100) return s;
-  const ddStr = String(d).padStart(2, '0');
-  const mmStr = mo <= 2 ? String(mo).padStart(2, '0') : String(mo);
-  return `${ddStr}/${mmStr}/${y}`;
-}
-
 function formatMultiLineDates(raw, mold = currentMold) {
   const s = String(raw || '').trim();
   if (!s) return '';
-  const fmtOne = (part) => {
-    const norm = normalizeDateInput(part);
-    return mold === 'mlhs' ? formatViAdminDateStr(norm) : norm;
-  };
+  const fmtOne = (part) => formatViAdminDateStr(normalizeDate(part));
   // Split by newline OR explicit range dash (" - ", " – ", " — ", "\u2011") between two date tokens
   const parts = s
     .split(/\s*(?:\n|[-–—\u2011])\s*/)
@@ -4047,7 +4067,7 @@ function extractDatesFromCellText(raw) {
     if (y < 100) y += (y >= 50 ? 1900 : 2000);
     if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
       const ts = new Date(y, mo - 1, d).getTime();
-      if (!isNaN(ts)) found.push({ ts, year: y, label: `${pad2(d)}/${pad2(mo)}/${y}` });
+      if (!isNaN(ts)) found.push({ ts, year: y, label: `${pad2(d)}/${formatViAdminMonth(mo)}/${y}` });
     }
   }
   // Fallback: yyyy-mm-dd
@@ -4058,7 +4078,7 @@ function extractDatesFromCellText(raw) {
       const mo = parseInt(m[2], 10);
       const d = parseInt(m[3], 10);
       if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-        found.push({ ts: new Date(y, mo - 1, d).getTime(), year: y, label: `${pad2(d)}/${pad2(mo)}/${y}` });
+        found.push({ ts: new Date(y, mo - 1, d).getTime(), year: y, label: `${pad2(d)}/${formatViAdminMonth(mo)}/${y}` });
       }
     }
   }
@@ -4145,7 +4165,7 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
     const fy1 = y1.length === 2 ? expand2(y1) : parseInt(y1, 10);
     const fy2 = y2.length === 2 ? expand2(y2) : parseInt(y2, 10);
     if (!extractedMonthRange) {
-      extractedMonthRange = `${tuThangLbl} ${pad2(n1)}/${fy1} ${denThangLbl} ${pad2(n2)}/${fy2}`;
+      extractedMonthRange = `${tuThangLbl} ${formatViAdminMonth(n1)}/${fy1} ${denThangLbl} ${formatViAdminMonth(n2)}/${fy2}`;
     }
     return ' ';
   });
@@ -4160,7 +4180,7 @@ function parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr = '', maxDat
     if (n1 < 1 || n1 > 12) return match;
     const fy1 = y1.length === 2 ? expand2(y1) : parseInt(y1, 10);
     if (!extractedMonthRange) {
-      extractedMonthRange = `${thangLbl} ${pad2(n1)}/${fy1}`;
+      extractedMonthRange = `${thangLbl} ${formatViAdminMonth(n1)}/${fy1}`;
     }
     return ' ';
   });
@@ -4982,8 +5002,8 @@ async function applyDatesFromSheet(tabName) {
       }
       return toast(`Tab "${tabName}" không tìm thấy ngày tháng hợp lệ!`);
     }
-    const startLabel = currentMold === 'mlhs' ? formatViAdminDateStr(minLabel || maxLabel) : (minLabel || maxLabel);
-    const endLabel = currentMold === 'mlhs' ? formatViAdminDateStr(maxLabel || minLabel) : (maxLabel || minLabel);
+    const startLabel = formatViAdminDateStr(minLabel || maxLabel);
+    const endLabel = formatViAdminDateStr(maxLabel || minLabel);
     const formattedDate = (startLabel === endLabel)
       ? startLabel
       : (currentMold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`);
@@ -5713,10 +5733,8 @@ function dsBuildImportRowItem(sh, summary, mold) {
   const tabName = String(sh.name || '').trim();
   const minLabel = String(summary.min_date || '').trim();
   const maxLabel = String(summary.max_date || '').trim();
-  const rawStart = minLabel || maxLabel;
-  const rawEnd = maxLabel || minLabel;
-  const startLabel = mold === 'mlhs' ? formatViAdminDateStr(rawStart) : rawStart;
-  const endLabel = mold === 'mlhs' ? formatViAdminDateStr(rawEnd) : rawEnd;
+  const startLabel = formatViAdminDateStr(minLabel || maxLabel);
+  const endLabel = formatViAdminDateStr(maxLabel || minLabel);
   const thoiGian = startLabel
     ? (startLabel === endLabel
       ? startLabel
