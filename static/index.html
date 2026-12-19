@@ -1196,11 +1196,9 @@
                 <span><b>Tự động đồng bộ 2 chiều</b> (mỗi 6s)</span>
               </label>
               <div class="gs-sync-actions">
-                <button type="button" class="btn btn-outline btn-xs" id="btnGsBackupZip" title="Tải toàn bộ các Tab về máy thành 1 file ZIP (mỗi Tab là 1 file Excel .xlsx riêng)">💾 Backup ZIP</button>
                 <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneExcel" title="Gộp tất cả Tab, lọc trùng thông minh & tải thẳng về máy thành file Excel (.xlsx) 2 trang — KHÔNG ghi thêm vào Google Sheets, không làm lag Sheet!">📊 Lọc trùng (Tải Excel)</button>
                 <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneAll" title="Gộp (clone) dữ liệu từ tất cả các Tab vào 1 Sheet mới (TONG_HOP_LOC_TRUNG) và tô đỏ toàn bộ dòng trùng">📑 Gộp vào Sheet</button>
-                <button type="button" class="btn btn-outline btn-xs" id="btnGsScanCrossDup" title="Quét & tô đỏ hàng trùng giữa tất cả các Tab trên Google Sheets">🔍 Quét trùng</button>
-                <button type="button" class="btn btn-outline btn-xs" id="btnGsReorg200" title="Tự động tách toàn bộ các Tab theo số trang tùy chọn (mặc định 200 trang), tách riêng Mật ra cuối từng loại, và sắp xếp theo nhiệm kỳ 2005-2010 → 2020-2025 sang 1 Google Sheet mới">🗂️ Tách trang &amp; Mật</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btnGsSortTabsByTerm" title="Sắp xếp lại thứ tự các Tab trong Google Sheets theo nhiệm kỳ (1995-2000 → 2000-2005 → 2005-2010 → 2010-2015 → 2015-2020 → 2020-2025 → 2025-2030), tự nhận diện điểm reset mã số quanh tháng 8">🗂️ Xếp Tab theo Nhiệm kỳ</button>
                 <button type="button" class="btn btn-ghost btn-xs gs-disconnect-btn" id="btnGsDisconnect">Ngắt kết nối</button>
               </div>
             </div>
@@ -1810,6 +1808,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261217k"></script>
+  <script src="/static/app.js?v=20261220a"></script>
 </body>
 </html>

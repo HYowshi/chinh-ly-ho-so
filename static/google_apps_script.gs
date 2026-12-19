@@ -309,10 +309,87 @@ function doPost(e) {
     if (action === 'rename_sheet') return jsonOut(handleRenameSheet(body));
     if (action === 'export_tabs_batch') return jsonOut(handleExportTabsBatch(body));
     if (action === 'reorg_write_batch') return jsonOut(handleReorgWriteBatch(body));
+    if (action === 'reorder_sheets') return jsonOut(handleReorderSheets(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
   }
+}
+
+function handleReorderSheets(body) {
+  var order = (body && Array.isArray(body.order)) ? body.order : [];
+  if (!order.length) return { ok: false, error: 'Thiếu danh sách thứ tự Tab!' };
+
+  var ssId = getCachedSpreadsheetId(body);
+  var movedCount = 0;
+
+  if (hasSheetsAdvancedApi() && ssId) {
+    try {
+      var metaResp = Sheets.Spreadsheets.get(ssId, { fields: 'sheets.properties(sheetId,title,index)' });
+      var apiSheets = (metaResp && Array.isArray(metaResp.sheets)) ? metaResp.sheets : [];
+      var byId = {};
+      var byName = {};
+      for (var i = 0; i < apiSheets.length; i++) {
+        var p = apiSheets[i].properties || {};
+        byId[String(p.sheetId)] = p;
+        byName[String(p.title || '').normalize('NFC').toLowerCase()] = p;
+      }
+
+      var orderedProps = [];
+      var seenIds = {};
+      for (var j = 0; j < order.length; j++) {
+        var item = order[j] || {};
+        var sidKey = (item.sheet_id !== undefined && item.sheet_id !== null && item.sheet_id !== '') ? String(item.sheet_id) : '';
+        var nmKey = String(item.name || '').normalize('NFC').toLowerCase();
+        var match = (sidKey && byId[sidKey]) ? byId[sidKey] : (nmKey ? byName[nmKey] : null);
+        if (match && !seenIds[String(match.sheetId)]) {
+          seenIds[String(match.sheetId)] = true;
+          orderedProps.push(match);
+        }
+      }
+      for (var k = 0; k < apiSheets.length; k++) {
+        var rp = apiSheets[k].properties || {};
+        if (!seenIds[String(rp.sheetId)]) {
+          seenIds[String(rp.sheetId)] = true;
+          orderedProps.push(rp);
+        }
+      }
+
+      var requests = [];
+      for (var idx = 0; idx < orderedProps.length; idx++) {
+        if (orderedProps[idx].index !== idx) {
+          requests.push({
+            updateSheetProperties: {
+              properties: { sheetId: orderedProps[idx].sheetId, index: idx },
+              fields: 'index'
+            }
+          });
+        }
+      }
+      if (requests.length > 0) {
+        Sheets.Spreadsheets.batchUpdate({ requests: requests }, ssId);
+      }
+      movedCount = requests.length;
+      return { ok: true, moved_count: movedCount, total_sheets: orderedProps.length, used_sheets_api: true };
+    } catch (_) {}
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var pos = 1;
+  var movedMap = {};
+  for (var m = 0; m < order.length; m++) {
+    var rec = order[m] || {};
+    var sh = findSheetSmart(ss, rec.name, rec.sheet_id);
+    if (!sh) continue;
+    var shKey = String(sh.getSheetId());
+    if (movedMap[shKey]) continue;
+    movedMap[shKey] = true;
+    ss.setActiveSheet(sh);
+    ss.moveActiveSheet(pos);
+    pos++;
+    movedCount++;
+  }
+  return { ok: true, moved_count: movedCount, total_sheets: ss.getSheets().length, used_sheets_api: false };
 }
 
 function findSheetSmart(ss, rawName, sheetId) {

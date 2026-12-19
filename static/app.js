@@ -12496,111 +12496,6 @@ function sanitizeZipFileName(name) {
     .slice(0, 90) || 'Sheet';
 }
 
-document.getElementById('btnGsBackupZip')?.addEventListener('click', async () => {
-  if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
-  const BATCH_SIZE = 20;
-  const approxTotal = (gsState.sheets || []).length;
-  gsShowLoading(
-    true,
-    `Đang sao lưu toàn bộ${approxTotal ? ' (' + approxTotal + ' Tab)' : ''} ra file ZIP...`,
-    'Mỗi Tab sẽ được xuất thành 1 file Excel (.xlsx) riêng và nén chung vào 1 file .zip',
-    { safetyNote: true, manualProgress: true }
-  );
-  gsSetLoadingProgress(3, 'Đang bắt đầu đọc dữ liệu từ Google Sheets...');
-
-  const zipEntries = [];
-  const usedNames = new Set();
-  let offset = 0;
-  let total = approxTotal || 1;
-  let spreadTitle = gsState.spreadsheetName || 'Backup_Sheets';
-  let failedTabs = 0;
-
-  try {
-    while (true) {
-      const reqBody = { action: 'export_tabs_batch', offset, limit: BATCH_SIZE };
-      let batchRes;
-      try {
-        batchRes = await gsCallApi(reqBody);
-      } catch (firstErr) {
-        const m1 = String(firstErr?.message || '');
-        if (m1.includes('Unknown action') || m1.toLowerCase().includes('fetch') || m1.includes('502') || m1.includes('503')) {
-          await new Promise(r => setTimeout(r, 450));
-          batchRes = await gsCallApi(reqBody);
-        } else {
-          throw firstErr;
-        }
-      }
-      if (batchRes.spreadsheet_name) spreadTitle = batchRes.spreadsheet_name;
-      total = Math.max(1, Number(batchRes.total) || total);
-      const items = Array.isArray(batchRes.items) ? batchRes.items : [];
-
-      const readDone = Math.min(total, Number(batchRes.next_offset) || (offset + items.length));
-      const pctRead = Math.min(92, Math.round((readDone / total) * 90));
-      gsSetLoadingProgress(
-        Math.max(5, pctRead - 4),
-        `Đang tạo file Excel (.xlsx) cho Tab ${offset + 1}–${readDone} / ${total}...`
-      );
-
-      if (items.length > 0) {
-        const xRes = await fetch('/api/backup_xlsx_batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items }),
-        });
-        const xJson = await xRes.json();
-        if (!xJson.ok) throw new Error(xJson.error || 'Lỗi xuất file Excel');
-        (xJson.files || []).forEach(f => {
-          if (!f.b64) { failedTabs++; return; }
-          const idxPrefix = String(f.index || (zipEntries.length + 1)).padStart(3, '0');
-          const base = `${idxPrefix}_${sanitizeZipFileName(f.name)}`;
-          let fname = `${base}.xlsx`;
-          let dupN = 2;
-          while (usedNames.has(fname.toLowerCase())) {
-            fname = `${base}_${dupN++}.xlsx`;
-          }
-          usedNames.add(fname.toLowerCase());
-          zipEntries.push({ name: fname, data: b64ToUint8(f.b64) });
-        });
-      }
-
-      gsSetLoadingProgress(pctRead, `Đã sao lưu ${zipEntries.length} / ${total} Tab...`);
-      if (!batchRes.has_more || items.length === 0) break;
-      offset = Number(batchRes.next_offset) || (offset + items.length);
-    }
-
-    if (!zipEntries.length) {
-      throw new Error('Không có Tab dữ liệu nào để sao lưu!');
-    }
-
-    gsSetLoadingProgress(96, `Đang nén ${zipEntries.length} file Excel vào file ZIP...`);
-    const zipBlob = buildZipBlob(zipEntries);
-    const d = new Date();
-    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
-    const zipName = `Backup_${sanitizeZipFileName(spreadTitle)}_${stamp}.zip`;
-
-    const a = document.createElement('a');
-    const url = URL.createObjectURL(zipBlob);
-    a.href = url;
-    a.download = zipName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-
-    gsShowLoading(false);
-    const sizeMb = (zipBlob.size / (1024 * 1024)).toFixed(2);
-    toast(`Đã tải xuống ${zipName} (${zipEntries.length} file Excel · ${sizeMb} MB${failedTabs ? ` · ${failedTabs} Tab lỗi` : ''})!`);
-  } catch (err) {
-    gsShowLoading(false);
-    const msg = String(err?.message || '');
-    if (msg.includes('Unknown action')) {
-      toast('Cần cập nhật Apps Script lên bản v3.9 mới (Copy mã trong Hướng dẫn → Triển khai phiên bản mới) để dùng Backup ZIP!');
-    } else {
-      toast('Lỗi Backup ZIP: ' + msg);
-    }
-  }
-});
-
 document.getElementById('btnGsCloneExcel')?.addEventListener('click', async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   const BATCH_SIZE = 25;
@@ -12847,39 +12742,6 @@ document.getElementById('btnGsCloneAll')?.addEventListener('click', async () => 
   }
 });
 
-document.getElementById('btnGsScanCrossDup').onclick = async () => {
-  if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
-  const tabCount = (gsState.sheets || []).length;
-  gsShowLoading(
-    true,
-    `Đang quét trùng ${tabCount ? tabCount + ' ' : ''}Tab...`,
-    'So sánh Mã & Trích yếu >90% và đánh dấu đỏ các dòng trùng',
-    {
-      safetyNote: true,
-      estimatedSec: Math.max(10, Math.round(tabCount * 0.12)),
-      stages: [
-        `Bước 1/3: Đang đọc dữ liệu từ ${tabCount || 'các'} Tab...`,
-        'Bước 2/3: Đang đối chiếu mã văn bản & trích yếu...',
-        'Bước 3/3: Đang tô đỏ các dòng trùng & hoàn tất...',
-      ],
-    }
-  );
-  try {
-    const res = await gsCallApi({
-      action: 'scan_duplicates',
-      sheet_name: gsState.activeSheet || '',
-      paint_sheet: true,
-    });
-    gsState.crossConflicts = res.conflicts || [];
-    checkDuplicates(currentMold);
-    toast(`Đã quét ${res.total_sheets_scanned} Tab · Phát hiện ${res.conflict_count} lượt trùng (đã tô đỏ trên cả Web & Google Sheets)!`);
-  } catch (err) {
-    toast('Lỗi quét trùng: ' + err.message);
-  } finally {
-    gsShowLoading(false);
-  }
-};
-
 const DEFAULT_REORG_CATEGORIES = [
   'BIÊN BẢN',
   'NGHỊ QUYẾT',
@@ -12930,38 +12792,42 @@ function reorgGetCategory(sheetName) {
 
 function reorgInferDefaultTerm(sheetName) {
   const s = String(sheetName || '').normalize('NFC').toUpperCase();
-  if (/2005\s*[-–]\s*2010|05\s*[-–]\s*10/.test(s)) return '2005-2010';
+  if (/1995\s*[-–]\s*2000|95\s*[-–]\s*00|97\s*[-–]\s*2000|\b199[5-9]\b/.test(s)) return '1995-2000';
+  if (/2000\s*[-–]\s*2005|00\s*[-–]\s*05|\b200[1-4]\b/.test(s)) return '2000-2005';
+  if (/2005\s*[-–]\s*2010|05\s*[-–]\s*10|205\s*[-–]\s*210|\b200[6-9]\b/.test(s)) return '2005-2010';
   if (/2010\s*[-–]\s*2015|2010\s*[-–]\s*2014|10\s*[-–]\s*15|\b201[1-4]\b/.test(s)) return '2010-2015';
   if (/2015\s*[-–]\s*2020|2016\s*[-–]\s*2020|15\s*[-–]\s*20|16\s*[-–]\s*20|15-16-17|19-20|\b201[6-9]\b/.test(s)) return '2015-2020';
-  if (/2020\s*[-–]\s*2025|2021\s*[-–]\s*2025|2021\s*[-–]\s*2024|2022\s*[-–]\s*2024|2022\s*[-–]\s*2025|2023\s*[-–]\s*2024|2024\s*[-–]\s*2025|\b202[1-5]\b/.test(s)) return '2020-2025';
+  if (/2020\s*[-–]\s*2025|2021\s*[-–]\s*2025|2021\s*[-–]\s*2024|2022\s*[-–]\s*2024|2022\s*[-–]\s*2025|2023\s*[-–]\s*2024|2024\s*[-–]\s*2025|\b202[1-4]\b/.test(s)) return '2020-2025';
+  if (/2025\s*[-–]\s*2030|25\s*[-–]\s*30|\b202[6-9]\b/.test(s)) return '2025-2030';
   return null;
 }
 
 function reorgClassifyRowTerm(dateList, skh, defaultTerm) {
-  if (!dateList || !dateList.length) return defaultTerm || '2020-2025';
+  if (!dateList || !dateList.length) return defaultTerm || 'KHÔNG RÕ';
   const d = dateList[0];
   const y = d.year;
   const dt = new Date(d.ts);
   const mo = dt.getMonth() + 1;
   const day = dt.getDate();
   const numM = String(skh || '').match(/^\s*(\d+)/);
-  const docNum = numM ? parseInt(numM[1], 10) : 999;
+  const docNum = numM ? parseInt(numM[1], 10) : null;
 
-  if (y <= 2009) return '2005-2010';
-  if (y === 2010) return (mo < 8 || (mo === 8 && day < 5 && docNum > 20)) ? '2005-2010' : '2010-2015';
-  if (y >= 2011 && y <= 2014) return '2010-2015';
-  if (y === 2015) {
-    if (mo < 8 || (mo === 8 && day < 5)) return '2010-2015';
-    if (mo > 8 || (mo === 8 && day >= 12)) return '2015-2020';
-    return docNum <= 20 ? '2015-2020' : '2010-2015';
+  if (y < 2000) return '1995-2000';
+  if (y === 2000 || y === 2005 || y === 2010 || y === 2015 || y === 2020 || y === 2025) {
+    const prevTerm = `${y - 5}-${y}`;
+    const nextTerm = `${y}-${y + 5}`;
+    if (mo <= 7) return prevTerm;
+    if (mo >= 10) return nextTerm;
+    if (mo === 8) {
+      if (docNum !== null) return (docNum <= 35 && day >= 5) ? nextTerm : prevTerm;
+      return (day >= 10) ? nextTerm : prevTerm;
+    }
+    // mo === 9: high running numbers (e.g. 131-BC/ĐU on 04/09/2010) still belong to old term
+    if (docNum !== null && docNum >= 50) return prevTerm;
+    return nextTerm;
   }
-  if (y >= 2016 && y <= 2019) return '2015-2020';
-  if (y === 2020) {
-    if (mo < 8 || (mo === 8 && day < 5)) return '2015-2020';
-    if (mo > 8 || (mo === 8 && day > 5)) return '2020-2025';
-    return docNum <= 20 ? '2020-2025' : '2015-2020';
-  }
-  return '2020-2025';
+  const base = Math.floor(y / 5) * 5;
+  return `${base}-${base + 5}`;
 }
 
 function reorgCleanBaseName(name) {
@@ -12980,33 +12846,33 @@ function reorgMakeTabName(base, suffix = '', maxLen = 100) {
   return `${base.slice(0, allowed).trim()} ${suffix}`.trim();
 }
 
-document.getElementById('btnGsReorg200')?.addEventListener('click', async () => {
+document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async () => {
   if (!gsState.connected) return toast('Hãy kết nối Google Sheets trước!');
   const tabCount = (gsState.sheets || []).length;
-  const pageInp = prompt(`Nhập số trang tối đa cho mỗi Tab (cột Số trang):\n(Đang kết nối ${tabCount || 'nhiều'} Tab)`, '200');
-  if (pageInp === null) return;
-  const maxPages = parseInt(String(pageInp).trim(), 10);
-  if (!Number.isFinite(maxPages) || maxPages < 1) {
-    return toast('Số trang tối đa phải là số nguyên dương (>= 1)!');
-  }
-  if (!confirm(`Công cụ sẽ đọc toàn bộ ${tabCount || ''} Tab hiện tại, sau đó:\n• Tách nhiệm kỳ (2005-2010 → 2020-2025) tại điểm reset số ký hiệu\n• Tách riêng văn bản Mật ra cuối từng loại\n• Chia mỗi Tab tối đa ${maxPages} trang (cột Số trang)\n• Xuất sang một Google Sheet MỚI (giữ nguyên file gốc).\n\nLưu ý: Cần cập nhật mã Apps Script mới nhất ("📋 Copy mã Google Apps Script") nếu chưa cập nhật.\n\nBắt đầu ngay?`)) {
+  if (!confirm(`Công cụ sẽ quét toàn bộ ${tabCount || ''} Tab hiện tại (đọc ngày tháng & điểm reset mã số quanh tháng 8 ở các năm giao thoa 2000, 2005, 2010, 2015, 2020, 2025) rồi sắp xếp lại thứ tự các Tab trong file Google Sheets này theo nhiệm kỳ:\n\n1995-2000 → 2000-2005 → 2005-2010 → 2010-2015 → 2015-2020 → 2020-2025 → 2025-2030.\n\nDữ liệu bên trong các Tab được giữ nguyên 100%. Tiếp tục?`)) {
     return;
   }
 
-  const TERM_ORDER = { '2005-2010': 0, '2010-2015': 1, '2015-2020': 2, '2020-2025': 3 };
-  const TERM_SHORT = { '2005-2010': '05-10', '2010-2015': '10-15', '2015-2020': '15-20', '2020-2025': '20-25' };
+  const TERM_ORDER = {
+    '1995-2000': 0,
+    '2000-2005': 1,
+    '2005-2010': 2,
+    '2010-2015': 3,
+    '2015-2020': 4,
+    '2020-2025': 5,
+    '2025-2030': 6,
+    'KHÔNG RÕ': 98,
+  };
 
-  gsShowLoading(true, 'Bước 1/2: Đang đọc toàn bộ các Tab...', 'Đang tải dữ liệu để phân loại nhiệm kỳ, Mật và số trang...');
+  gsShowLoading(true, 'Bước 1/2: Đang quét ngày & mã số các Tab...', 'Phân loại nhiệm kỳ theo điểm giao thoa reset mã số...');
   try {
     const allItems = [];
     let offset = 0;
     const limit = 25;
     let totalTabs = 0;
-    let srcName = 'Bảng nhập liệu';
 
     while (true) {
       const res = await gsCallApi({ action: 'export_tabs_batch', offset, limit });
-      if (res.spreadsheet_name) srcName = res.spreadsheet_name;
       const items = Array.isArray(res.items) ? res.items : [];
       totalTabs = Number(res.total || totalTabs || items.length || 1);
       allItems.push(...items);
@@ -13017,174 +12883,107 @@ document.getElementById('btnGsReorg200')?.addEventListener('click', async () => 
       offset = Number(res.next_offset || (offset + items.length));
     }
 
-    const plannedTabs = [];
-    const usedNames = new Set(['Khuôn Mẫu']);
-    let khuonMauRows = null;
-    let oversizedSingleDocs = 0;
+    const classified = [];
+    const termCounts = {};
+    const sheetMetaByName = new Map((gsState.sheets || []).map(s => [String(s.name || ''), s]));
 
     for (const item of allItems) {
       const origName = String(item?.name || '').trim();
-      if (!origName) continue;
-      const rawRows = (item.payload && Array.isArray(item.payload.rows)) ? item.payload.rows : [];
+      if (!origName || origName.startsWith('_META') || origName.startsWith('__')) continue;
+      const metaSh = sheetMetaByName.get(origName);
+      const sheetId = item?.sheet_id ?? metaSh?.sheet_id ?? '';
+
       if (origName.toLowerCase() === 'khuôn mẫu') {
-        khuonMauRows = rawRows.map((r, i) => [
-          String(r._stt || (i + 1)), String(r.so_ky_hieu || ''), String(r.ngay_thang || ''),
-          String(r.trich_yeu || ''), String(r.tac_gia || ''), String(r.so_trang || ''),
-          String(r.ban_chinh_sao || ''), String(r.so_ban || ''), String(r.tong_trang || ''), String(r.ghi_chu || '')
-        ]);
+        classified.push({
+          name: origName,
+          sheet_id: sheetId,
+          term: 'KHUÔN MẪU',
+          termOrd: -1,
+          catIdx: -1,
+          minTs: 0,
+        });
         continue;
       }
 
+      const rawRows = (item.payload && Array.isArray(item.payload.rows)) ? item.payload.rows : [];
       const dataRows = rawRows.filter(r => r && !r.is_group && Object.values(r).some(v => String(v || '').trim() !== ''));
-      if (!dataRows.length) continue;
-
-      const defaultTerm = reorgInferDefaultTerm(origName);
-      const cat = reorgGetCategory(origName);
-      const buckets = new Map();
+      const fallbackTerm = reorgInferDefaultTerm(origName);
+      const votes = {};
+      let minTs = Number.MAX_SAFE_INTEGER;
 
       for (const r of dataRows) {
         const skh = String(r.so_ky_hieu || '').trim();
-        const ngay = String(r.ngay_thang || r.ngay || '').trim();
-        const ty = String(r.trich_yeu || '').trim();
-        const tg = String(r.tac_gia || '').trim();
-        const stS = String(r.so_trang ?? r.so_to ?? '').trim();
-        const bc = String(r.ban_chinh_sao || '').trim();
-        const sb = String(r.so_ban || '').trim();
-        const tt = String(r.tong_trang || '').trim();
-        const gc = String(r.ghi_chu || '').trim();
-
+        const ngay = String(r.ngay_thang || r.ngay || r.thoi_gian || '').trim();
         const dates = extractDatesFromCellText(ngay);
-        const term = reorgClassifyRowTerm(dates, skh, defaultTerm);
-        const origNorm = origName.normalize('NFC').toUpperCase();
-        const tabMarkedMat = /\(\s*MẬT\b|-\s*MẬT\b|\bMẬT\s*\)/i.test(origNorm);
-        const isMat = gc.normalize('NFC').toLowerCase().includes('mật') || tabMarkedMat;
-        const pm = stS.replace(/,/g, '.').match(/\d+(\.\d+)?/);
-        const pages = pm ? parseFloat(pm[0]) : 0;
-        if (pages > maxPages) oversizedSingleDocs++;
-
-        const bKey = `${term}|${isMat ? 1 : 0}`;
-        if (!buckets.has(bKey)) buckets.set(bKey, []);
-        const minTs = dates.length ? Math.min(...dates.map(d => d.ts)) : Number.MAX_SAFE_INTEGER;
-        buckets.get(bKey).push({ pages, minTs, row10: ['', skh, ngay, ty, tg, stS, bc, sb, tt, gc] });
-      }
-
-      const termsPresent = [...new Set([...buckets.keys()].map(k => k.split('|')[0]))]
-        .sort((a, b) => (TERM_ORDER[a] ?? 9) - (TERM_ORDER[b] ?? 9));
-      const multiTerm = termsPresent.length > 1;
-      const base = reorgCleanBaseName(origName);
-
-      for (const term of termsPresent) {
-        const termBase = multiTerm ? `${base} [NK ${TERM_SHORT[term] || term}]` : base;
-        for (const isMat of [false, true]) {
-          const itemsBucket = buckets.get(`${term}|${isMat ? 1 : 0}`) || [];
-          if (!itemsBucket.length) continue;
-
-          const chunks = [];
-          let curChunk = [];
-          let curPages = 0;
-          let curMinTs = Number.MAX_SAFE_INTEGER;
-          for (const it of itemsBucket) {
-            if (curChunk.length && (curPages + it.pages > maxPages)) {
-              chunks.push({ rows: curChunk, minTs: curMinTs });
-              curChunk = [it.row10];
-              curPages = it.pages;
-              curMinTs = it.minTs;
-            } else {
-              curChunk.push(it.row10);
-              curPages += it.pages;
-              if (it.minTs < curMinTs) curMinTs = it.minTs;
-            }
-          }
-          if (curChunk.length) chunks.push({ rows: curChunk, minTs: curMinTs });
-
-          chunks.forEach((chunkObj, idx) => {
-            const chunkRows = chunkObj.rows;
-            const ci = idx + 1;
-            let suf = '';
-            if (isMat) {
-              if (termBase.toUpperCase().includes('MẬT')) suf = chunks.length > 1 ? `(${ci})` : '';
-              else suf = chunks.length > 1 ? `- MẬT (${ci})` : '- MẬT';
-            } else {
-              suf = chunks.length > 1 ? `(${ci})` : '';
-            }
-            let cand = reorgMakeTabName(termBase, suf);
-            if (usedNames.has(cand)) {
-              let k = 2;
-              while (usedNames.has(reorgMakeTabName(cand, `[${k}]`))) k++;
-              cand = reorgMakeTabName(cand, `[${k}]`);
-            }
-            usedNames.add(cand);
-            const numberedRows = chunkRows.map((row10, rIdx) => {
-              const nr = [...row10];
-              nr[0] = String(rIdx + 1);
-              return nr;
-            });
-            plannedTabs.push({
-              name: cand,
-              termOrd: TERM_ORDER[term] ?? 9,
-              catIdx: cat.idx,
-              isMat: isMat ? 1 : 0,
-              minTs: chunkObj.minTs,
-              chunkIdx: ci,
-              rows: numberedRows,
-            });
-          });
+        if (dates.length) {
+          const ts0 = Math.min(...dates.map(d => d.ts));
+          if (ts0 < minTs) minTs = ts0;
+        }
+        const rowTerm = reorgClassifyRowTerm(dates, skh, fallbackTerm);
+        if (rowTerm && rowTerm !== 'KHÔNG RÕ') {
+          votes[rowTerm] = (votes[rowTerm] || 0) + 1;
         }
       }
+
+      let bestTerm = fallbackTerm || 'KHÔNG RÕ';
+      let bestVotes = 0;
+      for (const [t, c] of Object.entries(votes)) {
+        if (c > bestVotes || (c === bestVotes && (TERM_ORDER[t] ?? 99) < (TERM_ORDER[bestTerm] ?? 99))) {
+          bestVotes = c;
+          bestTerm = t;
+        }
+      }
+      // If tab name explicitly states a full 4-digit range (e.g. "Quyết định 2005-2010") and majority agrees or close, prefer it
+      if (fallbackTerm && votes[fallbackTerm] && votes[fallbackTerm] >= bestVotes * 0.4 && /\b(199\d|20\d{2})\s*[-–]\s*(20\d{2})\b/.test(origName)) {
+        bestTerm = fallbackTerm;
+      }
+
+      termCounts[bestTerm] = (termCounts[bestTerm] || 0) + 1;
+      classified.push({
+        name: origName,
+        sheet_id: sheetId,
+        term: bestTerm,
+        termOrd: TERM_ORDER[bestTerm] ?? 98,
+        catIdx: reorgGetCategory(origName).idx,
+        minTs,
+      });
     }
 
-    plannedTabs.sort((a, b) =>
+    classified.sort((a, b) =>
       (a.termOrd - b.termOrd)
       || (a.catIdx - b.catIdx)
-      || (a.isMat - b.isMat)
       || (a.minTs - b.minTs)
-      || (a.chunkIdx - b.chunkIdx)
+      || a.name.localeCompare(b.name, 'vi')
     );
-    if (khuonMauRows) {
-      plannedTabs.push({ name: 'Khuôn Mẫu', termOrd: 99, catIdx: 99, isMat: 0, rows: khuonMauRows });
-    }
-
-    if (!plannedTabs.length) {
-      gsShowLoading(false);
-      return toast('Không có dữ liệu hợp lệ để tách!');
-    }
-
-    const titleEl = document.getElementById('gsLoadTitle');
-    if (titleEl) titleEl.textContent = `Bước 2/2: Đang tạo Google Sheet mới (${plannedTabs.length} Tab)...`;
-    const initRes = await gsCallApi({
-      action: 'reorg_write_batch',
-      init: true,
-      title: `${srcName} - Đã tách ≤${maxPages} trang & phân Mật`,
-    });
-    const newSsId = initRes.spreadsheet_id;
-    let newSsUrl = initRes.spreadsheet_url;
-
-    const WRITE_BATCH = 15;
-    for (let i = 0; i < plannedTabs.length; i += WRITE_BATCH) {
-      const slice = plannedTabs.slice(i, i + WRITE_BATCH).map(t => ({ name: t.name, rows: t.rows }));
-      const isLast = (i + WRITE_BATCH) >= plannedTabs.length;
-      const wRes = await gsCallApi({
-        action: 'reorg_write_batch',
-        spreadsheet_id: newSsId,
-        tabs: slice,
-        finalize: isLast,
-      });
-      if (wRes.spreadsheet_url) newSsUrl = wRes.spreadsheet_url;
-      const subEl = document.getElementById('gsLoadSub');
-      if (subEl) subEl.textContent = `Đã ghi ${Math.min(plannedTabs.length, i + slice.length)}/${plannedTabs.length} Tab vào Google Sheet mới...`;
-    }
 
     gsShowLoading(false);
-    const warnNote = oversizedSingleDocs ? ` (có ${oversizedSingleDocs} văn bản lẻ > ${maxPages} trang giữ 1 tab riêng)` : '';
-    toast(`Đã tạo xong ${plannedTabs.length} Tab (≤${maxPages} trang, đã tách Mật & xếp nhiệm kỳ)${warnNote}!`);
-    prompt('Hoàn tất! Copy đường link Google Sheet mới bên dưới để mở và kết nối:', newSsUrl);
+    const summaryLines = Object.keys(TERM_ORDER)
+      .filter(t => termCounts[t])
+      .map(t => `• ${t}: ${termCounts[t]} Tab`);
+    if (!confirm(`Đã phân tích xong ${classified.length} Tab:\n${summaryLines.join('\n')}\n\nBấm OK để sắp xếp lại thứ tự các Tab trên Google Sheets ngay!`)) {
+      return;
+    }
+
+    gsShowLoading(true, 'Bước 2/2: Đang sắp xếp lại thứ tự Tab trên Google Sheets...', `Đang cập nhật vị trí ${classified.length} Tab...`);
+    const reRes = await gsCallApi({
+      action: 'reorder_sheets',
+      order: classified.map(t => ({ name: t.name, sheet_id: t.sheet_id })),
+    });
+    if (!reRes || !reRes.ok) {
+      throw new Error(reRes?.error || 'Không sắp xếp được Tab');
+    }
+
+    // Reload sheet list in Web App so dropdown matches new order
+    await gsConnect(true);
+    gsShowLoading(false);
+    toast(`Đã sắp xếp xong ${classified.length} Tab theo nhiệm kỳ (1995-2000 → 2025-2030)!`);
   } catch (err) {
     gsShowLoading(false);
     const msg = String(err?.message || err || '');
-    if (msg.includes('Unknown action: reorg_write_batch')) {
-      toast('Apps Script trên file Google Sheet chưa được cập nhật! Hãy bấm "📋 Copy mã Google Apps Script" và triển khai lại phiên bản mới.');
+    if (msg.includes('Unknown action: reorder_sheets')) {
+      toast('Cần cập nhật mã Google Apps Script mới ("📋 Copy mã Google Apps Script" → Lưu → Triển khai phiên bản mới) để dùng tính năng Xếp Tab theo Nhiệm kỳ!');
     } else {
-      toast('Lỗi tách & sắp xếp Sheet: ' + msg);
+      toast('Lỗi sắp xếp Tab: ' + msg);
     }
   }
 });
