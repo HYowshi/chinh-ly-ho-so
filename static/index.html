@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261220u" />
+  <link rel="stylesheet" href="/static/style.css?v=20261220v" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -372,12 +372,29 @@
             <span id="dupCountBadge" class="dup-badge hidden">0</span>
           </button>
           <div id="dupPopup" class="dup-popup hidden">
-            <div class="dup-popup-title">Chế độ lọc trùng</div>
-            <label class="dup-smart-chk" id="dupSmartWrap">
-              <input type="checkbox" id="chkSmartDup" checked />
-              <span><b>Thông minh:</b> Mã trùng + Tiêu đề giống &gt;90% (cả liên Tab Sheets)</span>
-            </label>
-            <div class="dup-popup-title" style="margin-top:8px">Hoặc chọn cột kiểm tra trùng:</div>
+            <div class="dup-popup-head">
+              <span class="dup-popup-title">Chế độ lọc trùng</span>
+              <span id="dupPopupCountPill" class="dup-popup-pill">0 hàng trùng</span>
+            </div>
+            <div id="dupSmartWrap" class="dup-smart-card">
+              <label class="dup-smart-chk">
+                <input type="checkbox" id="chkSmartDup" checked />
+                <span><b>Thông minh:</b> Mã trùng + tiêu đề giống (cả liên Tab Sheets), tự hiểu viết tắt <i>V/v, QĐ, CV, TB, BC</i></span>
+              </label>
+              <div class="dup-smart-opts">
+                <span class="dup-opt-lbl">Độ giống:</span>
+                <div class="dup-thresh-seg" role="group" aria-label="Ngưỡng giống nhau">
+                  <button type="button" class="dup-thresh-btn" data-thresh="75" title="Rộng: phát hiện cả dòng sửa nhiều chữ">75%</button>
+                  <button type="button" class="dup-thresh-btn active" data-thresh="85" title="Cân bằng (khuyên dùng)">85%</button>
+                  <button type="button" class="dup-thresh-btn" data-thresh="90" title="Chặt: chỉ bắt dòng gần như giống hệt">90%</button>
+                </div>
+              </div>
+              <label class="dup-smart-subchk" title="Phát hiện thêm hàng có cùng Ngày tháng + Trích yếu giống hệt ≥95% kể cả khi trống hoặc lệch Số, ký hiệu">
+                <input type="checkbox" id="chkSmartSameDateTitle" checked />
+                <span>Bắt thêm: cùng Ngày + tiêu đề giống ≥95%</span>
+              </label>
+            </div>
+            <div class="dup-sec-lbl">Hoặc chọn cột kiểm tra trùng:</div>
             <div id="dupColList" class="dup-col-list"></div>
             <label class="dup-only-chk">
               <input type="checkbox" id="chkShowOnlyDup" />
@@ -385,7 +402,7 @@
             </label>
             <div class="dup-popup-foot">
               <span class="dup-hint">Mã trùng + khác tiêu đề = OK</span>
-              <button type="button" class="btn btn-xs btn-ghost" id="btnClearDupCols" style="color:#dc2626">Tắt lọc</button>
+              <button type="button" class="btn btn-xs btn-ghost dup-clear-btn" id="btnClearDupCols">Tắt lọc</button>
             </div>
           </div>
         </div>
@@ -2011,6 +2028,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261220u"></script>
+  <script src="/static/app.js?v=20261220v"></script>
 </body>
 </html>

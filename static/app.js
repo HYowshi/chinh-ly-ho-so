@@ -1931,7 +1931,9 @@ let dupSelectedCols = {
   hop: [],
   bangke: [],
 };
-let dupSmartMode = true; // Default ON for MLVB: Mã trùng + Trích yếu giống > 50% (cả liên Tab Sheets)
+let dupSmartMode = true;
+let dupSmartThreshold = 85; // 75 | 85 | 90 (%)
+let dupSmartSameDateTitle = true;
 let dupShowOnlyByMold = { mlvb: false, mlhs: false, hop: false, bangke: false };
 try {
   const savedDup = JSON.parse(localStorage.getItem(DUP_STORE_KEY) || '{}');
@@ -1940,11 +1942,34 @@ try {
       if (Array.isArray(savedDup[m])) dupSelectedCols[m] = savedDup[m];
     });
     if (typeof savedDup._smart === 'boolean') dupSmartMode = savedDup._smart;
+    if ([75, 85, 90].includes(Number(savedDup._thresh))) dupSmartThreshold = Number(savedDup._thresh);
+    if (typeof savedDup._sameDateTitle === 'boolean') dupSmartSameDateTitle = savedDup._sameDateTitle;
   }
 } catch (_) {}
 
 function saveDupConfig() {
-  try { localStorage.setItem(DUP_STORE_KEY, JSON.stringify({ ...dupSelectedCols, _smart: dupSmartMode })); } catch (_) {}
+  try {
+    localStorage.setItem(DUP_STORE_KEY, JSON.stringify({
+      ...dupSelectedCols,
+      _smart: dupSmartMode,
+      _thresh: dupSmartThreshold,
+      _sameDateTitle: dupSmartSameDateTitle,
+    }));
+  } catch (_) {}
+}
+
+function normTitleSmart(s) {
+  return normVN(s)
+    .replace(/\bv\/v\b/g, 've viec')
+    .replace(/\bqd\b/g, 'quyet dinh')
+    .replace(/\bcv\b/g, 'cong van')
+    .replace(/\btb\b/g, 'thong bao')
+    .replace(/\bbc\b/g, 'bao cao')
+    .replace(/\bkl\b/g, 'ket luan')
+    .replace(/\bnq\b/g, 'nghi quyet')
+    .replace(/\bhd\b/g, 'huong dan')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function normVN(s) {
@@ -2007,8 +2032,8 @@ function hasConflictingPartTag(a, b) {
 
 function titleSimilarity(a, b) {
   if (hasConflictingPartTag(a, b)) return 0;
-  const na = normVN(a);
-  const nb = normVN(b);
+  const na = normTitleSmart(a);
+  const nb = normTitleSmart(b);
   if (!na && !nb) return 1;
   if (!na || !nb) return 0;
   if (na === nb) return 1;
@@ -2034,22 +2059,44 @@ function getTbodyForMold(mold) {
   return id ? document.getElementById(id) : null;
 }
 
+function updateDupPopupCountPill(dupRowCount, isEnabled) {
+  const pill = document.getElementById('dupPopupCountPill');
+  if (!pill) return;
+  pill.classList.remove('has-dup', 'is-clean');
+  if (!isEnabled) {
+    pill.textContent = 'Đang tắt';
+    return;
+  }
+  if (dupRowCount > 0) {
+    pill.textContent = `${dupRowCount} hàng trùng`;
+    pill.classList.add('has-dup');
+  } else {
+    pill.textContent = 'Không trùng';
+    pill.classList.add('is-clean');
+  }
+}
+
 function renderDupColMenu(mold = currentMold) {
   const smartWrap = document.getElementById('dupSmartWrap');
   const smartChk = document.getElementById('chkSmartDup');
+  const sameDateChk = document.getElementById('chkSmartSameDateTitle');
   if (smartWrap) smartWrap.style.display = (mold === 'mlvb') ? 'flex' : 'none';
   if (smartChk) smartChk.checked = dupSmartMode;
+  if (sameDateChk) sameDateChk.checked = dupSmartSameDateTitle;
+  document.querySelectorAll('#dupPopup .dup-thresh-btn').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.thresh) === dupSmartThreshold);
+  });
 
   const listEl = document.getElementById('dupColList');
   if (!listEl || !tableColumns[mold]) return;
   const cols = tableColumns[mold].filter(c => !c.is_stt);
-  const activeSet = new Set(dupSelectedCols[mold] || []);
+  const activeSet = new Set((mold === 'mlvb' && dupSmartMode) ? [] : (dupSelectedCols[mold] || []));
   listEl.innerHTML = cols.map(c => {
     const label = (c.label || c.key).replace(/\n/g, ' ');
     return `
       <label class="dup-col-item">
         <input type="checkbox" class="dup-col-chk" value="${esc(c.key)}" ${activeSet.has(c.key) ? 'checked' : ''} />
-        <span>${esc(label)}</span>
+        <span title="${esc(label)}">${esc(label)}</span>
       </label>
     `;
   }).join('');
@@ -2085,26 +2132,31 @@ function checkDuplicates(mold = currentMold) {
   }
   const rows = [...tbody.querySelectorAll('tr')];
 
-  // SMART MODE FOR MLVB: Mã trùng + Tiêu đề (Trích yếu) giống > 50% (cả trong bảng hiện tại lẫn liên Tab Google Sheets!)
+  // SMART MODE FOR MLVB: Mã trùng + Tiêu đề giống >= threshold (harmonizing V/v, QĐ, CV, TB, BC...) + same-date near-exact fallback + cross-sheet!
   if (mold === 'mlvb' && dupSmartMode) {
     const showOnly = Boolean(dupShowOnlyByMold.mlvb);
+    const thresh = Math.max(0.5, Math.min(1, dupSmartThreshold / 100));
     const items = rows.map((tr, idx) => {
+      if (tr.dataset.group === '1') return { tr, idx, isGroup: true, reasons: [] };
       const codeEl = tr.querySelector('[data-k="so_ky_hieu"]');
+      const dateEl = tr.querySelector('[data-k="ngay_thang"]');
       const titleEl = tr.querySelector('[data-k="trich_yeu"]');
       const codeRaw = codeEl ? codeEl.value.trim() : '';
+      const dateRaw = dateEl ? dateEl.value.trim().replace(/\s+/g, '') : '';
       const titleRaw = titleEl ? titleEl.value.trim() : '';
       return {
-        tr, idx, codeEl, titleEl, codeRaw, titleRaw,
+        tr, idx, isGroup: false, codeEl, dateEl, titleEl, codeRaw, dateRaw, titleRaw,
         code: normDocCode(codeRaw),
+        titleNorm: normTitleSmart(titleRaw),
         rowId: tr.dataset.rowId || '',
         reasons: [],
       };
     });
 
-    // 1. Local sheet comparison: same code AND titleSimilarity > 0.50
+    // 1. Local sheet comparison: same normalized code AND titleSimilarity >= threshold
     const byCode = new Map();
     items.forEach(it => {
-      if (!it.code || it.code === '//') return;
+      if (it.isGroup || !it.code || it.code === '//') return;
       if (!byCode.has(it.code)) byCode.set(it.code, []);
       byCode.get(it.code).push(it);
     });
@@ -2115,7 +2167,7 @@ function checkDuplicates(mold = currentMold) {
           const a = bucket[i];
           const b = bucket[j];
           const sim = titleSimilarity(a.titleRaw, b.titleRaw);
-          if (sim > 0.9) {
+          if (sim >= thresh) {
             const pct = Math.round(sim * 100);
             a.reasons.push(`Trùng hàng #${b.idx + 1} (giống ${pct}%): "${b.titleRaw || b.codeRaw}"`);
             b.reasons.push(`Trùng hàng #${a.idx + 1} (giống ${pct}%): "${a.titleRaw || a.codeRaw}"`);
@@ -2124,15 +2176,43 @@ function checkDuplicates(mold = currentMold) {
       }
     });
 
-    // 2. Cross-sheet conflicts from Google Sheets (across all 8 team members' tabs!)
+    // 1b. Secondary smart check: same Date + near-identical title (>= 95%) even when doc code differs/blank
+    if (dupSmartSameDateTitle) {
+      const byDate = new Map();
+      items.forEach(it => {
+        if (it.isGroup || !it.dateRaw || it.dateRaw.length < 6 || !it.titleNorm || it.titleNorm.length < 12) return;
+        if (!byDate.has(it.dateRaw)) byDate.set(it.dateRaw, []);
+        byDate.get(it.dateRaw).push(it);
+      });
+      byDate.forEach(bucket => {
+        if (bucket.length < 2) return;
+        for (let i = 0; i < bucket.length; i++) {
+          for (let j = i + 1; j < bucket.length; j++) {
+            const a = bucket[i];
+            const b = bucket[j];
+            if (a.code && b.code && a.code === b.code) continue; // already checked above
+            const sim = titleSimilarity(a.titleRaw, b.titleRaw);
+            if (sim >= 0.95) {
+              const pct = Math.round(sim * 100);
+              const ma = `Cùng ngày ${a.dateRaw} với hàng #${b.idx + 1} (tiêu đề giống ${pct}%)`;
+              const mb = `Cùng ngày ${b.dateRaw} với hàng #${a.idx + 1} (tiêu đề giống ${pct}%)`;
+              if (!a.reasons.includes(ma)) a.reasons.push(ma);
+              if (!b.reasons.includes(mb)) b.reasons.push(mb);
+            }
+          }
+        }
+      });
+    }
+
+    // 2. Cross-sheet conflicts from Google Sheets
     const crossList = (typeof gsState !== 'undefined' && Array.isArray(gsState.crossConflicts)) ? gsState.crossConflicts : [];
     if (crossList.length) {
       items.forEach(it => {
-        if (!it.code) return;
+        if (it.isGroup || !it.code) return;
         crossList.forEach(c => {
           if (!c.cross_sheet) return;
           const sameId = it.rowId && c.row_id && it.rowId === c.row_id;
-          const sameCodeAndSim = normDocCode(c.code) === it.code && titleSimilarity(it.titleRaw, c.match_title) > 0.9;
+          const sameCodeAndSim = normDocCode(c.code) === it.code && titleSimilarity(it.titleRaw, c.match_title) >= thresh;
           if (sameId || sameCodeAndSim) {
             const msg = `TRÙNG TAB "${c.match_sheet}" (dòng ${c.match_row} · giống ${c.similarity}%): "${c.match_title || c.code}"`;
             if (!it.reasons.includes(msg)) it.reasons.push(msg);
@@ -2143,6 +2223,10 @@ function checkDuplicates(mold = currentMold) {
 
     let dupRowCount = 0;
     items.forEach(it => {
+      if (it.isGroup) {
+        it.tr.classList.remove('row-dup', 'row-dup-hidden');
+        return;
+      }
       const isDup = it.reasons.length > 0;
       if (isDup) dupRowCount++;
       it.tr.classList.toggle('row-dup', isDup);
@@ -2159,6 +2243,8 @@ function checkDuplicates(mold = currentMold) {
       badge.textContent = String(dupRowCount);
       badge.classList.toggle('hidden', dupRowCount === 0);
     }
+    if (mold === currentMold) updateDupPopupCountPill(dupRowCount, true);
+    if (typeof updateSheetStats === 'function') updateSheetStats(mold);
     return;
   }
 
@@ -2174,6 +2260,7 @@ function checkDuplicates(mold = currentMold) {
       tr.querySelectorAll('.cell-dup-key').forEach(el => { el.classList.remove('cell-dup-key'); el.title = ''; });
     });
     if (mold === currentMold && badge) badge.classList.add('hidden');
+    if (mold === currentMold) updateDupPopupCountPill(0, false);
     return;
   }
 
@@ -2210,6 +2297,7 @@ function checkDuplicates(mold = currentMold) {
     badge.textContent = String(dupRowCount);
     badge.classList.toggle('hidden', dupRowCount === 0);
   }
+  if (mold === currentMold) updateDupPopupCountPill(dupRowCount, true);
   if (typeof updateSheetStats === 'function') updateSheetStats(mold);
 }
 
@@ -2229,9 +2317,32 @@ document.addEventListener('click', (e) => {
 });
 document.getElementById('chkSmartDup').onchange = (e) => {
   dupSmartMode = e.target.checked;
+  if (dupSmartMode) {
+    dupSelectedCols.mlvb = [];
+  }
   saveDupConfig();
+  renderDupColMenu(currentMold);
   checkDuplicates(currentMold);
 };
+document.getElementById('chkSmartSameDateTitle')?.addEventListener('change', (e) => {
+  dupSmartSameDateTitle = e.target.checked;
+  saveDupConfig();
+  checkDuplicates(currentMold);
+});
+document.querySelectorAll('#dupPopup .dup-thresh-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const t = Number(btn.dataset.thresh);
+    if (![75, 85, 90].includes(t)) return;
+    dupSmartThreshold = t;
+    document.querySelectorAll('#dupPopup .dup-thresh-btn').forEach(b => b.classList.toggle('active', b === btn));
+    saveDupConfig();
+    if (!dupSmartMode && currentMold === 'mlvb') {
+      dupSmartMode = true;
+      renderDupColMenu('mlvb');
+    }
+    checkDuplicates(currentMold);
+  });
+});
 document.getElementById('chkShowOnlyDup').onchange = (e) => {
   const hasRule = (currentMold === 'mlvb' && dupSmartMode) || (dupSelectedCols[currentMold] || []).length > 0;
   if (e.target.checked && !hasRule) {
