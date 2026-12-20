@@ -12854,6 +12854,8 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
   }
 
   const TERM_ORDER = {
+    'ĐẠI HỘI': -2,
+    'HS HỌP': -1,
     '1995-2000': 0,
     '2000-2005': 1,
     '2005-2010': 2,
@@ -12862,6 +12864,13 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
     '2020-2025': 5,
     '2025-2030': 6,
     'KHÔNG RÕ': 98,
+  };
+
+  const detectSpecialGroupTab = (tabName) => {
+    const low = String(tabName || '').normalize('NFC').toLowerCase().trim();
+    if (/đại\s*hội|\bđh\b/.test(low)) return 'ĐẠI HỘI';
+    if (/hs\s*họp|hồ\s*sơ\s*họp|hồ\s*sơ\s*(?:các\s*)?hội\s*nghị|hs\s*hội\s*nghị|^(?:hs|hồ\s*sơ|hội\s*nghị|họp)\b/.test(low)) return 'HS HỌP';
+    return null;
   };
 
   gsShowLoading(true, 'Bước 1/2: Đang quét ngày & mã số các Tab...', 'Phân loại nhiệm kỳ theo điểm giao thoa reset mã số...');
@@ -12907,6 +12916,7 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
 
       const rawRows = (item.payload && Array.isArray(item.payload.rows)) ? item.payload.rows : [];
       const dataRows = rawRows.filter(r => r && !r.is_group && Object.values(r).some(v => String(v || '').trim() !== ''));
+      const specialGroup = detectSpecialGroupTab(origName);
       const fallbackTerm = reorgInferDefaultTerm(origName);
       const votes = {};
       let minTs = Number.MAX_SAFE_INTEGER;
@@ -12919,23 +12929,27 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
           const ts0 = Math.min(...dates.map(d => d.ts));
           if (ts0 < minTs) minTs = ts0;
         }
-        const rowTerm = reorgClassifyRowTerm(dates, skh, fallbackTerm);
-        if (rowTerm && rowTerm !== 'KHÔNG RÕ') {
-          votes[rowTerm] = (votes[rowTerm] || 0) + 1;
+        if (!specialGroup) {
+          const rowTerm = reorgClassifyRowTerm(dates, skh, fallbackTerm);
+          if (rowTerm && rowTerm !== 'KHÔNG RÕ') {
+            votes[rowTerm] = (votes[rowTerm] || 0) + 1;
+          }
         }
       }
 
-      let bestTerm = fallbackTerm || 'KHÔNG RÕ';
-      let bestVotes = 0;
-      for (const [t, c] of Object.entries(votes)) {
-        if (c > bestVotes || (c === bestVotes && (TERM_ORDER[t] ?? 99) < (TERM_ORDER[bestTerm] ?? 99))) {
-          bestVotes = c;
-          bestTerm = t;
+      let bestTerm = specialGroup || fallbackTerm || 'KHÔNG RÕ';
+      if (!specialGroup) {
+        let bestVotes = 0;
+        for (const [t, c] of Object.entries(votes)) {
+          if (c > bestVotes || (c === bestVotes && (TERM_ORDER[t] ?? 99) < (TERM_ORDER[bestTerm] ?? 99))) {
+            bestVotes = c;
+            bestTerm = t;
+          }
         }
-      }
-      // If tab name explicitly states a full 4-digit range (e.g. "Quyết định 2005-2010") and majority agrees or close, prefer it
-      if (fallbackTerm && votes[fallbackTerm] && votes[fallbackTerm] >= bestVotes * 0.4 && /\b(199\d|20\d{2})\s*[-–]\s*(20\d{2})\b/.test(origName)) {
-        bestTerm = fallbackTerm;
+        // If tab name explicitly states a full 4-digit range (e.g. "Quyết định 2005-2010") and majority agrees or close, prefer it
+        if (fallbackTerm && votes[fallbackTerm] && votes[fallbackTerm] >= bestVotes * 0.4 && /\b(199\d|20\d{2})\s*[-–]\s*(20\d{2})\b/.test(origName)) {
+          bestTerm = fallbackTerm;
+        }
       }
 
       termCounts[bestTerm] = (termCounts[bestTerm] || 0) + 1;
@@ -12958,6 +12972,7 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
 
     gsShowLoading(false);
     const summaryLines = Object.keys(TERM_ORDER)
+      .sort((a, b) => TERM_ORDER[a] - TERM_ORDER[b])
       .filter(t => termCounts[t])
       .map(t => `• ${t}: ${termCounts[t]} Tab`);
     if (!confirm(`Đã phân tích xong ${classified.length} Tab:\n${summaryLines.join('\n')}\n\nBấm OK để sắp xếp lại thứ tự các Tab trên Google Sheets ngay!`)) {
