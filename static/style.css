@@ -92,7 +92,7 @@ body {
   gap: 10px;
   flex-wrap: wrap;
 }
-.ub-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.ub-group { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .ub-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .tbtn {
@@ -181,44 +181,51 @@ body {
 /* UNIFIED DATA TOOLS STRIP (Excel | Xếp ngày | Lọc trùng | Tìm kiếm) */
 .tool-strip {
   display: inline-flex;
-  align-items: stretch;
-  height: 29px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
-  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.03);
+  align-items: center;
+  height: 30px;
+  gap: 1px;
+  padding: 2px;
+  background: #f8fafc;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .tool-strip > .strip-btn,
 .tool-strip > .strip-slot {
-  border-right: 1px solid #e2e8f0;
+  border-right: none;
 }
-.tool-strip > :last-child { border-right: none; }
+.strip-div {
+  width: 1px;
+  height: 16px;
+  background: #dbe3ee;
+  margin: 0 3px;
+  flex-shrink: 0;
+}
 .strip-slot {
   display: inline-flex;
-  align-items: stretch;
+  align-items: center;
   height: 100%;
 }
 .strip-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 100%;
+  height: 24px;
   padding: 0 9px;
   background: transparent;
   color: #334155;
   border: none;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s, color 0.12s;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
 }
-.strip-btn:hover { background: #f1f5f9; color: #0f172a; }
-.strip-btn:active { background: #e2e8f0; }
-.tool-strip > .strip-btn:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
-.tool-strip > .strip-btn:last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
-.strip-excel svg { color: #15803d; }
-.strip-excel:hover { background: #f0fdf4; color: #166534; }
+.strip-btn:hover { background: #ffffff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07); }
+.strip-btn:active { background: #e2e8f0; box-shadow: none; }
+.strip-excel svg { color: #16a34a; }
+.strip-excel:hover { background: #ecfdf5; color: #15803d; }
 .strip-sort svg { color: #2563eb; }
 .strip-sort:hover { background: #eff6ff; color: #1d4ed8; }
 .strip-btn.strip-active { background: #dbeafe; color: #1d4ed8; }
@@ -226,6 +233,9 @@ body {
 .strip-dup:hover { background: #fffbeb; color: #b45309; }
 .strip-find svg { color: #4f46e5; }
 .strip-find:hover { background: #eef2ff; color: #3730a3; }
+.strip-batch { color: #0369a1; }
+.strip-batch svg { color: #0284c7; }
+.strip-batch:hover { background: #e0f2fe; color: #0c4a6e; }
 
 /* WORD-STYLE NUMBERING LIBRARY POPUP */
 .num-picker-wrap { position: relative; display: inline-flex; align-items: center; gap: 5px; }
