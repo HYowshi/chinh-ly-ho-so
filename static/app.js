@@ -11553,7 +11553,7 @@ function gsRenderSheetOptions() {
     const dotHtml = hex
       ? `<span class="gs-color-dot" style="background:${hex}" title="Màu Tab: ${hex}"></span>`
       : `<span class="gs-color-dot none" title="Chưa tô màu"></span>`;
-    return `<div class="gs-tab-item ${isAct ? 'active' : ''}" role="option" aria-selected="${isAct ? 'true' : 'false'}" data-tab="${esc(s.name)}" style="${borderStyle}" title="${esc(s.name)} — Bấm đúp để tải ngay">
+    return `<div class="gs-tab-item ${isAct ? 'active' : ''}" role="option" aria-selected="${isAct ? 'true' : 'false'}" data-tab="${esc(s.name)}" style="${borderStyle}" title="${esc(s.name)}">
       ${dotHtml}
       <span class="gs-tab-name">${esc(s.name)}</span>
       <span class="gs-tab-meta">${esc(mName)}${rowTxt}</span>
@@ -11582,12 +11582,6 @@ document.getElementById('gsTabList')?.addEventListener('click', (e) => {
   item.setAttribute('aria-selected', 'true');
   gsUpdateSelectedPill(name);
   gsCloseRenameBar();
-});
-document.getElementById('gsTabList')?.addEventListener('dblclick', (e) => {
-  const item = e.target.closest('.gs-tab-item');
-  if (!item) return;
-  const name = item.dataset.tab || '';
-  if (name) gsLoadActiveSheet(name, false);
 });
 
 const GS_PRESET_TAB_COLORS = [
