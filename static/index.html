@@ -1928,8 +1928,8 @@
         <div class="set-section">
           <div class="set-sec-head">
             <div>
-              <div class="set-sec-title">1. Quy tắc viết tắt tự động (vd: 0 → BC, 1 → BS)</div>
-              <div class="set-sec-desc">Gõ mã ngắn trong ô sẽ tự đổi sang giá trị đầy đủ theo phạm vi chọn</div>
+              <div class="set-sec-title">1. Quy tắc viết tắt tự động (vd: bg → Bản gốc, m → Mật)</div>
+              <div class="set-sec-desc">Gõ mã ngắn rồi rời ô sẽ tự đổi đúng chuẩn chữ hoa/thường theo dropdown Google Sheets</div>
             </div>
             <button type="button" id="btnAddShorthandRule" class="btn btn-outline btn-xs">+ Thêm quy tắc</button>
           </div>
@@ -1943,7 +1943,7 @@
           <div id="setRulesList" class="set-rules-list"></div>
         </div>
 
-        <!-- Section 2: Hardcoded Defaults -->
+        <!-- Section 2: Defaults -->
         <div class="set-section">
           <div class="set-sec-title">2. Giá trị mặc định cho hồ sơ &amp; dòng mới</div>
           <div class="set-grid-2">
@@ -1956,8 +1956,21 @@
               <input type="text" id="setDefThoiHan" class="modal-input" placeholder="Vĩnh viễn" />
             </label>
             <label class="set-field">
-              <span>Bản chính/Bản sao mặc định</span>
-              <input type="text" id="setDefBcBs" class="modal-input" placeholder="BC" />
+              <span>Bản gốc / Bản chính mặc định</span>
+              <select id="setDefBanGocChinh" class="modal-input">
+                <option value="">(Để trống)</option>
+                <option value="Bản gốc">Bản gốc</option>
+                <option value="Bản chính">Bản chính</option>
+              </select>
+            </label>
+            <label class="set-field">
+              <span>Độ mật mặc định (Mục lục VB)</span>
+              <select id="setDefDoMat" class="modal-input">
+                <option value="">(Không mật / Để trống)</option>
+                <option value="Mật">Mật</option>
+                <option value="Tối Mật">Tối Mật</option>
+                <option value="Tuyệt Mật">Tuyệt Mật</option>
+              </select>
             </label>
             <label class="set-field">
               <span>Tác giả mặc định (Mục lục VB)</span>
@@ -1978,7 +1991,7 @@
               <input type="checkbox" id="setAutoZeroPad" checked />
               <div>
                 <b>Tự thêm số 0 cho số 1–9 (1 → 01)</b>
-                <small>Áp dụng cho Số trang, Số bản, Hộp, Số HS, Số tờ...</small>
+                <small>Áp dụng cho STT (01–09), Hộp, Số HS...</small>
               </div>
             </label>
             <label class="set-chk-card">
@@ -1989,10 +2002,10 @@
               </div>
             </label>
             <label class="set-chk-card">
-              <input type="checkbox" id="setAutoCalcTotal" checked />
+              <input type="checkbox" id="setAutoNormalizeDropdown" checked />
               <div>
-                <b>Tự tính Tổng số trang</b>
-                <small>Tự động nhân Số trang × Số bản trên Mục lục VB</small>
+                <b>Tự chuẩn hóa giá trị dropdown Sheet</b>
+                <small>Đổi đúng chữ hoa/thường (vd: bản gốc → Bản gốc, mật → Mật) khi đẩy lên Google Sheets</small>
               </div>
             </label>
             <label class="set-chk-card">
@@ -2017,6 +2030,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261220m"></script>
+  <script src="/static/app.js?v=20261220o"></script>
 </body>
 </html>
