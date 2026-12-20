@@ -12866,6 +12866,38 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
     'KHÔNG RÕ': 98,
   };
 
+  const extractDateTsFromTabName = (tabName) => {
+    const s = String(tabName || '').normalize('NFC').toUpperCase();
+    // 1. Exact dd/mm/yyyy (supports 1- or 2-digit day/month, separators / - . _)
+    const mDmy = s.match(/\b(\d{1,2})\s*[/\-._]\s*(\d{1,2})\s*[/\-._]\s*(199\d|20\d{2})\b/);
+    if (mDmy) {
+      const d = Math.min(31, Math.max(1, parseInt(mDmy[1], 10)));
+      const mo = Math.min(12, Math.max(1, parseInt(mDmy[2], 10)));
+      const y = parseInt(mDmy[3], 10);
+      return new Date(y, mo - 1, d).getTime();
+    }
+    // 2. mm/yyyy or Tmm/yyyy
+    const mMy = s.match(/\bT?(\d{1,2})\s*[/\-._]\s*(199\d|20\d{2})\b/);
+    if (mMy) {
+      const mo = Math.min(12, Math.max(1, parseInt(mMy[1], 10)));
+      const y = parseInt(mMy[2], 10);
+      return new Date(y, mo - 1, 1).getTime();
+    }
+    // 3. Tmm/yy or mm/yy (e.g. 3/23, 10/24)
+    const mShort = s.match(/\bT?(\d{1,2})\s*[/\-._]\s*(2\d|1\d|0\d)\b/);
+    if (mShort) {
+      const mo = Math.min(12, Math.max(1, parseInt(mShort[1], 10)));
+      const y = 2000 + parseInt(mShort[2], 10);
+      return new Date(y, mo - 1, 1).getTime();
+    }
+    // 4. 4-digit year (e.g. 2021, 2022, 2023)
+    const yrs = (s.match(/\b(199\d|20\d{2})\b/g) || []).map(Number);
+    if (yrs.length) {
+      return new Date(Math.min(...yrs), 0, 1).getTime();
+    }
+    return Number.MAX_SAFE_INTEGER;
+  };
+
   const detectSpecialGroupTab = (tabName) => {
     const low = String(tabName || '').normalize('NFC').toLowerCase().trim();
     if (/đại\s*hội|\bđh\b/.test(low)) return 'ĐẠI HỘI';
@@ -12907,9 +12939,10 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
           name: origName,
           sheet_id: sheetId,
           term: 'KHUÔN MẪU',
-          termOrd: -1,
+          termOrd: -10,
           catIdx: -1,
           minTs: 0,
+          sortTs: 0,
         });
         continue;
       }
@@ -12953,6 +12986,7 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
       }
 
       termCounts[bestTerm] = (termCounts[bestTerm] || 0) + 1;
+      const nameTs = specialGroup ? extractDateTsFromTabName(origName) : Number.MAX_SAFE_INTEGER;
       classified.push({
         name: origName,
         sheet_id: sheetId,
@@ -12960,15 +12994,21 @@ document.getElementById('btnGsSortTabsByTerm')?.addEventListener('click', async 
         termOrd: TERM_ORDER[bestTerm] ?? 98,
         catIdx: reorgGetCategory(origName).idx,
         minTs,
+        sortTs: nameTs < Number.MAX_SAFE_INTEGER ? nameTs : minTs,
       });
     }
 
-    classified.sort((a, b) =>
-      (a.termOrd - b.termOrd)
-      || (a.catIdx - b.catIdx)
-      || (a.minTs - b.minTs)
-      || a.name.localeCompare(b.name, 'vi')
-    );
+    classified.sort((a, b) => {
+      if (a.termOrd !== b.termOrd) return a.termOrd - b.termOrd;
+      if (a.term === 'HS HỌP' || a.term === 'ĐẠI HỘI') {
+        return (a.sortTs - b.sortTs)
+          || (a.minTs - b.minTs)
+          || a.name.localeCompare(b.name, 'vi');
+      }
+      return (a.catIdx - b.catIdx)
+        || (a.minTs - b.minTs)
+        || a.name.localeCompare(b.name, 'vi');
+    });
 
     gsShowLoading(false);
     const summaryLines = Object.keys(TERM_ORDER)
