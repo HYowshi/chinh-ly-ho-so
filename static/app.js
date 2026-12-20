@@ -5564,6 +5564,20 @@ async function bulkImportFromSheetToBangke() {
   if (_dsPickBusy) return;
   if (currentMold !== 'bangke') return toast('Chức năng này dùng cho Bảng kê ĐVBQ!');
 
+  // Capture which major section (I / II / III...) the cursor is currently inside BEFORE modals steal focus!
+  let _targetBkSecRow = null;
+  const _bkBodyInit = document.getElementById('bkBody');
+  if (activeCursorEl && _bkBodyInit && _bkBodyInit.contains(activeCursorEl)) {
+    let probe = activeCursorEl.closest('tr');
+    while (probe) {
+      if (probe.classList.contains('group-row') && !probe.classList.contains('sub-group')) {
+        _targetBkSecRow = probe;
+        break;
+      }
+      probe = probe.previousElementSibling;
+    }
+  }
+
   let term = detectBangkeTermFromTitle();
   if (!term) {
     const inp = prompt('Không tìm thấy nhiệm kỳ (vd: 2020-2025) trên tiêu đề. Nhập nhiệm kỳ cần lấy:', '2020-2025');
@@ -5705,14 +5719,19 @@ async function bulkImportFromSheetToBangke() {
 
     recordSnapshot(true);
     const tbody = document.getElementById('bkBody');
-    let sec3Row = [...tbody.querySelectorAll('tr.group-row')].find(tr => {
-      const txt = String(tr.querySelector('[data-k="ten_dvbq"]')?.value || '').trim().toUpperCase();
-      return /^III\b/.test(txt);
-    });
+    let sec3Row = (_targetBkSecRow && tbody.contains(_targetBkSecRow))
+      ? _targetBkSecRow
+      : [...tbody.querySelectorAll('tr.group-row')].find(tr => {
+          const txt = String(tr.querySelector('[data-k="ten_dvbq"]')?.value || '').trim().toUpperCase();
+          return /^III\b/.test(txt);
+        });
     if (!sec3Row) {
       addBkRow({ is_group: true, group_level: 1, ten_dvbq: 'III. TÀI LIỆU ĐẢNG ỦY KHỐI DOANH NGHIỆP PHÁT HÀNH' }, false);
       sec3Row = tbody.lastElementChild;
     }
+    const secTitleRaw = String(sec3Row.querySelector('[data-k="ten_dvbq"]')?.value || '').trim();
+    const secLabelMatch = secTitleRaw.match(/^([IVXLC]+)\b/i);
+    const secLabel = secLabelMatch ? `Mục ${secLabelMatch[1].toUpperCase()}` : (secTitleRaw || 'Mục đã chọn');
 
     // Remove old/placeholder rows in Section III (if replaceSec3 is checked, remove all non-major-group rows under Section III)
     let cur = sec3Row.nextElementSibling;
@@ -5763,7 +5782,7 @@ async function bulkImportFromSheetToBangke() {
     if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
     saveLocal(true);
     recordSnapshot(true);
-    toast(`Đã nhập ${finalList.length} Tab ${isMatBook ? 'Mật ' : ''}(${term.label}) vào Mục III & tự đánh lại Số ĐVBQ!`);
+    toast(`Đã nhập ${finalList.length} Tab ${isMatBook ? 'Mật ' : ''}(${term.label}) vào ${secLabel} & tự đánh lại Số ĐVBQ!`);
   } catch (err) {
     dsHideLoading();
     closeModal('modalPickSheetDate');
