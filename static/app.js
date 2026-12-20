@@ -13058,15 +13058,6 @@ document.getElementById('btnGsDisconnect').onclick = () => {
   gsUpdateTopbarUI();
   toast('Đã ngắt kết nối Google Sheets');
 };
-document.querySelectorAll('#gsGuideDetails .gs-shot-img').forEach(img => {
-  img.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const wasZoomed = img.classList.contains('zoomed');
-    document.querySelectorAll('#gsGuideDetails .gs-shot-img.zoomed').forEach(z => z.classList.remove('zoomed'));
-    if (!wasZoomed) img.classList.add('zoomed');
-  });
-});
-
 document.querySelectorAll('#gsGuideDetails .gs-guide-tab').forEach(tabBtn => {
   tabBtn.addEventListener('click', () => {
     const key = tabBtn.dataset.guideTab;
