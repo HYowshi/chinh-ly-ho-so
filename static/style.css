@@ -4298,7 +4298,14 @@ body.col-resizing, body.col-resizing * {
     margin: 0 auto !important;
     table-layout: fixed !important;
     border-collapse: collapse !important;
-    border: 1pt solid #000 !important;
+    border: 0.75pt solid #000 !important;
+  }
+  .word-table thead {
+    display: table-header-group !important;
+  }
+  .word-table tr.col-num-row {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
   .word-table th, .word-table td {
     border: 0.75pt solid #000 !important;
@@ -4306,6 +4313,20 @@ body.col-resizing, body.col-resizing * {
     overflow-wrap: break-word !important;
     hyphens: none !important;
     overflow: hidden !important;
+  }
+  .word-table thead th.col-num-cell {
+    font-family: 'Times New Roman', Times, serif !important;
+    font-size: 11pt !important;
+    font-weight: 400 !important;
+    font-style: italic !important;
+    text-align: center !important;
+    vertical-align: middle !important;
+    line-height: 1.2 !important;
+    padding: 2px 3px !important;
+    border: 0.75pt solid #000 !important;
+    background: #fff !important;
+    color: #000 !important;
+    white-space: nowrap !important;
   }
   .word-table th .print-static-text {
     word-break: normal !important;
