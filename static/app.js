@@ -6002,13 +6002,48 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
   } else if (mold === 'bangke') {
     const tbody = document.getElementById('bkBody');
     if (!tbody) return;
-    while (tbody.lastElementChild && !tbody.lastElementChild.classList.contains('group-row')) {
-      const tr = tbody.lastElementChild;
-      const hasVal = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '');
-      if (!hasVal) tr.remove();
-      else break;
+    // Find the section (I / II / III...) containing _datePickTargetEl so items land right where the user clicked!
+    let anchorRow = null;
+    if (_datePickTargetEl && tbody.contains(_datePickTargetEl)) {
+      let probe = _datePickTargetEl.closest('tr');
+      let secRow = null;
+      while (probe) {
+        if (probe.classList.contains('group-row') && !probe.classList.contains('sub-group')) {
+          secRow = probe;
+          break;
+        }
+        probe = probe.previousElementSibling;
+      }
+      if (secRow) {
+        // Walk to the last row inside this section (before the next major group-row)
+        let cur = secRow;
+        while (cur.nextElementSibling && !(cur.nextElementSibling.classList.contains('group-row') && !cur.nextElementSibling.classList.contains('sub-group'))) {
+          cur = cur.nextElementSibling;
+        }
+        // Trim trailing blank placeholder rows inside THIS section
+        while (cur !== secRow && !cur.classList.contains('group-row')) {
+          const hasVal = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => String(cur.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '');
+          if (!hasVal) {
+            const prev = cur.previousElementSibling;
+            cur.remove();
+            cur = prev;
+          } else {
+            break;
+          }
+        }
+        anchorRow = cur;
+      }
+    }
+    if (!anchorRow) {
+      while (tbody.lastElementChild && !tbody.lastElementChild.classList.contains('group-row')) {
+        const tr = tbody.lastElementChild;
+        const hasVal = ['ten_dvbq', 'ngay', 'so_to', 'so_hop', 'ghi_chu'].some(k => String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '');
+        if (!hasVal) tr.remove();
+        else break;
+      }
     }
     const frag = document.createDocumentFragment();
+    let lastAdded = null;
     chunkItems.forEach(item => {
       addBkRow({
         _src_tab: item.tabName,
@@ -6022,9 +6057,22 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
         ghi_chu: item.ghi_chu,
       }, false, frag);
       const tr = frag.lastElementChild;
-      if (tr) newlyInsertedRows.push({ tr, minTs: item.minTs });
+      if (tr) {
+        newlyInsertedRows.push({ tr, minTs: item.minTs });
+        lastAdded = tr;
+      }
     });
-    tbody.appendChild(frag);
+    if (anchorRow) {
+      let cursor = anchorRow;
+      while (frag.firstChild) {
+        const node = frag.firstChild;
+        cursor.insertAdjacentElement('afterend', node);
+        cursor = node;
+      }
+      if (lastAdded) _datePickTargetEl = lastAdded;
+    } else {
+      tbody.appendChild(frag);
+    }
     renumberBkDvbq();
     batchAutoResize(tbody);
     checkDuplicates('bangke');
