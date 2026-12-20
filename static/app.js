@@ -6970,6 +6970,7 @@ function applyOrientationUI(mold = currentMold) {
   const sheet = document.getElementById(`sheet-${mold}`);
   if (sheet) {
     sheet.classList.toggle('paper-landscape', isLand);
+    sheet.classList.toggle('paper-portrait', !isLand);
     if (pKey === 'A4') {
       sheet.style.width = '';
       sheet.style.minHeight = '';
