@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261220t" />
+  <link rel="stylesheet" href="/static/style.css?v=20261220u" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -764,28 +764,48 @@
   </main>
 
   <!-- WORD-STYLE FLOATING FIND & REPLACE BAR (Ctrl+F / Ctrl+H) -->
-  <div id="findBar" class="find-bar hidden">
+  <div id="findBar" class="find-bar hidden" role="search" aria-label="Tìm kiếm và thay thế">
     <div class="find-row">
       <div class="find-input-wrap">
-        <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text" id="findInput" placeholder="Tìm kiếm trong trang... (Enter)" />
+        <svg class="ic-sm find-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="findInput" placeholder="Tìm kiếm trong bảng... (không cần dấu)" autocomplete="off" spellcheck="false" />
+        <button type="button" class="find-clear-btn hidden" id="btnClearFindQuery" title="Xóa từ khóa">×</button>
         <span id="findCount" class="find-count">0/0</span>
       </div>
-      <button type="button" class="fbtn" id="btnFindPrev" title="Kết quả trước (Shift+Enter)">▲</button>
-      <button type="button" class="fbtn" id="btnFindNext" title="Kết quả tiếp (Enter)">▼</button>
-      <button type="button" class="fbtn" id="btnToggleReplace" title="Mở/Đóng Thay thế (Ctrl+H)">⇄</button>
-      <button type="button" class="fbtn" id="btnCloseFind" title="Đóng (Esc)">✕</button>
+      <button type="button" class="fbtn" id="btnFindPrev" title="Kết quả trước (Shift+Enter)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+      </button>
+      <button type="button" class="fbtn" id="btnFindNext" title="Kết quả tiếp (Enter)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <button type="button" class="fbtn" id="btnToggleReplace" title="Mở/Đóng Thay thế (Ctrl+H)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>
+      </button>
+      <button type="button" class="fbtn fbtn-close" id="btnCloseFind" title="Đóng (Esc)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
     <div id="replaceRow" class="find-row hidden" style="margin-top:6px">
       <div class="find-input-wrap">
-        <input type="text" id="replaceInput" placeholder="Thay thế bằng..." />
+        <input type="text" id="replaceInput" placeholder="Thay thế bằng... (Enter: Thay · Ctrl+Enter: Tất cả)" autocomplete="off" spellcheck="false" />
       </div>
-      <button type="button" class="btn btn-sm btn-outline" id="btnReplaceOne">Thay</button>
-      <button type="button" class="btn btn-sm btn-primary" id="btnReplaceAll">Thay tất cả</button>
+      <button type="button" class="btn btn-sm btn-outline" id="btnReplaceOne" title="Thay kết quả đang chọn (Enter)">Thay</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btnReplaceAll" title="Thay tất cả kết quả (Ctrl+Enter)">Thay tất cả</button>
     </div>
     <div class="find-opts">
-      <label class="chk" style="font-size:11.5px"><input type="checkbox" id="chkFindCase" /> Phân biệt HOA/thường (Aa)</label>
-      <label class="chk" style="font-size:11.5px"><input type="checkbox" id="chkFindWord" /> Khớp nguyên từ</label>
+      <label class="find-opt-pill" title="Tìm không phân biệt dấu tiếng Việt (vd: 'quyet dinh' khớp 'QUYẾT ĐỊNH')">
+        <input type="checkbox" id="chkFindNoAccent" checked />
+        <span>Bỏ dấu</span>
+      </label>
+      <label class="find-opt-pill" title="Phân biệt chữ HOA / thường">
+        <input type="checkbox" id="chkFindCase" />
+        <span>HOA/thường</span>
+      </label>
+      <label class="find-opt-pill" title="Khớp nguyên từ (hỗ trợ đầy đủ tiếng Việt có dấu)">
+        <input type="checkbox" id="chkFindWord" />
+        <span>Nguyên từ</span>
+      </label>
+      <span id="findMetaHint" class="find-meta-hint"></span>
     </div>
   </div>
 
@@ -1991,6 +2011,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261220s"></script>
+  <script src="/static/app.js?v=20261220u"></script>
 </body>
 </html>

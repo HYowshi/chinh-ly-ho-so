@@ -10527,17 +10527,69 @@ document.querySelectorAll('.title-input, .bia-input, .bia-inline').forEach(el =>
 // ---- Word-Style Find & Replace Engine (Ctrl+F / Ctrl+H) ----
 const findState = { matches: [], activeIdx: -1 };
 
-function buildFindRegex(query) {
+function foldTextWithMap(str, foldAccent) {
+  const src = String(str ?? '');
+  if (!foldAccent) {
+    const map = new Array(src.length + 1);
+    for (let i = 0; i <= src.length; i++) map[i] = i;
+    return { text: src, map };
+  }
+  let out = '';
+  const map = [0];
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === 'đ') {
+      out += 'd';
+      map.push(i + 1);
+      continue;
+    }
+    if (ch === 'Đ') {
+      out += 'D';
+      map.push(i + 1);
+      continue;
+    }
+    const stripped = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!stripped) {
+      // Combining mark attached to previous base char: advance previous end index
+      map[map.length - 1] = i + 1;
+      continue;
+    }
+    for (let k = 0; k < stripped.length; k++) {
+      out += stripped[k];
+      map.push(i + 1);
+    }
+  }
+  return { text: out, map };
+}
+
+function buildFindRegex(query, foldAccent = false) {
   if (!query) return null;
-  const cleanQ = stripBreakProtectChars(query);
+  let cleanQ = stripBreakProtectChars(query);
+  if (foldAccent) {
+    cleanQ = cleanQ.replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  if (!cleanQ) return null;
   const escaped = cleanQ
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     .replace(/ /g, '[ \\u00A0]')
     .replace(/-/g, '[-\\u2011]')
     .replace(/\//g, '/\\u2060?');
-  const pat = document.getElementById('chkFindWord').checked ? `\\b${escaped}\\b` : escaped;
-  const flags = document.getElementById('chkFindCase').checked ? 'g' : 'gi';
-  return new RegExp(pat, flags);
+  const wholeWord = Boolean(document.getElementById('chkFindWord')?.checked);
+  const caseSens = Boolean(document.getElementById('chkFindCase')?.checked);
+  const pat = wholeWord ? `(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])` : escaped;
+  const flags = (caseSens ? 'gu' : 'giu');
+  try {
+    return new RegExp(pat, flags);
+  } catch (_) {
+    return new RegExp(escaped, caseSens ? 'g' : 'gi');
+  }
+}
+
+function isFieldVisibleInSheet(el) {
+  if (!el || el.disabled || el.readOnly) return false;
+  const tr = el.closest('tr');
+  if (tr && (tr.classList.contains('hidden') || tr.style.display === 'none')) return false;
+  return el.offsetParent !== null;
 }
 
 function clearFindHighlights() {
@@ -10546,25 +10598,58 @@ function clearFindHighlights() {
   });
 }
 
+function updateFindCountUI(hasQuery) {
+  const cntEl = document.getElementById('findCount');
+  const metaEl = document.getElementById('findMetaHint');
+  const clearBtn = document.getElementById('btnClearFindQuery');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !hasQuery);
+  if (!cntEl) return;
+  const total = findState.matches.length;
+  cntEl.classList.remove('is-found', 'is-empty');
+  if (!hasQuery) {
+    cntEl.textContent = '0/0';
+    if (metaEl) metaEl.textContent = '';
+    return;
+  }
+  if (!total) {
+    cntEl.textContent = '0/0';
+    cntEl.classList.add('is-empty');
+    if (metaEl) metaEl.textContent = 'Không tìm thấy';
+    return;
+  }
+  cntEl.classList.add('is-found');
+  cntEl.textContent = `${findState.activeIdx + 1}/${total}`;
+  if (metaEl) {
+    const uniqCells = new Set(findState.matches.map(m => m.el)).size;
+    metaEl.textContent = `${uniqCells} ô`;
+  }
+}
+
 function runFind(keepIdx = false) {
   clearFindHighlights();
-  const q = document.getElementById('findInput').value;
-  const rx = buildFindRegex(q);
+  const q = document.getElementById('findInput')?.value || '';
+  const foldAccent = Boolean(document.getElementById('chkFindNoAccent')?.checked);
+  const rx = buildFindRegex(q, foldAccent);
   const sheet = document.getElementById(`sheet-${currentMold}`);
   findState.matches = [];
   if (!rx || !sheet) {
     findState.activeIdx = -1;
-    document.getElementById('findCount').textContent = '0/0';
+    updateFindCountUI(Boolean(q));
     return;
   }
 
   const fields = [...sheet.querySelectorAll('textarea, input[type="text"], input:not([type])')];
   fields.forEach(el => {
-    const val = el.value || '';
+    if (!isFieldVisibleInSheet(el)) return;
+    const rawVal = el.value || '';
+    if (!rawVal) return;
+    const folded = foldTextWithMap(rawVal, foldAccent);
     rx.lastIndex = 0;
     let m;
-    while ((m = rx.exec(val)) !== null) {
-      findState.matches.push({ el, start: m.index, end: m.index + m[0].length });
+    while ((m = rx.exec(folded.text)) !== null) {
+      const origStart = folded.map[m.index] ?? m.index;
+      const origEnd = folded.map[m.index + m[0].length] ?? (m.index + m[0].length);
+      findState.matches.push({ el, start: origStart, end: origEnd });
       el.classList.add('find-match');
       if (m[0].length === 0) rx.lastIndex++;
     }
@@ -10572,7 +10657,7 @@ function runFind(keepIdx = false) {
 
   if (!findState.matches.length) {
     findState.activeIdx = -1;
-    document.getElementById('findCount').textContent = '0/0';
+    updateFindCountUI(true);
     return;
   }
   if (!keepIdx || findState.activeIdx < 0 || findState.activeIdx >= findState.matches.length) {
@@ -10582,23 +10667,29 @@ function runFind(keepIdx = false) {
 }
 
 function focusFindMatch(idx, stealFocus = false) {
-  if (!findState.matches.length) return;
+  if (!findState.matches.length) {
+    updateFindCountUI(Boolean(document.getElementById('findInput')?.value));
+    return;
+  }
   findState.activeIdx = (idx + findState.matches.length) % findState.matches.length;
   document.querySelectorAll('.find-match-active').forEach(el => el.classList.remove('find-match-active'));
   const hit = findState.matches[findState.activeIdx];
   hit.el.classList.add('find-match-active');
   hit.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  document.getElementById('findCount').textContent = `${findState.activeIdx + 1}/${findState.matches.length}`;
+  updateFindCountUI(true);
   if (stealFocus) {
     hit.el.focus();
-    hit.el.setSelectionRange(hit.start, hit.end);
+    try { hit.el.setSelectionRange(hit.start, hit.end); } catch (_) {}
   }
 }
 
 function openFindBar(showReplace = false) {
   const bar = document.getElementById('findBar');
+  if (!bar) return;
   bar.classList.remove('hidden');
-  document.getElementById('replaceRow').classList.toggle('hidden', !showReplace);
+  document.getElementById('replaceRow')?.classList.toggle('hidden', !showReplace);
+  document.getElementById('btnFind')?.classList.add('strip-active');
+  document.getElementById('btnToggleReplace')?.classList.toggle('active', showReplace);
   const inp = document.getElementById('findInput');
   // Pre-fill with currently selected text if any
   const selTxt = stripBreakProtectChars(window.getSelection?.()?.toString?.() || '');
@@ -10609,19 +10700,78 @@ function openFindBar(showReplace = false) {
 }
 
 function closeFindBar() {
-  document.getElementById('findBar').classList.add('hidden');
+  document.getElementById('findBar')?.classList.add('hidden');
+  document.getElementById('btnFind')?.classList.remove('strip-active');
+  document.getElementById('btnToggleReplace')?.classList.remove('active');
   clearFindHighlights();
   findState.matches = [];
   findState.activeIdx = -1;
 }
 
+function doReplaceOne() {
+  if (!findState.matches.length || findState.activeIdx < 0) {
+    return toast('Không có kết quả để thay thế');
+  }
+  recordSnapshot(true);
+  const hit = findState.matches[findState.activeIdx];
+  const rep = document.getElementById('replaceInput').value;
+  const v = hit.el.value;
+  const replaced = v.slice(0, hit.start) + rep + v.slice(hit.end);
+  hit.el.value = PROTECT_BREAK_KEYS.has(hit.el.dataset?.k) ? protectVietnameseTextBreaks(replaced) : replaced;
+  if (hit.el.tagName === 'TEXTAREA') autoResize(hit.el);
+  hit.el.dispatchEvent(new Event('input', { bubbles: true }));
+  saveLocal(true);
+  recordSnapshot(true);
+  runFind(true);
+}
+
+function doReplaceAll() {
+  if (!findState.matches.length) return toast('Không có kết quả để thay thế');
+  recordSnapshot(true);
+  const rep = document.getElementById('replaceInput').value;
+  const total = findState.matches.length;
+  // Group exact spans per element and replace back-to-front (safe for $, $&, $1 & Vietnamese accents!)
+  const spansByEl = new Map();
+  findState.matches.forEach(m => {
+    if (!spansByEl.has(m.el)) spansByEl.set(m.el, []);
+    spansByEl.get(m.el).push({ start: m.start, end: m.end });
+  });
+  spansByEl.forEach((spans, el) => {
+    spans.sort((a, b) => b.start - a.start);
+    let val = el.value;
+    let lastStart = Infinity;
+    for (const sp of spans) {
+      if (sp.end > lastStart) continue; // skip overlapping safety
+      val = val.slice(0, sp.start) + rep + val.slice(sp.end);
+      lastStart = sp.start;
+    }
+    el.value = PROTECT_BREAK_KEYS.has(el.dataset?.k) ? protectVietnameseTextBreaks(val) : val;
+    if (el.tagName === 'TEXTAREA') autoResize(el);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  saveLocal(true);
+  recordSnapshot(true);
+  runFind(false);
+  toast(`Đã thay thế ${total} vị trí trong ${spansByEl.size} ô (Ctrl+Z để hoàn tác)!`);
+}
+
 document.getElementById('btnFind').onclick = () => openFindBar(false);
 document.getElementById('btnCloseFind').onclick = closeFindBar;
+document.getElementById('btnClearFindQuery')?.addEventListener('click', () => {
+  const inp = document.getElementById('findInput');
+  if (!inp) return;
+  inp.value = '';
+  inp.focus();
+  runFind(false);
+});
 document.getElementById('btnToggleReplace').onclick = () => {
-  document.getElementById('replaceRow').classList.toggle('hidden');
-  document.getElementById('replaceInput').focus();
+  const row = document.getElementById('replaceRow');
+  const isNowOpen = row.classList.toggle('hidden') === false;
+  document.getElementById('btnToggleReplace')?.classList.toggle('active', isNowOpen);
+  if (isNowOpen) document.getElementById('replaceInput').focus();
 };
 document.getElementById('findInput').oninput = () => runFind(false);
+document.getElementById('chkFindNoAccent')?.addEventListener('change', () => runFind(false));
 document.getElementById('chkFindCase').onchange = () => runFind(false);
 document.getElementById('chkFindWord').onchange = () => runFind(false);
 document.getElementById('btnFindNext').onclick = () => focusFindMatch(findState.activeIdx + 1, false);
@@ -10637,44 +10787,30 @@ document.getElementById('findInput').onkeydown = (e) => {
   }
 };
 document.getElementById('replaceInput').onkeydown = (e) => {
-  if (e.key === 'Escape') closeFindBar();
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (e.ctrlKey) doReplaceAll();
+    else doReplaceOne();
+  } else if (e.key === 'Escape') {
+    closeFindBar();
+  }
 };
 
-document.getElementById('btnReplaceOne').onclick = () => {
-  if (!findState.matches.length || findState.activeIdx < 0) return toast('Không có kết quả để thay thế');
-  recordSnapshot(true);
-  const hit = findState.matches[findState.activeIdx];
-  const rep = document.getElementById('replaceInput').value;
-  const v = hit.el.value;
-  const replaced = v.slice(0, hit.start) + rep + v.slice(hit.end);
-  hit.el.value = PROTECT_BREAK_KEYS.has(hit.el.dataset?.k) ? protectVietnameseTextBreaks(replaced) : replaced;
-  if (hit.el.tagName === 'TEXTAREA') autoResize(hit.el);
-  saveLocal(true);
-  recordSnapshot(true);
-  runFind(true);
-};
-
-document.getElementById('btnReplaceAll').onclick = () => {
-  const q = document.getElementById('findInput').value;
-  const rx = buildFindRegex(q);
-  if (!rx || !findState.matches.length) return toast('Không có kết quả để thay thế');
-  recordSnapshot(true);
-  const rep = document.getElementById('replaceInput').value;
-  const total = findState.matches.length;
-  const uniqEls = new Set(findState.matches.map(m => m.el));
-  uniqEls.forEach(el => {
-    const replaced = el.value.replace(rx, rep);
-    el.value = PROTECT_BREAK_KEYS.has(el.dataset?.k) ? protectVietnameseTextBreaks(replaced) : replaced;
-    if (el.tagName === 'TEXTAREA') autoResize(el);
-  });
-  saveLocal(true);
-  recordSnapshot(true);
-  runFind(false);
-  toast(`Đã thay thế tất cả ${total} vị trí (Ctrl+Z để hoàn tác)!`);
-};
+document.getElementById('btnReplaceOne').onclick = doReplaceOne;
+document.getElementById('btnReplaceAll').onclick = doReplaceAll;
 
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+    const gsModal = document.getElementById('modalGSheets');
+    if (gsModal && !gsModal.classList.contains('hidden')) {
+      const gsSearch = document.getElementById('inpGsTabSearch');
+      if (gsSearch && gsSearch.offsetParent !== null) {
+        e.preventDefault();
+        gsSearch.focus();
+        gsSearch.select();
+        return;
+      }
+    }
     e.preventDefault();
     openFindBar(false);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'h') {
