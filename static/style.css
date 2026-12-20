@@ -5341,6 +5341,8 @@ body.col-resizing, body.col-resizing * {
   display: flex;
   flex-direction: column;
   max-height: 86vh;
+  padding: 0 !important;
+  overflow: hidden;
 }
 .bulk-cat-toolbar {
   display: flex;
@@ -5604,9 +5606,25 @@ body.col-resizing, body.col-resizing * {
 .bp-studio-box {
   max-width: 740px !important;
   width: 93vw;
-  overflow-x: hidden;
+  padding: 0 !important;
+  overflow: hidden;
   border-radius: 14px !important;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18) !important;
+}
+#modalBatchPrintMlvb .ds-foot {
+  margin-top: 0 !important;
+  border-top: 1px solid #e2e8f0;
+  padding: 12px 18px !important;
+}
+#modalBatchPrintMlvb .bp-step-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+#modalBatchPrintMlvb .bp-step-pane.hidden {
+  display: none !important;
 }
 .bp-ps-wrap {
   border-bottom: 1px solid #dbeafe;
