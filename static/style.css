@@ -3009,6 +3009,28 @@ body.is-selecting-cells {
 }
 .gs-head-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .gs-head-actions .btn { height: 30px; border-radius: 7px; font-weight: 600; background: #fff; }
+.gs-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.gs-refresh-btn .gs-refresh-ico { flex-shrink: 0; }
+.gs-refresh-btn.is-loading {
+  opacity: 0.85;
+  color: #15803d !important;
+  border-color: #86efac !important;
+  background: #f0fdf4 !important;
+  cursor: wait;
+}
+.gs-refresh-btn.is-loading .gs-refresh-ico {
+  animation: gsRefreshSpin 0.75s linear infinite;
+}
+@keyframes gsRefreshSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 
 .gs-picker-card {
   padding: 13px 14px;

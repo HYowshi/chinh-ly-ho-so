@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261220l" />
+  <link rel="stylesheet" href="/static/style.css?v=20261220m" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1148,7 +1148,10 @@
             </div>
             <div class="gs-head-actions">
               <button type="button" class="btn btn-outline btn-xs" id="btnGsCopyInvite" title="Copy link có gắn sẵn kết nối để gửi đồng nghiệp vào nhập chung">🔗 Mời nhóm</button>
-              <button type="button" class="btn btn-outline btn-xs" id="btnGsRefreshTabs" title="Làm mới danh sách Tab & màu mới nhất">↻ Làm mới</button>
+              <button type="button" class="btn btn-outline btn-xs gs-refresh-btn" id="btnGsRefreshTabs" title="Làm mới danh sách Tab &amp; màu mới nhất">
+                <svg class="gs-refresh-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                <span class="gs-refresh-lbl">Làm mới</span>
+              </button>
             </div>
           </div>
 
@@ -2014,6 +2017,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261220k"></script>
+  <script src="/static/app.js?v=20261220m"></script>
 </body>
 </html>

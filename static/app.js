@@ -11000,6 +11000,7 @@ async function gsCallDirectBrowser(body) {
 }
 
 let _gsListSheetsInFlight = null;
+let _gsRefreshSheetsInFlight = null;
 
 async function gsCallProxyOnce(body) {
   const res = await fetch('/api/gsheets_proxy', {
@@ -11364,8 +11365,12 @@ async function gsCallApi(body) {
   if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
   const action = body?.action || '';
   const isListSheets = action === 'list_sheets' && !body.refresh;
+  const isRefreshSheets = action === 'list_sheets' && Boolean(body.refresh);
   if (isListSheets && _gsListSheetsInFlight) {
     return _gsListSheetsInFlight;
+  }
+  if (isRefreshSheets && _gsRefreshSheetsInFlight) {
+    return _gsRefreshSheetsInFlight;
   }
 
   const run = async () => {
@@ -11396,6 +11401,10 @@ async function gsCallApi(body) {
   if (isListSheets) {
     _gsListSheetsInFlight = run().finally(() => { _gsListSheetsInFlight = null; });
     return _gsListSheetsInFlight;
+  }
+  if (isRefreshSheets) {
+    _gsRefreshSheetsInFlight = run().finally(() => { _gsRefreshSheetsInFlight = null; });
+    return _gsRefreshSheetsInFlight;
   }
   return run();
 }
@@ -12234,7 +12243,127 @@ document.getElementById('inpGsUser').onchange = (e) => {
   gsSaveConfig();
   gsUpdateUserPill();
 };
-document.getElementById('btnGsRefreshTabs').onclick = () => gsConnect(false, true);
+function gsSetRefreshBtnLoading(isLoading) {
+  const btn = document.getElementById('btnGsRefreshTabs');
+  if (!btn) return;
+  btn.disabled = isLoading;
+  btn.classList.toggle('is-loading', isLoading);
+  const lbl = btn.querySelector('.gs-refresh-lbl');
+  if (lbl) lbl.textContent = isLoading ? 'Đang làm mới...' : 'Làm mới';
+}
+
+function gsDiffSheets(prevList, nextList) {
+  const prev = Array.isArray(prevList) ? prevList : [];
+  const next = Array.isArray(nextList) ? nextList : [];
+  const prevMap = new Map();
+  prev.forEach(s => prevMap.set(s.name, s));
+  const nextMap = new Map();
+  next.forEach(s => nextMap.set(s.name, s));
+
+  let added = 0;
+  let removed = 0;
+  let changed = 0;
+  let orderChanged = prev.length !== next.length;
+
+  for (let i = 0; i < next.length; i++) {
+    const n = next[i];
+    const p = prevMap.get(n.name);
+    if (!p) {
+      added++;
+      continue;
+    }
+    if (!orderChanged && prev[i]?.name !== n.name) orderChanged = true;
+    const sameMeta =
+      gsNormHex(p.tab_color) === gsNormHex(n.tab_color) &&
+      (p.mold || '') === (n.mold || '') &&
+      (p.row_count ?? -1) === (n.row_count ?? -1) &&
+      (p.version || 0) === (n.version || 0);
+    if (!sameMeta) changed++;
+  }
+  for (const p of prev) {
+    if (!nextMap.has(p.name)) removed++;
+  }
+  return { added, removed, changed, orderChanged, hasAny: (added + removed + changed) > 0 || orderChanged };
+}
+
+async function gsRefreshTabsNow() {
+  if (!gsState.url) {
+    toast('Chưa kết nối Google Sheets!');
+    return false;
+  }
+  if (_gsRefreshSheetsInFlight) return _gsRefreshSheetsInFlight;
+
+  const listEl = document.getElementById('gsTabList');
+  const prevScrollTop = listEl ? listEl.scrollTop : 0;
+  const prevSheets = gsState.sheets || [];
+  const prevName = gsState.spreadsheetName || '';
+  const t0 = performance.now();
+
+  gsSetRefreshBtnLoading(true);
+  gsSetStatus(`Đang làm mới danh sách (${prevSheets.length} Tab)...`, '');
+
+  try {
+    const data = await gsCallApi({
+      action: 'list_sheets',
+      refresh: true,
+      spreadsheet_id: gsState.spreadsheetId || '',
+    });
+    const nextSheets = data.sheets || [];
+    const nextName = data.spreadsheet_name || prevName || 'Google Sheets';
+    const nextUrl = data.spreadsheet_url || gsState.spreadsheetUrl || '#';
+    const diff = gsDiffSheets(prevSheets, nextSheets);
+    const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
+
+    gsState.connected = true;
+    gsState.spreadsheetName = nextName;
+    gsState.spreadsheetUrl = nextUrl;
+    gsSyncCapabilitiesFromResponse(data);
+    updateDateSheetApiTipUI();
+    gsState.sheets = nextSheets;
+
+    // Only clear summary cache AFTER a successful fresh response
+    if (diff.hasAny) gsClearTabSummaryCache();
+
+    gsSaveConfig();
+    gsSaveTabsCache(gsState.url, nextName, nextUrl, nextSheets);
+    gsRememberLink(gsState.url, nextName);
+
+    const nameEl = document.getElementById('gsSpreadName');
+    const linkEl = document.getElementById('gsSpreadLink');
+    if (nameEl) nameEl.textContent = nextName;
+    if (linkEl) linkEl.href = nextUrl;
+    gsUpdateUserPill();
+
+    // Skip DOM rebuild when nothing changed -> instant & flicker-free
+    if (diff.hasAny || nextName !== prevName) {
+      gsRenderSheetOptions();
+      if (listEl) listEl.scrollTop = prevScrollTop;
+    }
+    gsUpdateTopbarUI();
+
+    const parts = [];
+    if (diff.added) parts.push(`+${diff.added} mới`);
+    if (diff.removed) parts.push(`-${diff.removed} xóa`);
+    if (diff.changed) parts.push(`${diff.changed} cập nhật`);
+    if (!parts.length && diff.orderChanged) parts.push('đổi thứ tự');
+    const detail = parts.length ? parts.join(', ') : 'không đổi';
+
+    gsSetStatus(`Đã kết nối (${nextSheets.length} Tab · ${elapsedSec}s)`, 'ok');
+    toast(diff.hasAny
+      ? `Đã làm mới ${nextSheets.length} Tab (${detail} · ${elapsedSec}s)`
+      : `Danh sách đã mới nhất (${nextSheets.length} Tab · ${elapsedSec}s)`);
+    return true;
+  } catch (err) {
+    const elapsedSec = ((performance.now() - t0) / 1000).toFixed(1);
+    gsSetStatus(`Làm mới thất bại (${elapsedSec}s) · đang giữ danh sách cũ (${prevSheets.length} Tab)`, 'err');
+    toast('Làm mới thất bại: ' + (err?.message || 'Lỗi mạng'));
+    return false;
+  } finally {
+    gsSetRefreshBtnLoading(false);
+  }
+}
+
+document.getElementById('btnGsRefreshTabs').onclick = () => gsRefreshTabsNow();
 document.getElementById('btnGsLoadTab').onclick = () => {
   const name = document.getElementById('selGsSheet').value;
   gsLoadActiveSheet(name, false);
