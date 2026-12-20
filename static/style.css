@@ -4303,12 +4303,20 @@ body.col-resizing, body.col-resizing * {
   .word-table thead {
     display: table-header-group !important;
   }
+  .word-table th[data-col-idx] {
+    position: static !important;
+  }
+  .word-table thead tr {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
   .word-table th, .word-table td {
     border: 1px solid #000 !important;
     word-break: normal !important;
     overflow-wrap: break-word !important;
     hyphens: none !important;
-    overflow: hidden !important;
+    overflow: visible !important;
+    position: static !important;
   }
   .word-table thead th.col-num-cell {
     font-family: 'Times New Roman', Times, serif !important;
@@ -4323,6 +4331,8 @@ body.col-resizing, body.col-resizing * {
     background: #fff !important;
     color: #000 !important;
     white-space: nowrap !important;
+    position: static !important;
+    overflow: visible !important;
   }
   .word-table th .print-static-text {
     word-break: normal !important;
@@ -4343,7 +4353,7 @@ body.col-resizing, body.col-resizing * {
     overflow-wrap: break-word !important;
   }
   .word-table thead { display: table-header-group; }
-  .word-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .word-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
   .bia-inline.print-static-text {
     display: inline !important;
     width: auto !important;
