@@ -3035,11 +3035,46 @@ function renderTitles(sheetId, titlesArr, defaults) {
   });
 }
 
+function normalizeDropdownValue(key, rawVal) {
+  const s = String(rawVal ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  if (key === 'ban_goc_chinh') {
+    if (low === 'bản gốc' || low === 'ban goc' || low === 'bg' || low === 'gốc' || low === 'goc') return 'Bản gốc';
+    if (low === 'bản chính' || low === 'ban chinh' || low === 'bc' || low === 'chính' || low === 'chinh') return 'Bản chính';
+    return s;
+  }
+  if (key === 'ban_sao') {
+    if (low === 'bản sao' || low === 'ban sao' || low === 'bs' || low === 'sao') return 'Bản sao';
+    return s;
+  }
+  if (key === 'do_mat') {
+    if (low === 'mật' || low === 'mat' || low === 'm') return 'Mật';
+    if (low === 'tối mật' || low === 'toi mat' || low === 'tm') return 'Tối Mật';
+    if (low === 'tuyệt mật' || low === 'tuyet mat') return 'Tuyệt Mật';
+    return s;
+  }
+  if (key === 'ghi_chu') {
+    if (low === 'chưa đóng dấu' || low === 'chua dong dau') return 'Chưa đóng dấu';
+    if (low === 'chưa ký' || low === 'chua ky') return 'Chưa ký';
+    if (low === 'khỏa' || low === 'khoa') return 'Khỏa';
+    if (low === 'photo') return 'Photo';
+    return s;
+  }
+  return s;
+}
+
 // ---- Collect / Restore Payload ----
 function collectPayload(mold = currentMold) {
   if (mold === 'mlvb') {
     const titles = collectTitles('sheet-mlvb');
-    const rows = [...document.querySelectorAll('#mlvbBody tr')].map(readMlvbRow);
+    const rows = [...document.querySelectorAll('#mlvbBody tr')].map(tr => {
+      const r = readMlvbRow(tr);
+      ['ban_goc_chinh', 'ban_sao', 'do_mat', 'ghi_chu'].forEach(k => {
+        if (r[k] !== undefined && r[k] !== '') r[k] = normalizeDropdownValue(k, r[k]);
+      });
+      return r;
+    });
     return {
       titles,
       columns: JSON.parse(JSON.stringify(tableColumns.mlvb)),
