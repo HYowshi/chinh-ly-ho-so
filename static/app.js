@@ -6097,9 +6097,22 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   } else {
     alive.sort((a, b) => a.minTs - b.minTs);
   }
+  // Anchor in-place BEFORE detaching so sorting keeps rows inside their exact section (I / II / III)!
+  const domOrder = [...tbody.children];
+  let firstIdx = Infinity;
+  alive.forEach(x => {
+    const idx = domOrder.indexOf(x.tr);
+    if (idx >= 0 && idx < firstIdx) firstIdx = idx;
+  });
+  const anchorNode = firstIdx < domOrder.length ? domOrder[firstIdx] : null;
+  const marker = document.createComment('ds-sort-anchor');
+  if (anchorNode) tbody.insertBefore(marker, anchorNode);
+  else tbody.appendChild(marker);
+
   const frag = document.createDocumentFragment();
   alive.forEach(x => frag.appendChild(x.tr));
-  tbody.appendChild(frag);
+  tbody.insertBefore(frag, marker);
+  marker.remove();
   if (mold === 'mlhs') renumberMlhsSoHoSo();
   else if (mold === 'bangke') renumberBkDvbq();
 }
