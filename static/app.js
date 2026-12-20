@@ -11270,7 +11270,10 @@ async function gsCallDirectBrowser(body) {
 }
 
 let _gsListSheetsInFlight = null;
+let _gsListSheetsInFlightUrl = '';
 let _gsRefreshSheetsInFlight = null;
+let _gsRefreshSheetsInFlightUrl = '';
+let _gsConnectSeq = 0;
 
 async function gsCallProxyOnce(body) {
   const res = await fetch('/api/gsheets_proxy', {
@@ -11634,12 +11637,13 @@ async function gsFetchTabsSummaryBatch(tabs, optsOrOnProgress = null, legacyOpts
 async function gsCallApi(body) {
   if (!gsState.url) throw new Error('Chưa nhập link Google Apps Script!');
   const action = body?.action || '';
+  const reqUrl = gsState.url;
   const isListSheets = action === 'list_sheets' && !body.refresh;
   const isRefreshSheets = action === 'list_sheets' && Boolean(body.refresh);
-  if (isListSheets && _gsListSheetsInFlight) {
+  if (isListSheets && _gsListSheetsInFlight && _gsListSheetsInFlightUrl === reqUrl) {
     return _gsListSheetsInFlight;
   }
-  if (isRefreshSheets && _gsRefreshSheetsInFlight) {
+  if (isRefreshSheets && _gsRefreshSheetsInFlight && _gsRefreshSheetsInFlightUrl === reqUrl) {
     return _gsRefreshSheetsInFlight;
   }
 
@@ -11669,11 +11673,23 @@ async function gsCallApi(body) {
   };
 
   if (isListSheets) {
-    _gsListSheetsInFlight = run().finally(() => { _gsListSheetsInFlight = null; });
+    _gsListSheetsInFlightUrl = reqUrl;
+    _gsListSheetsInFlight = run().finally(() => {
+      if (_gsListSheetsInFlightUrl === reqUrl) {
+        _gsListSheetsInFlight = null;
+        _gsListSheetsInFlightUrl = '';
+      }
+    });
     return _gsListSheetsInFlight;
   }
   if (isRefreshSheets) {
-    _gsRefreshSheetsInFlight = run().finally(() => { _gsRefreshSheetsInFlight = null; });
+    _gsRefreshSheetsInFlightUrl = reqUrl;
+    _gsRefreshSheetsInFlight = run().finally(() => {
+      if (_gsRefreshSheetsInFlightUrl === reqUrl) {
+        _gsRefreshSheetsInFlight = null;
+        _gsRefreshSheetsInFlightUrl = '';
+      }
+    });
     return _gsRefreshSheetsInFlight;
   }
   return run();
@@ -12091,25 +12107,55 @@ async function gsConnect(silent = false, forceRefresh = false) {
     if (!silent) toast('Vui lòng dán link Apps Script Web App!');
     return false;
   }
-  const prevUrl = gsState.url;
-  if (forceRefresh || (prevUrl && prevUrl !== url)) {
+  const prevUrl = (gsState.url || '').trim();
+  const isUrlChanged = Boolean(prevUrl && prevUrl !== url);
+  const mySeq = ++_gsConnectSeq;
+
+  if (forceRefresh || isUrlChanged) {
     gsClearTabSummaryCache();
-    if (prevUrl && prevUrl !== url) gsState.spreadsheetId = '';
+  }
+  if (isUrlChanged) {
+    // Switching to a different Apps Script link: wipe all stale state from the previous file!
+    clearInterval(gsState.pollTimer);
+    clearTimeout(gsState.pushTimer);
+    gsState.spreadsheetId = '';
+    gsState.spreadsheetName = 'Google Sheets';
+    gsState.spreadsheetUrl = '#';
+    gsState.sheets = [];
+    gsState.activeSheet = '';
+    gsState.loadedSheet = '';
+    gsState.colorFilter = 'all';
+    gsState.crossConflicts = [];
+    const selEl = document.getElementById('selGsSheet');
+    if (selEl) selEl.value = '';
+    const searchEl = document.getElementById('inpGsTabSearch');
+    if (searchEl) searchEl.value = '';
+    _gsListSheetsInFlight = null;
+    _gsListSheetsInFlightUrl = '';
+    _gsRefreshSheetsInFlight = null;
+    _gsRefreshSheetsInFlightUrl = '';
+    gsUpdateTopbarUI();
   }
   gsState.url = url;
   gsState.userName = user;
   if (urlInp) urlInp.value = url;
   if (userInp) userInp.value = user;
 
-  // Instant 0ms render from local tab cache while fresh list loads in the background!
+  // Instant 0ms render from local tab cache for THIS exact URL only
   const cached = gsLoadTabsCache(url);
   if (cached && Array.isArray(cached.sheets) && cached.sheets.length) {
     gsState.connected = true;
-    gsState.spreadsheetName = cached.name || gsState.spreadsheetName || 'Google Sheets';
-    gsState.spreadsheetUrl = cached.spUrl || gsState.spreadsheetUrl || '#';
+    gsState.spreadsheetName = cached.name || 'Google Sheets';
+    gsState.spreadsheetUrl = cached.spUrl || '#';
     const cachedSid = gsExtractSpreadsheetId(gsState.spreadsheetUrl);
     if (cachedSid) gsState.spreadsheetId = cachedSid;
     gsState.sheets = cached.sheets;
+    if (gsState.activeSheet && !gsState.sheets.some(s => s.name === gsState.activeSheet)) {
+      gsState.activeSheet = '';
+      gsState.loadedSheet = '';
+      const selEl = document.getElementById('selGsSheet');
+      if (selEl) selEl.value = '';
+    }
     document.getElementById('gsSpreadName').textContent = gsState.spreadsheetName;
     document.getElementById('gsSpreadLink').href = gsState.spreadsheetUrl;
     gsUpdateUserPill();
@@ -12124,15 +12170,26 @@ async function gsConnect(silent = false, forceRefresh = false) {
   try {
     const data = await gsCallApi({
       action: 'list_sheets',
-      refresh: Boolean(forceRefresh),
-      spreadsheet_id: gsState.spreadsheetId || '',
+      refresh: Boolean(forceRefresh || isUrlChanged),
+      spreadsheet_id: isUrlChanged ? '' : (gsState.spreadsheetId || ''),
     });
+    // Guard against stale response from a previously selected link!
+    if (mySeq !== _gsConnectSeq || gsState.url !== url) return false;
+
     gsState.connected = true;
     gsState.spreadsheetName = data.spreadsheet_name || 'Google Sheets';
     gsState.spreadsheetUrl = data.spreadsheet_url || '#';
+    gsState.spreadsheetId = gsExtractSpreadsheetId(data.spreadsheet_id) || gsExtractSpreadsheetId(data.spreadsheet_url) || '';
     gsSyncCapabilitiesFromResponse(data);
     updateDateSheetApiTipUI();
     gsState.sheets = data.sheets || [];
+    // If previously active tab does not exist in this spreadsheet, clear it so topbar pill never shows a ghost tab!
+    if (gsState.activeSheet && !gsState.sheets.some(s => s.name === gsState.activeSheet)) {
+      gsState.activeSheet = '';
+      gsState.loadedSheet = '';
+      const selEl = document.getElementById('selGsSheet');
+      if (selEl) selEl.value = '';
+    }
     gsSaveConfig();
     gsSaveTabsCache(gsState.url, gsState.spreadsheetName, gsState.spreadsheetUrl, gsState.sheets);
     gsRememberLink(gsState.url, gsState.spreadsheetName);
@@ -12150,6 +12207,7 @@ async function gsConnect(silent = false, forceRefresh = false) {
     if (!silent) toast(`Đã kết nối Google Sheets: ${gsState.spreadsheetName} (${gsState.sheets.length} Tab)!`);
     return true;
   } catch (err) {
+    if (mySeq !== _gsConnectSeq || gsState.url !== url) return false;
     if (cached && Array.isArray(cached.sheets) && cached.sheets.length) {
       gsState.connected = true;
       gsSetStatus(`Đang dùng danh sách lưu tạm (${cached.sheets.length} Tab) · bấm ↻ để tải lại`, '');
