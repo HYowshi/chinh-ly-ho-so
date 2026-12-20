@@ -1171,7 +1171,7 @@
                   <div id="gsColorPopover" class="gs-color-popover hidden"></div>
                 </div>
                 <button type="button" class="btn btn-primary btn-xs" id="btnGsLoadTab">Tải từ Sheet</button>
-                <button type="button" class="btn btn-save btn-xs" id="btnGsSyncNow">Đồng bộ ngay</button>
+                <button type="button" class="btn btn-save btn-xs" id="btnGsSyncNow">Cập nhật dữ liệu</button>
               </div>
             </div>
             <div id="gsRenameBar" class="gs-rename-bar hidden">
@@ -1191,10 +1191,6 @@
             </div>
 
             <div class="gs-sync-bar">
-              <label class="gs-toggle">
-                <input type="checkbox" id="chkGsAutoSync" />
-                <span><b>Tự động đồng bộ 2 chiều</b> (mỗi 6s)</span>
-              </label>
               <div class="gs-sync-actions">
                 <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneExcel" title="Gộp tất cả Tab, lọc trùng thông minh & tải thẳng về máy thành file Excel (.xlsx) 2 trang — KHÔNG ghi thêm vào Google Sheets, không làm lag Sheet!">📊 Lọc trùng (Tải Excel)</button>
                 <button type="button" class="btn btn-outline btn-xs" id="btnGsCloneAll" title="Gộp (clone) dữ liệu từ tất cả các Tab vào 1 Sheet mới (TONG_HOP_LOC_TRUNG) và tô đỏ toàn bộ dòng trùng">📑 Gộp vào Sheet</button>
@@ -1890,7 +1886,7 @@
             <svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           </span>
           <div>
-            <h3 class="gs-cf-title" id="gsSyncConfirmTitle">Xác nhận đồng bộ lên Google Sheets</h3>
+            <h3 class="gs-cf-title" id="gsSyncConfirmTitle">Xác nhận cập nhật dữ liệu lên Google Sheets</h3>
             <div class="gs-cf-sub" id="gsSyncConfirmSub">Kiểm tra lại thông tin trước khi gửi lên Google Sheets</div>
           </div>
         </div>
@@ -1901,7 +1897,7 @@
       <div id="gsSyncConfirmBody" class="gs-confirm-body"></div>
       <div class="gs-cf-foot">
         <button type="button" class="gs-cf-btn-cancel" id="btnConfirmGsSyncCancel" onclick="closeModal('modalConfirmGsSync')">Hủy</button>
-        <button type="button" class="gs-cf-btn-go" id="btnConfirmGsSyncGo">✓ Xác nhận đồng bộ</button>
+        <button type="button" class="gs-cf-btn-go" id="btnConfirmGsSyncGo">✓ Xác nhận cập nhật dữ liệu</button>
       </div>
     </div>
   </div>
@@ -2018,6 +2014,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261220h"></script>
+  <script src="/static/app.js?v=20261220i"></script>
 </body>
 </html>

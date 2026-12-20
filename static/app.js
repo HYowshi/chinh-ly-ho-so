@@ -10816,7 +10816,7 @@ function gsLoadConfig() {
     gsState.url = c.url || '';
     gsState.userName = c.userName || '';
     gsState.activeSheet = c.activeSheet || '';
-    gsState.autoSync = c.autoSync === true;
+    gsState.autoSync = false;
   } catch (_) {}
 }
 
@@ -12194,7 +12194,6 @@ document.addEventListener('click', (e) => {
 document.getElementById('btnOpenGSheets').onclick = () => {
   document.getElementById('inpGsUrl').value = gsState.url;
   document.getElementById('inpGsUser').value = gsState.userName;
-  document.getElementById('chkGsAutoSync').checked = gsState.autoSync;
   gsUpdateUserPill();
   gsRenderSavedLinks();
   gsCloseRenameBar();
@@ -12222,11 +12221,6 @@ document.getElementById('inpGsUser').onchange = (e) => {
   gsState.userName = e.target.value.trim() || 'Thành viên';
   gsSaveConfig();
   gsUpdateUserPill();
-};
-document.getElementById('chkGsAutoSync').onchange = (e) => {
-  gsState.autoSync = e.target.checked;
-  gsSaveConfig();
-  toast(gsState.autoSync ? 'Đã bật tự động đồng bộ 2 chiều' : 'Đã tắt tự động đồng bộ');
 };
 document.getElementById('btnGsRefreshTabs').onclick = () => gsConnect(false, true);
 document.getElementById('btnGsLoadTab').onclick = () => {
@@ -13121,7 +13115,7 @@ async function initGoogleSheets() {
   if (qUrl) {
     gsState.url = qUrl.trim();
     if (qSheet) gsState.activeSheet = qSheet.trim();
-    gsState.autoSync = true;
+    gsState.autoSync = false;
     gsSaveConfig();
     // Clean URL bar without reloading
     try { history.replaceState({}, '', location.pathname); } catch (_) {}
