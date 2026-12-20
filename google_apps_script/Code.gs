@@ -2049,17 +2049,70 @@ function handleSyncSheet(body) {
  * Gộp (clone) TOÀN BỘ các Tab trong file Google Sheets vào 1 Tab mới duy nhất
  * để xem tập trung và TÔ ĐỎ toàn bộ các dòng bị trùng (có cột Nguồn ghi rõ Tab gốc).
  */
+function classifyCloneRowTerm(dateStr, skh, tabName) {
+  var TERM_ORDER = {
+    '1995-2000': 0, '2000-2005': 1, '2005-2010': 2,
+    '2010-2015': 3, '2015-2020': 4, '2020-2025': 5, '2025-2030': 6
+  };
+  var dates = extractDatesFromTextGAS(dateStr || '');
+  var minTs = dates.length ? dates[0].ts : Number.MAX_SAFE_INTEGER;
+  for (var di = 1; di < dates.length; di++) {
+    if (dates[di].ts < minTs) minTs = dates[di].ts;
+  }
+
+  var numM = String(skh || '').match(/^\s*(\d+)/);
+  var docNum = numM ? parseInt(numM[1], 10) : null;
+  var term = '';
+
+  if (minTs < Number.MAX_SAFE_INTEGER) {
+    var dt = new Date(minTs);
+    var y = dt.getFullYear();
+    var mo = dt.getMonth() + 1;
+    var day = dt.getDate();
+    if (y < 2000) term = '1995-2000';
+    else if (y === 2000 || y === 2005 || y === 2010 || y === 2015 || y === 2020 || y === 2025) {
+      var prevTerm = (y - 5) + '-' + y;
+      var nextTerm = y + '-' + (y + 5);
+      if (mo <= 7) term = prevTerm;
+      else if (mo >= 10) term = nextTerm;
+      else if (mo === 8) {
+        if (docNum !== null) term = (docNum <= 35 && day >= 5) ? nextTerm : prevTerm;
+        else term = (day >= 10) ? nextTerm : prevTerm;
+      } else {
+        term = (docNum !== null && docNum >= 50) ? prevTerm : nextTerm;
+      }
+    } else {
+      var base = Math.floor(y / 5) * 5;
+      term = base + '-' + (base + 5);
+    }
+  } else {
+    var up = String(tabName || '').normalize('NFC').toUpperCase();
+    if (/1995\s*[-–]\s*2000|95\s*[-–]\s*00|97\s*[-–]\s*2000|\b199[5-9]\b/.test(up)) term = '1995-2000';
+    else if (/2000\s*[-–]\s*2005|00\s*[-–]\s*05|\b200[1-4]\b/.test(up)) term = '2000-2005';
+    else if (/2005\s*[-–]\s*2010|05\s*[-–]\s*10|205\s*[-–]\s*210|\b200[6-9]\b/.test(up)) term = '2005-2010';
+    else if (/2010\s*[-–]\s*2015|10\s*[-–]\s*15|\b201[1-4]\b/.test(up)) term = '2010-2015';
+    else if (/2015\s*[-–]\s*2020|15\s*[-–]\s*20|16\s*[-–]\s*20|\b201[6-9]\b/.test(up)) term = '2015-2020';
+    else if (/2020\s*[-–]\s*2025|20\s*[-–]\s*25|\b202[1-4]\b/.test(up)) term = '2020-2025';
+    else if (/2025\s*[-–]\s*2030|25\s*[-–]\s*30|\b202[6-9]\b/.test(up)) term = '2025-2030';
+    else term = 'KHÔNG RÕ';
+  }
+
+  return {
+    term: term,
+    termOrd: (TERM_ORDER[term] !== undefined) ? TERM_ORDER[term] : 98,
+    minTs: minTs,
+    docNum: (docNum !== null) ? docNum : 999999
+  };
+}
+
 function handleCloneAllToMaster(body) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ssId = ss.getId();
   var targetName = String((body && body.target_name) || 'TONG_HOP_LOC_TRUNG').trim() || 'TONG_HOP_LOC_TRUNG';
   var userName = String((body && body.user_name) || 'Web').trim();
-  var sheets = ss.getSheets();
-
-  var mergedRows = [];
-  var sourceTabsCount = 0;
   var tz = Session.getScriptTimeZone() || 'Asia/Ho_Chi_Minh';
 
-  // Tối ưu #3: Đọc toàn bộ metadata 1 lần duy nhất (1 RPC thay vì 200+ RPC)
+  // Đọc toàn bộ metadata 1 lần duy nhất
   var allProps = {};
   try { allProps = getSheetMetaStore().getProperties() || {}; } catch (_) {}
 
@@ -2069,21 +2122,79 @@ function handleCloneAllToMaster(body) {
     return String(v).trim();
   };
 
-  for (var s = 0; s < sheets.length; s++) {
-    var sh = sheets[s];
-    var sName = sh.getName();
-    if (sName === targetName || sName.indexOf('_META') === 0 || sName.indexOf('__') === 0) continue;
-
-    var rawMeta = allProps['META_ID_' + sh.getSheetId()] || allProps['META_' + sName];
-    var meta = {};
-    if (rawMeta) {
-      try { meta = JSON.parse(rawMeta); } catch (_) {}
+  // TỐI ƯU SIÊU TỐC: Dùng Google Sheets API batchGet (40 Tab/lượt) thay vì gọi sh.getDataRange() từng Tab!
+  var tabGrids = []; // [{ name, mold, grid }]
+  var useFastApi = false;
+  if (hasSheetsAdvancedApi()) {
+    try {
+      var metaResp = Sheets.Spreadsheets.get(ssId, {
+        fields: 'sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))'
+      });
+      var apiSheets = (metaResp && Array.isArray(metaResp.sheets)) ? metaResp.sheets : [];
+      var candSheets = [];
+      for (var ai = 0; ai < apiSheets.length; ai++) {
+        var ap = apiSheets[ai].properties || {};
+        var aName = String(ap.title || '');
+        if (!aName || aName === targetName || aName.indexOf('_META') === 0 || aName.indexOf('__') === 0) continue;
+        var aMetaRaw = allProps['META_ID_' + ap.sheetId] || allProps['META_' + aName];
+        var aMeta = {};
+        if (aMetaRaw) { try { aMeta = JSON.parse(aMetaRaw); } catch (_) {} }
+        var aMold = (aMeta.mold && MOLD_SCHEMAS[aMeta.mold]) ? aMeta.mold : 'mlvb';
+        if (aMold === 'bia' || aMold === 'dangay' || aMold === 'nhanhop' || aMold === 'nhanhop2') continue;
+        candSheets.push({ name: aName, mold: aMold });
+      }
+      var BATCH_READ = 40;
+      for (var bi = 0; bi < candSheets.length; bi += BATCH_READ) {
+        var slice = candSheets.slice(bi, bi + BATCH_READ);
+        var ranges = [];
+        for (var si = 0; si < slice.length; si++) {
+          ranges.push("'" + escapeSheetNameA1(slice[si].name) + "'!A1:O");
+        }
+        var batchResp = Sheets.Spreadsheets.values.batchGet(ssId, {
+          ranges: ranges,
+          valueRenderOption: 'FORMATTED_VALUE'
+        });
+        var valueRanges = (batchResp && Array.isArray(batchResp.valueRanges)) ? batchResp.valueRanges : [];
+        for (var vr = 0; vr < slice.length; vr++) {
+          var g = (valueRanges[vr] && Array.isArray(valueRanges[vr].values)) ? valueRanges[vr].values : [];
+          if (g.length >= 2) {
+            tabGrids.push({ name: slice[vr].name, mold: slice[vr].mold, grid: g });
+          }
+        }
+      }
+      useFastApi = true;
+    } catch (_) {
+      tabGrids = [];
+      useFastApi = false;
     }
-    var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
-    if (mold === 'bia' || mold === 'dangay' || mold === 'nhanhop') continue;
+  }
 
-    // Tối ưu #3: Chỉ gọi đúng 1 lệnh getValues() cho mỗi Tab và dò header trực tiếp trên RAM
-    var grid = sh.getDataRange().getValues();
+  if (!useFastApi) {
+    var sheets = ss.getSheets();
+    for (var s = 0; s < sheets.length; s++) {
+      var sh = sheets[s];
+      var sName = sh.getName();
+      if (sName === targetName || sName.indexOf('_META') === 0 || sName.indexOf('__') === 0) continue;
+      var rawMeta = allProps['META_ID_' + sh.getSheetId()] || allProps['META_' + sName];
+      var meta = {};
+      if (rawMeta) { try { meta = JSON.parse(rawMeta); } catch (_) {} }
+      var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
+      if (mold === 'bia' || mold === 'dangay' || mold === 'nhanhop' || mold === 'nhanhop2') continue;
+      var gridFb = sh.getDataRange().getValues();
+      if (gridFb && gridFb.length >= 2) {
+        tabGrids.push({ name: sName, mold: mold, grid: gridFb });
+      }
+    }
+  }
+
+  var mergedRows = [];
+  var sourceTabsCount = 0;
+
+  for (var tg = 0; tg < tabGrids.length; tg++) {
+    var tInfo = tabGrids[tg];
+    var sName2 = tInfo.name;
+    var mold2 = tInfo.mold;
+    var grid = tInfo.grid;
     if (!grid || grid.length < 2) continue;
 
     var maxScan = Math.min(10, grid.length);
@@ -2091,11 +2202,11 @@ function handleCloneAllToMaster(body) {
     var bestHits = 0;
     var bestMap = null;
     for (var hr = 0; hr < maxScan; hr++) {
-      var hVals = grid[hr];
+      var hVals = grid[hr] || [];
       var hMap = {};
       var hits = 0;
       for (var hc = 0; hc < hVals.length; hc++) {
-        var hk = mapHeaderToKey(hVals[hc], mold);
+        var hk = mapHeaderToKey(hVals[hc], mold2);
         if (hk && hMap[hk] === undefined) {
           hMap[hk] = hc;
           if (hk.indexOf('_') !== 0) hits++;
@@ -2111,7 +2222,7 @@ function handleCloneAllToMaster(body) {
     var headerIdx = (bestHits >= 2) ? bestRowIdx : 1;
     var colMap = (bestHits >= 2) ? bestMap : null;
     if (!colMap) {
-      var schema = MOLD_SCHEMAS[mold] || MOLD_SCHEMAS.mlvb;
+      var schema = MOLD_SCHEMAS[mold2] || MOLD_SCHEMAS.mlvb;
       colMap = {};
       for (var kIdx = 0; kIdx < schema.keys.length; kIdx++) colMap[schema.keys[kIdx]] = kIdx;
     }
@@ -2128,6 +2239,7 @@ function handleCloneAllToMaster(body) {
     for (var r = headerIdx + 1; r < grid.length; r++) {
       var rowArr = grid[r];
       if (!rowArr) continue;
+      if (r === headerIdx + 1 && isColIndexRow(rowArr)) continue;
       if (colMap._row_type !== undefined) {
         var rType = cellStr(rowArr[colMap._row_type]).toUpperCase();
         if (rType === 'MỤC' || rType === 'MUC' || rType === 'GROUP') continue;
@@ -2136,25 +2248,38 @@ function handleCloneAllToMaster(body) {
       var ty = getVal(rowArr, 'trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung');
       var nt = getVal(rowArr, 'ngay_thang', 'thoi_gian', 'ngay');
       if (!skh && !ty && !nt) continue;
+
+      var termInfo = classifyCloneRowTerm(nt, skh, sName2);
       addedFromTab++;
       mergedRows.push({
+        nhiem_ky: termInfo.term,
+        _termOrd: termInfo.termOrd,
+        _minTs: termInfo.minTs,
+        _docNum: termInfo.docNum,
         so_ky_hieu: skh,
         ngay_thang: nt,
         trich_yeu: ty,
         tac_gia: getVal(rowArr, 'tac_gia'),
         so_trang: getVal(rowArr, 'so_trang', 'so_to'),
-        ban_chinh_sao: getVal(rowArr, 'ban_chinh_sao'),
+        ban_chinh_sao: getVal(rowArr, 'ban_chinh_sao', 'ban_goc_chinh', 'ban_sao'),
         so_ban: getVal(rowArr, 'so_ban'),
         tong_trang: getVal(rowArr, 'tong_trang'),
         ghi_chu: getVal(rowArr, 'ghi_chu'),
-        // Fix #4: Ghi đúng số dòng thực tế trên Google Sheets (r + 1)
-        nguon_tab: sName + ' (dòng ' + (r + 1) + ')'
+        nguon_tab: sName2 + ' (dòng ' + (r + 1) + ')'
       });
     }
     if (addedFromTab > 0) sourceTabsCount++;
   }
 
-  // Phát hiện tất cả dòng trùng trong danh sách đã gộp (Mã trùng + Trích yếu giống > DUP_SIMILARITY_THRESHOLD)
+  // SẮP XẾP CHUẨN: Nhiệm kỳ (1995-2000 -> 2025-2030) -> Ngày tháng năm tăng dần -> Số ký hiệu tăng dần -> Nguồn
+  mergedRows.sort(function(a, b) {
+    if (a._termOrd !== b._termOrd) return a._termOrd - b._termOrd;
+    if (a._minTs !== b._minTs) return a._minTs - b._minTs;
+    if (a._docNum !== b._docNum) return a._docNum - b._docNum;
+    return String(a.nguon_tab || '').localeCompare(String(b.nguon_tab || ''), 'vi');
+  });
+
+  // Phát hiện tất cả dòng trùng SAU KHI ĐÃ SẮP XẾP (Mã trùng + Trích yếu giống > DUP_SIMILARITY_THRESHOLD)
   var byCode = {};
   var dupIdxMap = {};
   for (var idx = 0; idx < mergedRows.length; idx++) {
@@ -2186,7 +2311,6 @@ function handleCloneAllToMaster(body) {
     if (!targetSh) {
       targetSh = ss.insertSheet(targetName);
     } else {
-      // KHÓA AN TOÀN TUYỆT ĐỐI: KHÔNG BAO GIỜ xóa/ghi đè Tab dữ liệu thật!
       var existingMeta = loadSheetMeta(targetSh);
       var isSafeMaster = Boolean(existingMeta && existingMeta.is_clone_master) || targetName === 'TONG_HOP_LOC_TRUNG';
       if (!isSafeMaster && targetSh.getLastRow() > 0) {
@@ -2202,10 +2326,9 @@ function handleCloneAllToMaster(body) {
       targetSh.clear();
     }
 
-    var headers = ['STT', 'Số, ký hiệu\nvăn bản', 'Ngày tháng\nvăn bản', 'Trích yếu\nnội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính\nBản sao', 'Số\nbản', 'Tổng số\ntrang', 'Ghi chú', 'Nguồn (Tab)'];
+    var headers = ['STT', 'Nhiệm kỳ', 'Số, ký hiệu\nvăn bản', 'Ngày tháng\nvăn bản', 'Trích yếu\nnội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính\nBản sao', 'Số\nbản', 'Tổng số\ntrang', 'Ghi chú', 'Nguồn (Tab)'];
     var ts = nowStr();
 
-    // Tính Tổng số trang & Tổng số bản toàn bộ bảng gộp
     var sumTongTrang = 0;
     var sumSoBan = 0;
     for (var sIdx = 0; sIdx < mergedRows.length; sIdx++) {
@@ -2219,17 +2342,15 @@ function handleCloneAllToMaster(body) {
     }
     var fmtNumVN = function(n) { return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
 
-    // Đảm bảo số cột gọn gàng đúng bằng bảng tổng hợp (không dư cột kỹ thuật)
     if (targetSh.getMaxColumns() < headers.length) {
       targetSh.insertColumnsAfter(targetSh.getMaxColumns(), headers.length - targetSh.getMaxColumns());
     }
 
-    // Dòng 1: Tiêu đề căn giữa toàn bảng (kèm Tổng số trang & Tổng số bản)
     targetSh.getRange(1, 1, 1, headers.length).merge();
     targetSh.getRange(1, 1)
       .setValue(
         'TỔNG HỢP LỌC TRÙNG (' + sourceTabsCount + ' TAB · ' + fmtNumVN(mergedRows.length) + ' DÒNG · ' + fmtNumVN(dupRowCount) + ' DÒNG TRÙNG)\n' +
-        'Tổng số trang: ' + fmtNumVN(sumTongTrang) + '  ·  Tổng số bản: ' + fmtNumVN(sumSoBan) + '  ·  Cập nhật: ' + ts
+        'Đã xếp: Nhiệm kỳ → Ngày tháng năm  ·  Tổng trang: ' + fmtNumVN(sumTongTrang) + '  ·  Cập nhật: ' + ts
       )
       .setFontFamily('Times New Roman')
       .setFontWeight('bold')
@@ -2240,7 +2361,6 @@ function handleCloneAllToMaster(body) {
       .setWrap(true);
     targetSh.setRowHeight(1, 44);
 
-    // Dòng 2: Header xanh rêu đậm #2d5a42 chữ trắng đậm (chuẩn mẫu)
     targetSh.getRange(2, 1, 1, headers.length)
       .setValues([headers])
       .setFontFamily('Times New Roman')
@@ -2255,7 +2375,10 @@ function handleCloneAllToMaster(body) {
     targetSh.setRowHeight(2, 38);
     targetSh.setFrozenRows(2);
 
-    applyPrettyColumnWidths(targetSh, 'mlvb', true);
+    var masterWidths = [52, 86, 120, 102, 430, 118, 70, 92, 64, 86, 125, 195];
+    for (var wi = 0; wi < masterWidths.length; wi++) {
+      try { targetSh.setColumnWidth(wi + 1, masterWidths[wi]); } catch (_) {}
+    }
 
     if (mergedRows.length > 0) {
       var matrix = [];
@@ -2269,6 +2392,7 @@ function handleCloneAllToMaster(body) {
         var ttNum = parseLeadingInt(mr.tong_trang);
         matrix.push([
           m + 1,
+          mr.nhiem_ky,
           mr.so_ky_hieu,
           mr.ngay_thang,
           mr.trich_yeu,
@@ -2290,12 +2414,12 @@ function handleCloneAllToMaster(body) {
         }
         bgs.push(rowBg);
         fgs.push(rowFg);
-        aligns.push(['center', 'center', 'center', 'left', 'left', 'center', 'center', 'center', 'center', 'left', 'left']);
+        aligns.push(['center', 'center', 'center', 'center', 'left', 'left', 'center', 'center', 'center', 'center', 'left', 'left']);
       }
 
       var dataRng = targetSh.getRange(3, 1, matrix.length, headers.length);
       try {
-        targetSh.getRange(3, 2, matrix.length, 2).setNumberFormat('@');
+        targetSh.getRange(3, 3, matrix.length, 2).setNumberFormat('@');
       } catch (_) {}
       dataRng.setValues(matrix);
       dataRng.setFontFamily('Times New Roman');
@@ -2305,15 +2429,18 @@ function handleCloneAllToMaster(body) {
       dataRng.setHorizontalAlignments(aligns);
       dataRng.setVerticalAlignment('middle');
       dataRng.setWrap(true);
-      dataRng.setBorder(true, true, true, true, true, true, '#475569', SpreadsheetApp.BorderStyle.SOLID);
+      // Tối ưu tốc độ: chỉ vẽ border nội bộ khi <= 4000 dòng (tránh treo API với bảng >50.000 ô)
+      if (matrix.length <= 4000) {
+        dataRng.setBorder(true, true, true, true, true, true, '#475569', SpreadsheetApp.BorderStyle.SOLID);
+      } else {
+        dataRng.setBorder(true, true, true, true, null, null, '#475569', SpreadsheetApp.BorderStyle.SOLID);
+      }
 
-      // Bật sẵn bộ lọc ▾ trên dòng tiêu đề cột (lọc nhanh theo màu đỏ trùng / theo Tab nguồn)
       try {
         targetSh.getRange(2, 1, matrix.length + 1, headers.length).createFilter();
       } catch (_) {}
     }
 
-    // Lưu metadata để web app nhận diện đây là bảng MLVB tổng hợp an toàn
     saveSheetMeta(targetSh, {
       mold: 'mlvb',
       is_clone_master: true,
@@ -2321,7 +2448,7 @@ function handleCloneAllToMaster(body) {
       version: 1,
       last_sync: userName + ' · ' + ts,
       title1: 'TỔNG HỢP TẤT CẢ CÁC TAB — LỌC TRÙNG',
-      title2: 'Gồm ' + sourceTabsCount + ' Tab (' + dupRowCount + ' dòng bị trùng)'
+      title2: 'Gồm ' + sourceTabsCount + ' Tab (' + dupRowCount + ' dòng bị trùng) — Xếp theo Nhiệm kỳ & Ngày'
     });
   } finally {
     lock.releaseLock();
@@ -2335,6 +2462,7 @@ function handleCloneAllToMaster(body) {
     total_pages: sumTongTrang,
     total_copies: sumSoBan,
     duplicate_count: dupRowCount,
+    used_sheets_api: useFastApi,
     sheets: handleListSheets().sheets || []
   };
 }
