@@ -10709,13 +10709,25 @@ function gsRenderSavedLinks() {
   const list = gsGetSavedLinks();
   wrap.classList.toggle('hidden', list.length === 0);
   if (!list.length) { box.innerHTML = ''; return; }
+  // Count duplicate names so user can distinguish entries sharing the same spreadsheet title
+  const nameCounts = {};
+  list.forEach(item => {
+    const nm = String(item.name || '').trim().toLowerCase();
+    nameCounts[nm] = (nameCounts[nm] || 0) + 1;
+  });
+
   box.innerHTML = list.map(item => {
     const isAct = gsState.connected && gsState.url === item.url;
+    const isDupName = (nameCounts[String(item.name || '').trim().toLowerCase()] || 0) > 1;
+    const mId = String(item.url || '').match(/\/s\/([^/]+)/);
+    const shortTag = isDupName && mId ? mId[1].slice(-5) : '';
     return `
-      <span class="gs-saved-chip ${isAct ? 'active' : ''}" data-url="${esc(item.url)}" title="${esc(item.url)}">
+      <div class="gs-saved-chip ${isAct ? 'active' : ''}" data-url="${esc(item.url)}" title="${esc(item.name)} — ${esc(item.url)}">
+        <span class="gs-saved-dot"></span>
         <span class="gs-saved-pick">${esc(item.name)}</span>
+        ${shortTag ? `<span class="gs-saved-tag">${esc(shortTag)}</span>` : ''}
         <button type="button" class="gs-saved-del" data-url="${esc(item.url)}" title="Xóa khỏi danh sách đã nhớ">✕</button>
-      </span>
+      </div>
     `;
   }).join('');
 
