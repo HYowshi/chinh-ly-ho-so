@@ -3358,6 +3358,37 @@ body.is-selecting-cells {
   line-height: 1.45;
 }
 .gs-visual-box { margin-top: 6px; }
+.gs-shot-wrap { margin-top: 6px; }
+.gs-shot-grid {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.gs-shot-img {
+  width: 100%;
+  max-width: 620px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  cursor: zoom-in;
+  display: block;
+  transition: transform 0.15s ease;
+}
+.gs-shot-img:hover { border-color: #3b82f6; }
+.gs-shot-img.zoomed {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: auto;
+  max-width: 92vw;
+  max-height: 88vh;
+  z-index: 99999;
+  cursor: zoom-out;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  background: #fff;
+}
 
 /* ---- Word-Style Orientation Dropdown (Print Modal) ---- */
 .orient-wrap { position: relative; }
