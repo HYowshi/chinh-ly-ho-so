@@ -12404,16 +12404,22 @@ document.getElementById('btnGsCreateTab').onclick = async () => {
       user_name: gsState.userName || 'Thành viên',
       payload,
     });
-    gsState.sheets = data.sheets || gsState.sheets;
+    if (Array.isArray(data.sheets)) {
+      gsState.sheets = data.sheets;
+    } else if (data.new_sheet) {
+      gsState.sheets = [...(gsState.sheets || []).filter(s => s.name !== data.new_sheet.name), data.new_sheet];
+    }
     gsState.activeSheet = data.sheet_name;
     gsState.loadedSheet = data.sheet_name;
     gsState.lastVersion = data.version || 1;
     gsSaveConfig();
     gsRenderSheetOptions();
     document.getElementById('inpGsNewTab').value = '';
-    // Immediately push current sheet rows into the new tab
-    await gsSyncNow(true, true);
-    toast(`Đã tạo Tab "${name}" và đồng bộ dữ liệu lên Google Sheets!`);
+    // Only do a follow-up sync if running an older Apps Script that did not write rows inside create_sheet
+    if (!data.already_synced) {
+      await gsSyncNow(true, true);
+    }
+    toast(`Đã tạo Tab "${name}" và cập nhật dữ liệu lên Google Sheets!`);
   } catch (err) {
     toast('Lỗi tạo Tab: ' + err.message);
   } finally {

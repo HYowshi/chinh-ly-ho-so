@@ -803,14 +803,16 @@ function applyPrettyColumnWidths(sh, mold, includeSourceCol) {
   }
 }
 
-function initSheetStructure(sh, mold, payload, userName) {
+function initSheetStructure(sh, mold, payload, userName, isBrandNew) {
   var schema = MOLD_SCHEMAS[mold] || MOLD_SCHEMAS.mlvb;
   var titleText = (payload && payload.title2) || (payload && payload.title1) || sh.getName().toUpperCase();
-  try {
-    var oldFilter = sh.getFilter();
-    if (oldFilter) oldFilter.remove();
-  } catch (_) {}
-  sh.clear();
+  if (!isBrandNew) {
+    try {
+      var oldFilter = sh.getFilter();
+      if (oldFilter) oldFilter.remove();
+    } catch (_) {}
+    sh.clear();
+  }
 
   if (sh.getMaxColumns() < schema.headers.length) {
     sh.insertColumnsAfter(sh.getMaxColumns(), schema.headers.length - sh.getMaxColumns());
@@ -892,14 +894,38 @@ function handleCreateSheet(body) {
     if (ss.getSheetByName(name)) {
       return { ok: false, error: 'Tab "' + name + '" đã tồn tại! Hãy chọn tên khác hoặc mở Tab đó.' };
     }
+    var payload = body.payload || {};
+    var userName = body.user_name || 'Web';
     var sh = ss.insertSheet(name);
-    initSheetStructure(sh, mold, body.payload || {}, body.user_name || 'Web');
+    initSheetStructure(sh, mold, payload, userName, true);
+
+    var rowCount = 0;
+    var alreadySynced = false;
+    var meta = buildMetaJson(mold, payload);
+    var rows = Array.isArray(payload.rows) ? payload.rows : [];
+    if (mold === 'bia' || rows.length > 0) {
+      writeRowsToSheet(sh, mold, rows, meta, 1, userName);
+      rowCount = (mold === 'bia') ? 4 : rows.length;
+      alreadySynced = true;
+    }
+
     return {
       ok: true,
       sheet_name: name,
+      sheet_id: sh.getSheetId(),
       mold: mold,
       version: 1,
-      sheets: handleListSheets().sheets
+      row_count: rowCount,
+      already_synced: alreadySynced,
+      new_sheet: {
+        sheet_id: sh.getSheetId(),
+        name: name,
+        mold: mold,
+        version: 1,
+        last_sync: userName + ' · ' + nowStr(),
+        row_count: rowCount,
+        tab_color: ''
+      }
     };
   } finally {
     lock.releaseLock();
@@ -1914,6 +1940,39 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
       }
     } catch (_) {}
     rng.setValues(matrix);
+
+    // Đóng đường viền, chuẩn font Times New Roman, căn lề & tự xuống dòng cho các cột hiển thị
+    try {
+      var visCols = 0;
+      for (var vk in colMap) {
+        if (vk === '_row_id' || vk === '_updated_by' || vk === '_updated_at') continue;
+        if (colMap[vk] + 1 > visCols) visCols = colMap[vk] + 1;
+      }
+      if (visCols > 0) {
+        var visRng = sh.getRange(dataStartRow, 1, matrix.length, visCols);
+        visRng.setFontFamily('Times New Roman')
+          .setFontSize(10)
+          .setVerticalAlignment('middle')
+          .setWrap(true);
+        if (matrix.length <= 4000) {
+          visRng.setBorder(true, true, true, true, true, true, '#000000', SpreadsheetApp.BorderStyle.SOLID);
+        } else {
+          visRng.setBorder(true, true, true, true, null, null, '#000000', SpreadsheetApp.BorderStyle.SOLID);
+        }
+        var centerKeys = {
+          '_stt': 1, 'so_ky_hieu': 1, 'ngay_thang': 1, 'so_trang': 1,
+          'ban_goc_chinh': 1, 'ban_sao': 1, 'ban_chinh_sao': 1, 'do_mat': 1,
+          'so_ban': 1, 'tong_trang': 1, 'hop': 1, 'so_hoso': 1,
+          'so_dvbq': 1, 'so_to': 1, 'so_hop': 1, 'so_tai_lieu': 1, 'thoi_han': 1, 'ngay': 1
+        };
+        for (var ak in colMap) {
+          if (ak === '_row_id' || ak === '_updated_by' || ak === '_updated_at') continue;
+          var aCol = colMap[ak] + 1;
+          if (aCol > visCols) continue;
+          sh.getRange(dataStartRow, aCol, matrix.length, 1).setHorizontalAlignment(centerKeys[ak] ? 'center' : 'left');
+        }
+      }
+    } catch (_) {}
   }
 
   // BƯỚC 2: CHỈ XÓA CÁC DÒNG DƯ NẰM STRICTLY BÊN DƯỚI DỮ LIỆU VỪA GHI THÀNH CÔNG
