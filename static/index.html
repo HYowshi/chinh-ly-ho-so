@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261217k" />
+  <link rel="stylesheet" href="/static/style.css?v=20261220b" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1207,19 +1207,181 @@
         </div>
 
         <details class="gs-guide" id="gsGuideDetails">
-          <summary>📖 Hướng dẫn cài đặt / cập nhật Google Apps Script (2 phút — Miễn phí 100%)</summary>
-          <ol class="gs-steps">
-            <li>Mở file <b>Google Sheets</b> của nhóm (hoặc tạo mới tại <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a>).</li>
-            <li>Trên thanh menu chọn <b>Tiện ích mở rộng (Extensions) → Apps Script</b>.</li>
-            <li>Xóa hết code mặc định, bấm nút bên dưới để copy mã <b>v3.14</b> rồi dán vào → bấm <b>Lưu (Ctrl+S)</b>.</li>
-            <li>Trong cột menu trái Apps Script, bấm dấu <b>+</b> cạnh <b>Dịch vụ (Services)</b> → chọn <b>Google Sheets API</b> → bấm <b>Thêm</b> để đạt tốc độ đọc ~1 giây/tab.</li>
-            <li>Bấm <b>Triển khai (Deploy) → Tùy chọn triển khai mới (New deployment) → Ứng dụng web (Web app)</b> (hoặc <b>Quản lý triển khai → ✏️ → Phiên bản mới</b> nếu chỉ cập nhật).</li>
-            <li>Mục <b>Ai có quyền truy cập (Who has access)</b> chọn <b>Bất kỳ ai (Anyone)</b> → bấm <b>Triển khai</b> và cấp quyền.</li>
-            <li>Copy <b>URL ứng dụng web</b> (<code>https://script.google.com/macros/s/.../exec</code>) dán lên ô phía trên!</li>
-          </ol>
-          <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-            <button type="button" class="btn btn-primary btn-xs" id="btnCopyGasCode">📋 Copy mã Google Apps Script</button>
-            <span id="gasCopyMsg" style="font-size:12px;color:#15803d"></span>
+          <summary>📖 Hướng dẫn cài đặt &amp; cập nhật Google Apps Script (Trực quan — 2 phút)</summary>
+
+          <div class="gs-guide-body">
+            <div class="gs-guide-top">
+              <div class="gs-guide-tabs" role="tablist">
+                <button type="button" class="gs-guide-tab active" data-guide-tab="install">🆕 Cài đặt lần đầu</button>
+                <button type="button" class="gs-guide-tab" data-guide-tab="update">🔄 Cập nhật code mới (Giữ nguyên link)</button>
+              </div>
+              <div class="gs-guide-copy-wrap">
+                <button type="button" class="btn btn-primary btn-xs" id="btnCopyGasCode">📋 Copy mã Google Apps Script (v3.14)</button>
+                <span id="gasCopyMsg" class="gs-copy-msg"></span>
+              </div>
+            </div>
+
+            <!-- TAB 1: CÀI ĐẶT LẦN ĐẦU -->
+            <div class="gs-guide-panel active" data-guide-panel="install">
+              <div class="gs-step-cards">
+                <div class="gs-step-card">
+                  <div class="gs-step-num">1</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Mở Apps Script từ file Google Sheets</div>
+                    <div class="gs-step-desc">
+                      Mở file Google Sheets của nhóm → trên menu chọn <b>Tiện ích mở rộng (Extensions) → Apps Script</b>.
+                      <div class="gs-tip-warn">
+                        ⚠️ Nếu báo lỗi <i>"Sorry, unable to open the file..."</i> là do trình duyệt đăng nhập nhiều tài khoản Google: hãy mở bằng <b>Cửa sổ Ẩn danh (<code>Ctrl+Shift+N</code>)</b> và chỉ đăng nhập đúng tài khoản có quyền <b>Chỉnh sửa</b> file đó.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="gs-step-card">
+                  <div class="gs-step-num">2</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Dán mã mới vào <code>Mã.gs</code> và Lưu</div>
+                    <div class="gs-step-desc">
+                      Bấm nút <b>📋 Copy mã Google Apps Script (v3.14)</b> ở trên → sang tab Apps Script bấm <code>Ctrl+A</code> xóa hết code cũ → <code>Ctrl+V</code> dán vào → bấm <b>💾 Lưu (<code>Ctrl+S</code>)</b>.
+                    </div>
+                  </div>
+                </div>
+
+                <div class="gs-step-card">
+                  <div class="gs-step-num">3</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Bật dịch vụ <code>Sheets</code> (Google Sheets API) để chạy siêu tốc</div>
+                    <div class="gs-step-desc">
+                      Ở cột menu trái mục <b>Dịch vụ</b>, bấm dấu <b>+</b> → chọn <b>Google Sheets API</b> (hoặc <b>Sheets API</b>) → bấm <b>Thêm</b>.
+                      <span class="gs-tip-ok">✓ Nếu cột trái đã hiện sẵn chữ <b>Sheets</b> như hình dưới thì đã bật rồi, bỏ qua bước này!</span>
+                    </div>
+                    <div class="gs-visual-box" aria-label="Minh họa giao diện Apps Script và mục Dịch vụ Sheets">
+                      <svg viewBox="0 0 640 165" width="100%" style="display:block;max-width:640px;border-radius:8px;border:1px solid #cbd5e1;background:#fff" xmlns="http://www.w3.org/2000/svg">
+                        <!-- Top bar -->
+                        <rect x="0" y="0" width="640" height="36" fill="#f8fafc"/>
+                        <line x1="0" y1="36" x2="640" y2="36" stroke="#e2e8f0"/>
+                        <text x="14" y="23" font-family="Segoe UI,Arial" font-size="12" font-weight="700" fill="#334155">Tệp</text>
+                        <rect x="135" y="9" width="18" height="18" rx="3" fill="#e2e8f0"/>
+                        <text x="139" y="22" font-family="Segoe UI,Arial" font-size="11" fill="#334155">💾</text>
+                        <text x="162" y="22" font-family="Segoe UI,Arial" font-size="11.5" fill="#475569">▶ Chạy</text>
+                        <!-- Deploy button highlighted -->
+                        <rect x="520" y="6" width="108" height="24" rx="4" fill="#1a73e8"/>
+                        <text x="534" y="22" font-family="Segoe UI,Arial" font-size="11.5" font-weight="700" fill="#fff">Triển khai ▾</text>
+                        <!-- Left sidebar -->
+                        <rect x="0" y="36" width="155" height="129" fill="#ffffff"/>
+                        <line x1="155" y1="36" x2="155" y2="165" stroke="#e2e8f0"/>
+                        <rect x="6" y="42" width="143" height="22" rx="4" fill="#e8f0fe"/>
+                        <text x="14" y="57" font-family="Segoe UI,Arial" font-size="11.5" font-weight="600" fill="#1967d2">Mã.gs</text>
+                        <text x="14" y="81" font-family="Segoe UI,Arial" font-size="11.5" fill="#475569">Thư viện</text>
+                        <text x="138" y="81" font-family="Segoe UI,Arial" font-size="13" fill="#475569">+</text>
+                        <line x1="8" y1="90" x2="147" y2="90" stroke="#f1f5f9"/>
+                        <text x="14" y="108" font-family="Segoe UI,Arial" font-size="11.5" font-weight="700" fill="#0f172a">Dịch vụ</text>
+                        <circle cx="141" cy="104" r="9" fill="#fef08a" stroke="#eab308" stroke-width="1.5"/>
+                        <text x="137" y="108" font-family="Segoe UI,Arial" font-size="13" font-weight="700" fill="#854d0e">+</text>
+                        <rect x="8" y="118" width="139" height="24" rx="5" fill="#ecfdf5" stroke="#10b981" stroke-width="1.3"/>
+                        <text x="16" y="134" font-family="Segoe UI,Arial" font-size="11.5" font-weight="700" fill="#065f46">Sheets</text>
+                        <text x="134" y="134" font-family="Segoe UI,Arial" font-size="12" fill="#065f46">⋮</text>
+                        <!-- Code area -->
+                        <rect x="164" y="44" width="466" height="112" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+                        <text x="176" y="64" font-family="Consolas,monospace" font-size="11" fill="#64748b">1  /** GOOGLE APPS SCRIPT BRIDGE v3.14 ... */</text>
+                        <text x="176" y="84" font-family="Consolas,monospace" font-size="11" fill="#0f172a">14 var GAS_VERSION = '3.14';</text>
+                        <!-- Callout annotations -->
+                        <path d="M 152 104 L 220 104" stroke="#eab308" stroke-width="1.5" stroke-dasharray="3,2"/>
+                        <rect x="220" y="92" width="235" height="22" rx="4" fill="#fef9c3" stroke="#eab308"/>
+                        <text x="228" y="107" font-family="Segoe UI,Arial" font-size="10.5" font-weight="600" fill="#854d0e">1. Bấm dấu + để thêm "Google Sheets API"</text>
+                        <rect x="220" y="120" width="248" height="22" rx="4" fill="#dcfce7" stroke="#22c55e"/>
+                        <text x="228" y="135" font-family="Segoe UI,Arial" font-size="10.5" font-weight="600" fill="#166534">2. Hiện chữ "Sheets" ở đây là đã bật xong!</text>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="gs-step-card">
+                  <div class="gs-step-num">4</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Triển khai (Deploy) &amp; Dán link lên Web</div>
+                    <div class="gs-step-desc">
+                      Bấm nút xanh <b>Triển khai → Tùy chọn triển khai mới</b> → chọn bánh răng ⚙️ <b>Ứng dụng web (Web app)</b> → mục <b>Ai có quyền truy cập</b> bắt buộc chọn <b>Bất kỳ ai (Anyone)</b> → bấm <b>Triển khai</b> → Cấp quyền → Copy URL (<code>https://script.google.com/macros/s/.../exec</code>) dán vào ô kết nối ở trên.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: CẬP NHẬT CODE MỚI -->
+            <div class="gs-guide-panel" data-guide-panel="update">
+              <div class="gs-tip-info">
+                💡 Khi Web có tính năng mới hoặc báo cần cập nhật Apps Script, bạn <b>chỉ cần cập nhật đè phiên bản mới</b> — đường link <code>.../exec</code> cũ <b>giữ nguyên 100%</b>, không phải gửi lại link cho cả nhóm!
+              </div>
+              <div class="gs-step-cards">
+                <div class="gs-step-card">
+                  <div class="gs-step-num">1</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Copy &amp; Dán đè code mới vào <code>Mã.gs</code></div>
+                    <div class="gs-step-desc">
+                      Bấm <b>📋 Copy mã Google Apps Script (v3.14)</b> → mở <b>Tiện ích mở rộng → Apps Script</b> → bấm vào <code>Mã.gs</code> → <code>Ctrl+A</code> → <code>Ctrl+V</code> → bấm <b>💾 Lưu (<code>Ctrl+S</code>)</b>.
+                    </div>
+                  </div>
+                </div>
+
+                <div class="gs-step-card">
+                  <div class="gs-step-num">2</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Vào <b>Quản lý triển khai</b> (KHÔNG chọn "Triển khai mới")</div>
+                    <div class="gs-step-desc">
+                      Bấm nút xanh <b>Triển khai (Deploy)</b> ở góc phải trên → chọn <b>Quản lý triển khai (Manage deployments)</b> → bấm biểu tượng cây bút <b>✏️ Chỉnh sửa (Edit)</b>.
+                    </div>
+                  </div>
+                </div>
+
+                <div class="gs-step-card">
+                  <div class="gs-step-num">3</div>
+                  <div class="gs-step-content">
+                    <div class="gs-step-title">Chọn <b>Phiên bản mới</b> → bấm <b>Triển khai</b></div>
+                    <div class="gs-step-desc">
+                      Tại ô <b>Phiên bản (Version)</b>, đổi từ số cũ sang <b>Phiên bản mới (New version)</b> → bấm nút xanh <b>Triển khai</b> là hoàn tất!
+                    </div>
+                    <div class="gs-visual-box" aria-label="Minh họa các bước Quản lý triển khai và chọn Phiên bản mới">
+                      <svg viewBox="0 0 640 132" width="100%" style="display:block;max-width:640px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc" xmlns="http://www.w3.org/2000/svg">
+                        <!-- Step A: Triển khai dropdown -->
+                        <rect x="10" y="10" width="188" height="112" rx="8" fill="#fff" stroke="#cbd5e1"/>
+                        <rect x="92" y="18" width="96" height="24" rx="4" fill="#1a73e8"/>
+                        <text x="102" y="34" font-family="Segoe UI,Arial" font-size="11" font-weight="700" fill="#fff">Triển khai ▾</text>
+                        <rect x="20" y="48" width="168" height="26" rx="4" fill="#f8fafc"/>
+                        <text x="28" y="65" font-family="Segoe UI,Arial" font-size="11" fill="#64748b">Tùy chọn triển khai mới</text>
+                        <rect x="20" y="78" width="168" height="28" rx="4" fill="#dbeafe" stroke="#2563eb" stroke-width="1.4"/>
+                        <text x="28" y="96" font-family="Segoe UI,Arial" font-size="11.5" font-weight="700" fill="#1d4ed8">✓ Quản lý triển khai</text>
+
+                        <!-- Arrow -->
+                        <text x="204" y="70" font-family="Segoe UI,Arial" font-size="18" font-weight="700" fill="#2563eb">→</text>
+
+                        <!-- Step B: Edit pencil -->
+                        <rect x="226" y="10" width="182" height="112" rx="8" fill="#fff" stroke="#cbd5e1"/>
+                        <text x="238" y="30" font-family="Segoe UI,Arial" font-size="11.5" font-weight="700" fill="#0f172a">Quản lý triển khai</text>
+                        <rect x="236" y="42" width="162" height="44" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+                        <text x="244" y="60" font-family="Segoe UI,Arial" font-size="11" font-weight="600" fill="#334155">Ứng dụng web</text>
+                        <text x="244" y="76" font-family="Segoe UI,Arial" font-size="10" fill="#64748b">.../macros/s/.../exec</text>
+                        <circle cx="382" cy="58" r="12" fill="#fef08a" stroke="#eab308" stroke-width="1.5"/>
+                        <text x="375" y="62" font-family="Segoe UI,Arial" font-size="12">✏️</text>
+                        <text x="238" y="106" font-family="Segoe UI,Arial" font-size="10.5" font-weight="600" fill="#854d0e">Bấm bút ✏️ để sửa bản đang chạy</text>
+
+                        <!-- Arrow -->
+                        <text x="414" y="70" font-family="Segoe UI,Arial" font-size="18" font-weight="700" fill="#2563eb">→</text>
+
+                        <!-- Step C: New version & Deploy -->
+                        <rect x="436" y="10" width="194" height="112" rx="8" fill="#fff" stroke="#cbd5e1"/>
+                        <text x="448" y="29" font-family="Segoe UI,Arial" font-size="10.5" fill="#64748b">Phiên bản</text>
+                        <rect x="448" y="35" width="170" height="26" rx="4" fill="#ecfdf5" stroke="#10b981" stroke-width="1.4"/>
+                        <text x="456" y="52" font-family="Segoe UI,Arial" font-size="11.5" font-weight="700" fill="#065f46">Phiên bản mới ▾</text>
+                        <text x="448" y="78" font-family="Segoe UI,Arial" font-size="10.5" fill="#475569">Ai truy cập: Bất kỳ ai</text>
+                        <rect x="536" y="88" width="82" height="24" rx="4" fill="#1a73e8"/>
+                        <text x="550" y="104" font-family="Segoe UI,Arial" font-size="11" font-weight="700" fill="#fff">Triển khai</text>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </details>
       </div>
@@ -1808,6 +1970,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261220a"></script>
+  <script src="/static/app.js?v=20261220b"></script>
 </body>
 </html>

@@ -13003,6 +13003,14 @@ document.getElementById('btnGsDisconnect').onclick = () => {
   gsUpdateTopbarUI();
   toast('Đã ngắt kết nối Google Sheets');
 };
+document.querySelectorAll('#gsGuideDetails .gs-guide-tab').forEach(tabBtn => {
+  tabBtn.addEventListener('click', () => {
+    const key = tabBtn.dataset.guideTab;
+    document.querySelectorAll('#gsGuideDetails .gs-guide-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+    document.querySelectorAll('#gsGuideDetails .gs-guide-panel').forEach(p => p.classList.toggle('active', p.dataset.guidePanel === key));
+  });
+});
+
 document.getElementById('btnCopyGasCode').onclick = async () => {
   try {
     const code = await fetch('/static/google_apps_script.gs').then(r => r.text());
