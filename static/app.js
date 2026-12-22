@@ -3875,23 +3875,27 @@ document.getElementById('btnAddRow').onclick = () => {
     return;
   }
 
-  // Case 3b: Nhãn cặp hộp (nhanhop2) — add a new card copying org/khoa/thbq and auto-incrementing Cặp (hộp) số!
+  // Case 3b: Nhãn cặp hộp (nhanhop2) — clone exact card at cursor (values + styles) WITHOUT incrementing Cặp (hộp) số!
   if (currentMold === 'nhanhop2') {
     recordSnapshot(true);
     const grid = document.getElementById('nhanhop2Grid');
-    const refCard = activeCursorEl?.closest('.nh2-card') || grid?.lastElementChild;
-    const refCap = refCard ? (parseInt(String(refCard.querySelector('[data-k="cap_so"]')?.value || '').replace(/\D/g, ''), 10) || grid.children.length) : 0;
-    const nextCap = String(refCap + 1).padStart(2, '0');
-    addNhanHop2Label({
-      phong: refCard?.querySelector('[data-k="phong"]')?.value ?? 'PHÔNG 24',
-      sub_phong: refCard?.querySelector('[data-k="sub_phong"]')?.value ?? 'PHÔNG LƯU TRỮ',
-      co_quan: refCard?.querySelector('[data-k="co_quan"]')?.value ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP',
-      khoa: refCard?.querySelector('[data-k="khoa"]')?.value ?? 'Khóa III: từ năm 2010 đến năm 2015',
-      noi_dung: refCard?.querySelector('[data-k="noi_dung"]')?.value ?? '',
-      dvbq: refCard?.querySelector('[data-k="dvbq"]')?.value ?? '',
-      cap_so: nextCap,
-      thbq: refCard?.querySelector('[data-k="thbq"]')?.value ?? 'THBQ: Vĩnh viễn',
-    });
+    const refCard = (activeCursorEl && grid?.contains(activeCursorEl))
+      ? activeCursorEl.closest('.nh2-card')
+      : grid?.lastElementChild;
+    const cloneData = {};
+    const cloneStyles = {};
+    if (refCard) {
+      refCard.querySelectorAll('[data-k]').forEach(el => {
+        const k = el.dataset.k;
+        cloneData[k] = el.value;
+        const st = getElStyle(el);
+        if (st && Object.keys(st).length) cloneStyles[k] = st;
+      });
+      if (Object.keys(cloneStyles).length) cloneData._styles = cloneStyles;
+    } else {
+      cloneData.cap_so = '01';
+    }
+    addNhanHop2Label(cloneData);
     const newCard = grid.lastElementChild;
     if (refCard && refCard !== newCard) refCard.insertAdjacentElement('afterend', newCard);
     newCard?.querySelector('[data-k="noi_dung"]')?.focus();
