@@ -11,7 +11,7 @@
  * - Kế thừa trọn vẹn v3.13 (`readSheetData` 1 RPC + `mlhs` 8 cột), v3.12 (tự đọc tiêu đề Sheet), v3.11 (lọc trùng thông minh), v3.10 (gộp 200+ Tab siêu tốc), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
-var GAS_VERSION = '3.14';
+var GAS_VERSION = '3.15';
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
 var DUP_SIMILARITY_THRESHOLD = 0.9;
@@ -1126,6 +1126,41 @@ function extractTabSummaryFromMatrix(matrix, sheetName, tz) {
     }
   }
 
+  // Detect Số hộp (cột K) và Số ĐVBQ (cột L) từ dòng tiêu đề + 1 dòng nhập ngay dưới (K3/L3, fallback K4/L4)
+  var soHopVal = '';
+  var soDvbqVal = '';
+  var hopColIdx = -1;
+  var dvbqColIdx = -1;
+  var hdrArr = grid[headerIdx] || [];
+  for (var hc = 0; hc < hdrArr.length; hc++) {
+    var hn = normVN(formatCellValueFast(hdrArr[hc], tz));
+    if (!hn) continue;
+    if (hopColIdx < 0 && (hn === 'so hop' || hn === 'hop so' || hn === 'hop/cap so' || hn === 'hop cap so' || (hc >= 10 && hn.indexOf('hop') >= 0))) {
+      hopColIdx = hc;
+    } else if (dvbqColIdx < 0 && (hn === 'so dvbq' || hn === 'dvbq' || hn === 'so ky hieu ho so' || hn === 'so ky hieu dvbq' || (hc >= 10 && hn.indexOf('dvbq') >= 0))) {
+      dvbqColIdx = hc;
+    }
+  }
+  function cleanBoxOrDvbqVal(v) {
+    var s = String(v || '').trim();
+    if (!s) return '';
+    if (/^(sr_|r_[a-z0-9]+_)/i.test(s)) return '';
+    if (/^\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}/.test(s)) return '';
+    return s;
+  }
+  for (var probeOffset = 1; probeOffset <= 2; probeOffset++) {
+    var pRow = grid[headerIdx + probeOffset];
+    if (!pRow) continue;
+    if (!soHopVal && hopColIdx >= 0 && hopColIdx < pRow.length) {
+      var candH = cleanBoxOrDvbqVal(formatCellValueFast(pRow[hopColIdx], tz));
+      if (candH && !(probeOffset === 1 && candH === String(hopColIdx + 1))) soHopVal = candH;
+    }
+    if (!soDvbqVal && dvbqColIdx >= 0 && dvbqColIdx < pRow.length) {
+      var candD = cleanBoxOrDvbqVal(formatCellValueFast(pRow[dvbqColIdx], tz));
+      if (candD && !(probeOffset === 1 && candD === String(dvbqColIdx + 1))) soDvbqVal = candD;
+    }
+  }
+
   var minTs = null;
   var maxTs = null;
   var minDate = '';
@@ -1221,7 +1256,9 @@ function extractTabSummaryFromMatrix(matrix, sheetName, tz) {
     last_stt: lastStt,
     doc_count: docCount,
     has_mat: matCount > 0,
-    mat_count: matCount
+    mat_count: matCount,
+    so_hop: soHopVal,
+    so_dvbq: soDvbqVal
   };
 }
 

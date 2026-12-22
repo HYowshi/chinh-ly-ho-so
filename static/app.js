@@ -2941,8 +2941,16 @@ function addHopRow(data = {}, focus = false, targetParent = null) {
 }
 
 // ---- KHUÔN 3: BANG KE ----
-function renumberBkDvbq() {
+function parseArchivalOrderNum(val) {
+  const s = String(val || '').trim();
+  if (!s) return Number.MAX_SAFE_INTEGER;
+  const m = s.match(/\d+/);
+  return m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function renumberBkDvbq(preserveSheetDvbq = false) {
   const rows = [...document.querySelectorAll('#bkBody tr:not(.group-row)')];
+  const anySheetDvbq = preserveSheetDvbq || rows.some(tr => tr.dataset.hasSheetDvbq === '1');
   let idx = 0;
   rows.forEach(tr => {
     const dvbqEl = tr.querySelector('[data-k="so_dvbq"]');
@@ -2951,6 +2959,11 @@ function renumberBkDvbq() {
       return String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '';
     });
     const curDvbq = String(dvbqEl.value || '').trim();
+    if (anySheetDvbq && curDvbq) {
+      const m = curDvbq.match(/\d+/);
+      if (m) idx = Math.max(idx, parseInt(m[0], 10));
+      return;
+    }
     if (hasContent || curDvbq) {
       idx++;
       const nextVal = String(idx).padStart(2, '0');
@@ -5759,8 +5772,12 @@ async function bulkImportFromSheetToBangke() {
       const rawTitle = String(summary.sheet_title || '').trim();
       const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
       const catInfo = reorgGetCategory(cleanTitle);
+      const rawHop = String(summary.so_hop || '').trim();
+      const rawDvbq = String(summary.so_dvbq || '').trim();
       matched.push({
         tabName,
+        so_hop: rawHop ? padTwoDigit(rawHop) : '',
+        so_dvbq: rawDvbq ? padTwoDigit(rawDvbq) : '',
         ten_dvbq: cleanTitle,
         ngay: ngayStr,
         matNgay: ngayStr,
@@ -5801,7 +5818,16 @@ async function bulkImportFromSheetToBangke() {
     }
 
     const catOrderMap = new Map(sortChoice.order.map((c, i) => [c, i]));
+    const anyBoxNum = finalList.some(m => parseArchivalOrderNum(m.so_hop) < Number.MAX_SAFE_INTEGER);
     finalList.sort((a, b) => {
+      if (anyBoxNum) {
+        const ha = parseArchivalOrderNum(a.so_hop);
+        const hb = parseArchivalOrderNum(b.so_hop);
+        if (ha !== hb) return ha - hb;
+        const da = parseArchivalOrderNum(a.so_dvbq);
+        const db = parseArchivalOrderNum(b.so_dvbq);
+        if (da !== db) return da - db;
+      }
       const oa = catOrderMap.has(a.catName) ? catOrderMap.get(a.catName) : 999;
       const ob = catOrderMap.has(b.catName) ? catOrderMap.get(b.catName) : 999;
       if (oa !== ob) return oa - ob;
@@ -5854,12 +5880,16 @@ async function bulkImportFromSheetToBangke() {
     }
 
     let anchor = sec3Row;
+    let detectedBoxCnt = 0;
+    let detectedDvbqCnt = 0;
     finalList.forEach((item, idx) => {
       const noteVal = isMatBook ? 'Mật' : (sortChoice.autoMatNote && item.isMat ? 'Mật' : '');
+      if (item.so_hop) detectedBoxCnt++;
+      if (item.so_dvbq) detectedDvbqCnt++;
       addBkRow({
         _src_tab: item.tabName,
-        so_hop: '',
-        so_dvbq: String(lastDvbq + idx + 1),
+        so_hop: item.so_hop || '',
+        so_dvbq: item.so_dvbq || String(lastDvbq + idx + 1),
         ten_dvbq: item.ten_dvbq,
         ngay: isMatBook ? item.matNgay : item.ngay,
         so_to: isMatBook ? item.matSoTo : item.so_to,
@@ -5868,15 +5898,17 @@ async function bulkImportFromSheetToBangke() {
         ghi_chu: noteVal,
       }, false);
       const newTr = tbody.lastElementChild;
+      if (newTr && item.so_dvbq) newTr.dataset.hasSheetDvbq = '1';
       anchor.insertAdjacentElement('afterend', newTr);
       anchor = newTr;
     });
 
-    renumberBkDvbq();
+    renumberBkDvbq(detectedDvbqCnt > 0);
     if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
     saveLocal(true);
     recordSnapshot(true);
-    toast(`Đã nhập ${finalList.length} Tab ${isMatBook ? 'Mật ' : ''}(${term.label}) vào ${secLabel} & tự đánh lại Số ĐVBQ!`);
+    const boxNote = detectedBoxCnt > 0 ? ` · đã nhận ${detectedBoxCnt} Số hộp & xếp Hộp nhỏ→lớn` : '';
+    toast(`Đã nhập ${finalList.length} Tab ${isMatBook ? 'Mật ' : ''}(${term.label}) vào ${secLabel}${boxNote}!`);
   } catch (err) {
     dsHideLoading();
     closeModal('modalPickSheetDate');
@@ -6046,9 +6078,13 @@ function dsBuildImportRowItem(sh, summary, mold) {
   const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
     ? Number(summary.min_ts)
     : extractTabSortTs(tabName);
+  const rawHop = String(summary.so_hop || '').trim();
+  const rawDvbq = String(summary.so_dvbq || '').trim();
   return {
     tabName,
     rawTitle,
+    so_hop: rawHop ? padTwoDigit(rawHop) : '',
+    so_dvbq: rawDvbq ? padTwoDigit(rawDvbq) : '',
     tieu_de: tieuDe,
     thoi_gian: thoiGian,
     so_trang: lastPage ? padTwoDigit(lastPage) : '',
@@ -6141,8 +6177,8 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
     chunkItems.forEach(item => {
       addBkRow({
         _src_tab: item.tabName,
-        so_hop: '',
-        so_dvbq: '',
+        so_hop: item.so_hop || '',
+        so_dvbq: item.so_dvbq || '',
         ten_dvbq: item.tieu_de,
         ngay: item.thoi_gian,
         so_to: item.so_trang,
@@ -6152,7 +6188,13 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
       }, false, frag);
       const tr = frag.lastElementChild;
       if (tr) {
-        newlyInsertedRows.push({ tr, minTs: item.minTs });
+        if (item.so_dvbq) tr.dataset.hasSheetDvbq = '1';
+        newlyInsertedRows.push({
+          tr,
+          minTs: item.minTs,
+          soHopNum: parseArchivalOrderNum(item.so_hop),
+          soDvbqNum: parseArchivalOrderNum(item.so_dvbq),
+        });
         lastAdded = tr;
       }
     });
@@ -6167,7 +6209,7 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
     } else {
       tbody.appendChild(frag);
     }
-    renumberBkDvbq();
+    renumberBkDvbq(true);
     batchAutoResize(tbody);
     checkDuplicates('bangke');
     if (typeof updateSheetStats === 'function') updateSheetStats('bangke');
@@ -6189,7 +6231,15 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
     });
     alive.sort(compareMlhsTreeRows);
   } else {
-    alive.sort((a, b) => a.minTs - b.minTs);
+    alive.sort((a, b) => {
+      const ha = Number.isFinite(a.soHopNum) ? a.soHopNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_hop"]')?.value);
+      const hb = Number.isFinite(b.soHopNum) ? b.soHopNum : parseArchivalOrderNum(b.tr.querySelector('[data-k="so_hop"]')?.value);
+      if (ha !== hb) return ha - hb;
+      const da = Number.isFinite(a.soDvbqNum) ? a.soDvbqNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_dvbq"]')?.value);
+      const db = Number.isFinite(b.soDvbqNum) ? b.soDvbqNum : parseArchivalOrderNum(b.tr.querySelector('[data-k="so_dvbq"]')?.value);
+      if (da !== db) return da - db;
+      return (a.minTs || 0) - (b.minTs || 0);
+    });
   }
   // Anchor in-place BEFORE detaching so sorting keeps rows inside their exact section (I / II / III)!
   const domOrder = [...tbody.children];
@@ -6208,7 +6258,7 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   tbody.insertBefore(frag, marker);
   marker.remove();
   if (mold === 'mlhs') renumberMlhsSoHoSo();
-  else if (mold === 'bangke') renumberBkDvbq();
+  else if (mold === 'bangke') renumberBkDvbq(true);
 }
 
 async function importSelectedTabsFromModal() {
