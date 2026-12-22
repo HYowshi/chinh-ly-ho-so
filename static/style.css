@@ -1689,17 +1689,52 @@ body.is-selecting-cells {
 /* NHÃN CẶP HỘP (KHUÔN 9 — CHUẨN KÍCH THƯỚC 8cm x 10cm, 2x2 / TRANG A4) */
 .paper-nh2,
 .paper-nh2.paper-landscape {
-  padding: 15mm 12mm;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   box-sizing: border-box;
 }
 .nh2-grid {
   --nh2-w: 9cm;
   --nh2-h: 11cm;
   --nh2-cols: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.nh2-page-sheet {
+  width: 100%;
+  min-height: 297mm;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, .12);
+  padding: 14mm 10mm 12mm;
+  position: relative;
+  box-sizing: border-box;
+}
+.paper-nh2.paper-landscape .nh2-page-sheet {
+  min-height: 210mm;
+}
+.nh2-page-badge {
+  position: absolute;
+  top: 7px;
+  right: 12px;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  user-select: none;
+}
+.nh2-page-grid {
   display: grid;
-  grid-template-columns: repeat(var(--nh2-cols), var(--nh2-w));
+  grid-template-columns: repeat(var(--nh2-cols, 2), var(--nh2-w, 9cm));
   justify-content: center;
-  gap: 8mm 8mm;
+  gap: 7mm 7mm;
   width: 100%;
   box-sizing: border-box;
 }
@@ -4372,30 +4407,63 @@ body.col-resizing, body.col-resizing * {
   }
   .paper-nh2,
   .paper-nh2.paper-landscape {
+    width: 100% !important;
+    min-height: 0 !important;
     padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
   }
   .paper-nh2 .nh2-grid,
   .paper-nh2.paper-landscape .nh2-grid {
+    display: block !important;
+    gap: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+  }
+  .paper-nh2 .nh2-page-sheet,
+  .paper-nh2.paper-landscape .nh2-page-sheet {
+    display: block !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+  .paper-nh2 .nh2-page-sheet:last-child,
+  .paper-nh2.paper-landscape .nh2-page-sheet:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+  .paper-nh2 .nh2-page-grid,
+  .paper-nh2.paper-landscape .nh2-page-grid {
+    display: grid !important;
     grid-template-columns: repeat(var(--nh2-cols, 2), var(--nh2-w, 9cm)) !important;
-    gap: 8mm 8mm !important;
+    gap: 5mm 6mm !important;
     justify-content: center !important;
+    align-content: start !important;
+    width: 100% !important;
+    margin: 0 auto !important;
   }
   .paper-nh2 .nh2-card,
   .paper-nh2.paper-landscape .nh2-card {
     width: var(--nh2-w, 9cm) !important;
+    height: var(--nh2-h, 11cm) !important;
     min-height: var(--nh2-h, 11cm) !important;
-    height: auto !important;
-    max-height: none !important;
-    padding: 13px 14px 11px !important;
-  }
-  /* Portrait: max 4 labels per page (2x2); Landscape: max 3 labels per page (3x1) */
-  .paper-nh2:not(.paper-landscape) .nh2-card:nth-child(4n + 5) {
-    break-before: page;
-    page-break-before: always;
-  }
-  .paper-nh2.paper-landscape .nh2-card:nth-child(3n + 4) {
-    break-before: page;
-    page-break-before: always;
+    max-height: var(--nh2-h, 11cm) !important;
+    padding: 11px 13px 10px !important;
+    gap: 4px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }
 

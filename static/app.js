@@ -3084,10 +3084,76 @@ function addNhanHopLabel(data = {}) {
   div.querySelector('.dangay-del').onclick = () => { recordSnapshot(true); div.remove(); saveLocal(); recordSnapshot(true); };
 }
 
-// ---- KHUÔN 9: NHÃN CẶP HỘP (VIỀN KÉP 2x2) ----
-function addNhanHop2Label(data = {}) {
+// ---- KHUÔN 9: NHÃN CẶP HỘP (VIỀN KÉP 2x2 · TỰ ĐỘNG PHÂN TRANG) ----
+function getNh2PageLayout(rawW, rawH) {
+  const cur = (typeof getNh2CardSizeCm === 'function') ? getNh2CardSizeCm() : { w: 9, h: 11 };
+  const w = Math.max(5, Math.min(20, Math.round((parseFloat(rawW ?? cur.w) || 9) * 10) / 10));
+  const h = Math.max(6, Math.min(26, Math.round((parseFloat(rawH ?? cur.h) || 11) * 10) / 10));
+  const isLand = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
+  const p = (typeof getPagePaperSize === 'function') ? getPagePaperSize() : { wCm: 21, hCm: 29.7 };
+  const pageW = isLand ? p.hCm : p.wCm;
+  const pageH = isLand ? p.wCm : p.hCm;
+  const availW = Math.max(6, pageW - 1.4);
+  const availH = Math.max(8, pageH - 2.4);
+  const maxCols = isLand ? 4 : 3;
+  const fitCols = Math.max(1, Math.min(maxCols, Math.floor((availW + 0.5) / (w + 0.5))));
+  const fitRows = Math.max(1, Math.floor((availH + 0.5) / (h + 0.5)));
+  return { w, h, isLand, fitCols, fitRows, perPage: Math.max(1, fitCols * fitRows) };
+}
+
+function syncNh2Pagination() {
   const grid = document.getElementById('nhanhop2Grid');
   if (!grid) return;
+  const layout = getNh2PageLayout();
+  grid.style.setProperty('--nh2-cols', String(layout.fitCols));
+
+  const cards = [...grid.querySelectorAll('.nh2-card')];
+  const activeEl = (document.activeElement && grid.contains(document.activeElement)) ? document.activeElement : null;
+  let selStart = null;
+  let selEnd = null;
+  if (activeEl && typeof activeEl.selectionStart === 'number') {
+    try { selStart = activeEl.selectionStart; selEnd = activeEl.selectionEnd; } catch (_) {}
+  }
+
+  const perPage = layout.perPage;
+  const totalPages = Math.max(1, Math.ceil(cards.length / perPage));
+  const frag = document.createDocumentFragment();
+
+  for (let pIdx = 0; pIdx < totalPages; pIdx++) {
+    const chunk = cards.slice(pIdx * perPage, (pIdx + 1) * perPage);
+    const sec = document.createElement('section');
+    sec.className = 'nh2-page-sheet';
+    sec.dataset.page = String(pIdx + 1);
+
+    const badge = document.createElement('div');
+    badge.className = 'nh2-page-badge no-print';
+    badge.textContent = `Trang ${pIdx + 1} / ${totalPages} · ${chunk.length} nhãn`;
+    sec.appendChild(badge);
+
+    const pageGrid = document.createElement('div');
+    pageGrid.className = 'nh2-page-grid';
+    chunk.forEach(card => pageGrid.appendChild(card));
+    sec.appendChild(pageGrid);
+
+    frag.appendChild(sec);
+  }
+
+  grid.innerHTML = '';
+  grid.appendChild(frag);
+
+  if (activeEl && grid.contains(activeEl)) {
+    try {
+      activeEl.focus({ preventScroll: true });
+      if (selStart !== null && typeof activeEl.setSelectionRange === 'function') {
+        activeEl.setSelectionRange(selStart, selEnd ?? selStart);
+      }
+    } catch (_) {}
+  }
+}
+
+function addNhanHop2Label(data = {}, opts = {}) {
+  const grid = document.getElementById('nhanhop2Grid');
+  if (!grid) return null;
   const div = document.createElement('div');
   div.className = 'nh2-card';
   const capVal = padTwoDigit(data.cap_so ?? '14');
@@ -3112,7 +3178,12 @@ function addNhanHop2Label(data = {}) {
     </div>
     <textarea rows="1" class="nh2-inp nh2-thbq no-upper" data-k="thbq">${esc(data.thbq ?? `THBQ: ${appSettings.defaultThoiHan || 'Vĩnh viễn'}`)}</textarea>
   `;
-  grid.appendChild(div);
+  if (opts.insertAfter && grid.contains(opts.insertAfter)) {
+    opts.insertAfter.insertAdjacentElement('afterend', div);
+  } else {
+    const lastPageGrid = grid.querySelector('.nh2-page-sheet:last-child .nh2-page-grid');
+    (lastPageGrid || grid).appendChild(div);
+  }
   const stMap = data && data._styles ? data._styles : {};
   div.querySelectorAll('[data-k]').forEach(el => {
     const k = el.dataset.k;
@@ -3144,7 +3215,15 @@ function addNhanHop2Label(data = {}) {
       });
     }
   });
-  div.querySelector('.dangay-del').onclick = () => { recordSnapshot(true); div.remove(); saveLocal(); recordSnapshot(true); };
+  div.querySelector('.dangay-del').onclick = () => {
+    recordSnapshot(true);
+    div.remove();
+    syncNh2Pagination();
+    saveLocal();
+    recordSnapshot(true);
+  };
+  if (!opts.skipPaginate) syncNh2Pagination();
+  return div;
 }
 
 function collectTitles(sheetId) {
@@ -3644,7 +3723,8 @@ function applyPayload(mold, data) {
         labels = labels.slice(0, maxPerSheet);
       }
     }
-    labels.forEach(l => addNhanHop2Label(l));
+    labels.forEach(l => addNhanHop2Label(l, { skipPaginate: true }));
+    syncNh2Pagination();
   } else if (mold === 'biahoso') {
     const map = {
       bhs_phong_ten: data.phong_ten ?? '',
@@ -3879,9 +3959,10 @@ document.getElementById('btnAddRow').onclick = () => {
   if (currentMold === 'nhanhop2') {
     recordSnapshot(true);
     const grid = document.getElementById('nhanhop2Grid');
+    const allCards = [...(grid?.querySelectorAll('.nh2-card') || [])];
     const refCard = (activeCursorEl && grid?.contains(activeCursorEl))
       ? activeCursorEl.closest('.nh2-card')
-      : grid?.lastElementChild;
+      : (allCards[allCards.length - 1] || null);
     const cloneData = {};
     const cloneStyles = {};
     if (refCard) {
@@ -3895,10 +3976,9 @@ document.getElementById('btnAddRow').onclick = () => {
     } else {
       cloneData.cap_so = '01';
     }
-    addNhanHop2Label(cloneData);
-    const newCard = grid.lastElementChild;
-    if (refCard && refCard !== newCard) refCard.insertAdjacentElement('afterend', newCard);
+    const newCard = addNhanHop2Label(cloneData, { insertAfter: refCard });
     newCard?.querySelector('[data-k="noi_dung"]')?.focus();
+    newCard?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     saveLocal(true);
     recordSnapshot(true);
     return;
@@ -3980,8 +4060,18 @@ document.getElementById('btnDelRow').onclick = () => {
   const dgCell = activeCursorEl.closest('.dangay-cell, .nh2-card');
   if (dgCell) {
     recordSnapshot(true);
-    const nextCell = dgCell.nextElementSibling || dgCell.previousElementSibling;
-    dgCell.remove();
+    const isNh2 = dgCell.classList.contains('nh2-card');
+    let nextCell = null;
+    if (isNh2) {
+      const allCards = [...document.querySelectorAll('#nhanhop2Grid .nh2-card')];
+      const idx = allCards.indexOf(dgCell);
+      nextCell = allCards[idx + 1] || allCards[idx - 1] || null;
+      dgCell.remove();
+      syncNh2Pagination();
+    } else {
+      nextCell = dgCell.nextElementSibling || dgCell.previousElementSibling;
+      dgCell.remove();
+    }
     const nextField = nextCell?.querySelector('[data-k="l1"], [data-k="phong"]') || null;
     activeCursorEl = nextField;
     nextField?.focus();
@@ -7354,6 +7444,9 @@ function setPrintPageOrientation(landscape, forceSuppressPageNum = false) {
   if (currentMold === 'bia' && !showPageNum) {
     // Honor exact Page Setup margins (pTop/pRight/pBot/pLeft) on the physical sheet so Bìa ML matches Page Setup 1:1
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { html, body { width: ${wMm}mm !important; height: ${hMm}mm !important; overflow: hidden !important; } body.printing-stage #printStageRoot { width: ${wMm}mm !important; height: ${hMm}mm !important; padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia { width: 100% !important; height: 100% !important; padding: 0 !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; } }`;
+  } else if (currentMold === 'nhanhop2' && !showPageNum) {
+    // Use real @page margins so EVERY paginated .nh2-page-sheet (Trang 1, 2, 3...) gets identical top/bottom/side margins across all PCs & printer drivers
+    st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; } @media print { #printStageRoot { padding: 0 !important; margin: 0 !important; } }`;
   } else if (showPageNum) {
     const biaPrintCss = currentMold === 'bia' ? ` .paper-bia { width: 100% !important; height: ${biaH}mm !important; display: flex !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; }` : '';
     st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; }${biaPrintCss} }`;
@@ -8509,6 +8602,7 @@ function protectVietnameseTextBreaks(text) {
 }
 
 function buildCleanPrintClone(mold = currentMold) {
+  if (mold === 'nhanhop2' && typeof syncNh2Pagination === 'function') syncNh2Pagination();
   const src = document.getElementById(`sheet-${mold}`);
   if (!src) return null;
   const clone = src.cloneNode(true);
@@ -13821,13 +13915,8 @@ function getNh2CardSizeCm() {
 }
 
 function applyNh2CardSizeCm(rawW, rawH, persist = true) {
-  const w = Math.max(5, Math.min(20, Math.round((parseFloat(rawW) || 9) * 10) / 10));
-  const h = Math.max(6, Math.min(26, Math.round((parseFloat(rawH) || 11) * 10) / 10));
-  const isLand = (typeof getMoldOrientation === 'function') && getMoldOrientation('nhanhop2') === 'landscape';
-  const p = (typeof getPagePaperSize === 'function') ? getPagePaperSize() : { wCm: 21, hCm: 29.7 };
-  const availW = (isLand ? p.hCm : p.wCm) - 2.0;
-  const maxCols = isLand ? 3 : 2;
-  const fitCols = Math.max(1, Math.min(maxCols, Math.floor((availW + 0.8) / (w + 0.8))));
+  const layout = getNh2PageLayout(rawW, rawH);
+  const { w, h, fitCols } = layout;
 
   const grid = document.getElementById('nhanhop2Grid');
   if (grid) {
@@ -13839,6 +13928,7 @@ function applyNh2CardSizeCm(rawW, rawH, persist = true) {
   const inpH = document.getElementById('inpNh2H');
   if (inpW && document.activeElement !== inpW) inpW.value = String(w);
   if (inpH && document.activeElement !== inpH) inpH.value = String(h);
+  syncNh2Pagination();
   if (persist) {
     try { localStorage.setItem(NH2_SIZE_KEY, JSON.stringify({ w, h })); } catch (_) {}
     saveLocal();
