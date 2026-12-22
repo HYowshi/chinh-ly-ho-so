@@ -20,32 +20,32 @@ var DUP_FG_COLOR = '#991b1b';
 
 var MOLD_SCHEMAS = {
   mlvb: {
-    headers: ['STT', 'Số, ký hiệu văn bản', 'Ngày tháng văn bản', 'Trích yếu nội dung văn bản', 'Tác giả', 'Số trang', 'Bản chính / Bản sao', 'Số bản', 'Tổng số trang', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Số, ký hiệu', 'Ngày tháng', 'Tên loại và trích yếu', 'Tác giả', 'Bản gốc/Bản chính', 'Bản sao', 'Độ mật', 'Trang số', 'Ghi chú'],
+    keys: ['_stt', 'so_ky_hieu', 'ngay_thang', 'trich_yeu', 'tac_gia', 'ban_goc_chinh', 'ban_sao', 'do_mat', 'so_trang', 'ghi_chu']
   },
   mlhs: {
-    headers: ['Hộp', 'Số hồ sơ', 'Nhiệm kỳ và tiêu đề hồ sơ', 'Thời gian bắt đầu và kết thúc', 'Số trang', 'Số tài liệu', 'Thời hạn bảo quản', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'thoi_han', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['Hộp', 'Số hồ sơ', 'Nhiệm kỳ và tiêu đề hồ sơ', 'Thời gian bắt đầu và kết thúc', 'Số trang', 'Số tài liệu', 'Thời hạn bảo quản', 'Ghi chú'],
+    keys: ['hop', 'so_hoso', 'tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'thoi_han', 'ghi_chu']
   },
   hop: {
-    headers: ['STT', 'Nội dung hồ sơ', 'Hồ sơ (ĐVBQ)', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'noi_dung', 'so_dvbq', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Nội dung hồ sơ', 'Hồ sơ (ĐVBQ)'],
+    keys: ['_stt', 'noi_dung', 'so_dvbq']
   },
   bangke: {
-    headers: ['Loại dòng', 'Số ĐVBQ', 'Tên đơn vị bảo quản / Mục', 'Ngày bắt đầu và kết thúc', 'Số tờ', 'Thời hạn BQ', 'Số hộp', 'Ghi chú', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_row_type', 'so_dvbq', 'ten_dvbq', 'ngay', 'so_to', 'thoi_han', 'so_hop', 'ghi_chu', '_row_id', '_updated_by', '_updated_at']
+    headers: ['Loại dòng', 'Số ĐVBQ', 'Tên đơn vị bảo quản / Mục', 'Ngày bắt đầu và kết thúc', 'Số tờ', 'Thời hạn BQ', 'Số hộp', 'Ghi chú'],
+    keys: ['_row_type', 'so_dvbq', 'ten_dvbq', 'ngay', 'so_to', 'thoi_han', 'so_hop', 'ghi_chu']
   },
   bia: {
-    headers: ['Trường', 'Giá trị', '_updated_by', '_updated_at'],
-    keys: ['field', 'value', '_updated_by', '_updated_at']
+    headers: ['Trường', 'Giá trị'],
+    keys: ['field', 'value']
   },
   dangay: {
-    headers: ['STT', 'Dòng 1', 'Dòng 2', 'Dòng 3', 'Dòng 4', 'Dòng 5', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'l1', 'l2', 'l3', 'l4', 'l5', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Dòng 1', 'Dòng 2', 'Dòng 3', 'Dòng 4', 'Dòng 5'],
+    keys: ['_stt', 'l1', 'l2', 'l3', 'l4', 'l5']
   },
   nhanhop: {
-    headers: ['STT', 'Dòng 1', 'Dòng 2', 'Dòng 3', 'Dòng 4', '_row_id', '_updated_by', '_updated_at'],
-    keys: ['_stt', 'l1', 'l2', 'l3', 'l4', '_row_id', '_updated_by', '_updated_at']
+    headers: ['STT', 'Dòng 1', 'Dòng 2', 'Dòng 3', 'Dòng 4'],
+    keys: ['_stt', 'l1', 'l2', 'l3', 'l4']
   }
 };
 
@@ -853,10 +853,42 @@ function initSheetStructure(sh, mold, payload, userName, isBrandNew) {
 
   applyPrettyColumnWidths(sh, mold, false);
 
-  // Ẩn các cột hệ thống (_row_id, _updated_by, _updated_at) để bảng luôn sạch đẹp
-  var initMap = {};
-  for (var s = 0; s < schema.keys.length; s++) initMap[schema.keys[s]] = s;
-  hideSystemColumns(sh, initMap);
+  // Format Mới (MLVB): dòng số thứ tự cột (1..10) + khối nổi bật cột K (Số hộp) & cột L (Số ĐVBQ) 1 dòng duy nhất
+  if (mold === 'mlvb') {
+    var colNums = [];
+    for (var cn = 1; cn <= visibleCols; cn++) colNums.push(String(cn));
+    sh.getRange(3, 1, 1, visibleCols).setValues([colNums])
+      .setFontFamily('Times New Roman')
+      .setFontSize(10)
+      .setFontStyle('italic')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setBorder(true, true, true, true, true, true, '#000000', SpreadsheetApp.BorderStyle.SOLID);
+
+    if (sh.getMaxColumns() < 12) {
+      sh.insertColumnsAfter(sh.getMaxColumns(), 12 - sh.getMaxColumns());
+    }
+    sh.setColumnWidth(11, 115);
+    sh.setColumnWidth(12, 125);
+    sh.getRange('K2').setValue('Số hộp')
+      .setBackground('#D97706').setFontColor('#FFFFFF')
+      .setFontFamily('Times New Roman').setFontSize(11).setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+    sh.getRange('L2').setValue('Số ĐVBQ')
+      .setBackground('#0369A1').setFontColor('#FFFFFF')
+      .setFontFamily('Times New Roman').setFontSize(11).setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+    sh.getRange('K3')
+      .setBackground('#FEF3C7').setFontColor('#92400E')
+      .setFontFamily('Times New Roman').setFontSize(12).setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true).setNumberFormat('@');
+    sh.getRange('L3')
+      .setBackground('#E0F2FE').setFontColor('#075985')
+      .setFontFamily('Times New Roman').setFontSize(12).setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true).setNumberFormat('@');
+    sh.getRange('K2:L3')
+      .setBorder(true, true, true, true, true, true, '#1E293B', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+  }
 
   var meta = buildMetaJson(mold, payload || {});
   meta.mold = mold;
@@ -1845,31 +1877,31 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
     headerRow = 2;
     colMap = {};
     for (var sIdx = 0; sIdx < schema.keys.length; sIdx++) colMap[schema.keys[sIdx]] = sIdx;
-  } else {
-    var sysKeys = (mold === 'bia') ? ['_updated_by', '_updated_at'] : ['_row_id', '_updated_by', '_updated_at'];
-    var missingSys = [];
-    for (var sk = 0; sk < sysKeys.length; sk++) {
-      if (colMap[sysKeys[sk]] === undefined) missingSys.push(sysKeys[sk]);
-    }
-    if (missingSys.length > 0) {
-      var startCol = sh.getLastColumn() + 1;
-      var neededCols = startCol + missingSys.length - 1;
-      if (sh.getMaxColumns() < neededCols) {
-        sh.insertColumnsAfter(sh.getMaxColumns(), neededCols - sh.getMaxColumns());
-      }
-      sh.getRange(headerRow, startCol, 1, missingSys.length).setValues([missingSys]);
-      for (var m = 0; m < missingSys.length; m++) {
-        colMap[missingSys[m]] = startCol - 1 + m;
-      }
-    }
   }
 
-  var totalCols = sh.getLastColumn();
+  // Tuyệt đối KHÔNG tạo thêm cột kỹ thuật (_row_id, _updated_by, _updated_at) và KHÔNG ghi đè cột K (Số hộp) / L (Số ĐVBQ)!
+  var cleanColMap = {};
+  var totalCols = 0;
   for (var ck in colMap) {
+    if (ck === '_row_id' || ck === '_updated_by' || ck === '_updated_at') continue;
+    cleanColMap[ck] = colMap[ck];
     if (colMap[ck] + 1 > totalCols) totalCols = colMap[ck] + 1;
   }
+  colMap = cleanColMap;
+  if (totalCols < 1) totalCols = schema.keys.length;
   if (sh.getMaxColumns() < totalCols) {
     sh.insertColumnsAfter(sh.getMaxColumns(), totalCols - sh.getMaxColumns());
+  }
+
+  // Giữ nguyên dòng số thứ tự cột (1, 2, 3... 10) ngay dưới dòng tiêu đề nếu có
+  var dataStartRow = headerRow + 1;
+  if (mold !== 'bia' && sh.getLastRow() >= headerRow + 1) {
+    var probeRow = sh.getRange(headerRow + 1, 1, 1, Math.min(totalCols, 10)).getValues()[0];
+    var seqMatch = 0;
+    for (var pi = 0; pi < probeRow.length; pi++) {
+      if (String(probeRow[pi]).trim() === String(pi + 1)) seqMatch++;
+    }
+    if (seqMatch >= 5) dataStartRow = headerRow + 2;
   }
 
   var matrix = [];
@@ -1905,7 +1937,7 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
           var rawNum = String(r[key] !== undefined && r[key] !== null ? r[key] : '').trim();
           rowArr[cIdx] = /^\d+$/.test(rawNum) ? Number(rawNum) : rawNum;
         } else if (key === 'tong_trang') {
-          var sheetRowNum = headerRow + 1 + i;
+          var sheetRowNum = dataStartRow + i;
           if (colMap.so_trang !== undefined && colMap.so_ban !== undefined) {
             // Preserve live Google Sheets formula (e.g. =F5*H5) so manual edits on Sheet auto-recalculate!
             rowArr[cIdx] = '=' + colIdxToLetter(colMap.so_trang) + sheetRowNum + '*' + colIdxToLetter(colMap.so_ban) + sheetRowNum;
@@ -1927,15 +1959,15 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
 
   var prevLast = sh.getLastRow();
 
-  // BƯỚC 1: GHI DỮ LIỆU MỚI TRƯỚC (nếu Google Sheets Table báo lỗi thì 0 dòng nào bị xóa!)
+  // BƯỚC 1: GHI DỮ LIỆU MỚI TRƯỚC (chỉ ghi đúng vùng dữ liệu 1..totalCols, KHÔNG chạm cột K/L!)
   if (matrix.length > 0) {
-    var rng = sh.getRange(headerRow + 1, 1, matrix.length, totalCols);
+    var rng = sh.getRange(dataStartRow, 1, matrix.length, totalCols);
     try {
-      var textKeys = ['so_ky_hieu', 'ngay_thang', 'ngay'];
+      var textKeys = ['so_ky_hieu', 'ngay_thang', 'ngay', 'so_trang'];
       for (var tk = 0; tk < textKeys.length; tk++) {
         var tc = colMap[textKeys[tk]];
         if (tc !== undefined) {
-          sh.getRange(headerRow + 1, tc + 1, matrix.length, 1).setNumberFormat('@');
+          sh.getRange(dataStartRow, tc + 1, matrix.length, 1).setNumberFormat('@');
         }
       }
     } catch (_) {}
@@ -1943,11 +1975,7 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
 
     // Đóng đường viền, chuẩn font Times New Roman, căn lề & tự xuống dòng cho các cột hiển thị
     try {
-      var visCols = 0;
-      for (var vk in colMap) {
-        if (vk === '_row_id' || vk === '_updated_by' || vk === '_updated_at') continue;
-        if (colMap[vk] + 1 > visCols) visCols = colMap[vk] + 1;
-      }
+      var visCols = totalCols;
       if (visCols > 0) {
         var visRng = sh.getRange(dataStartRow, 1, matrix.length, visCols);
         visRng.setFontFamily('Times New Roman')
@@ -1966,7 +1994,6 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
           'so_dvbq': 1, 'so_to': 1, 'so_hop': 1, 'so_tai_lieu': 1, 'thoi_han': 1, 'ngay': 1
         };
         for (var ak in colMap) {
-          if (ak === '_row_id' || ak === '_updated_by' || ak === '_updated_at') continue;
           var aCol = colMap[ak] + 1;
           if (aCol > visCols) continue;
           sh.getRange(dataStartRow, aCol, matrix.length, 1).setHorizontalAlignment(centerKeys[ak] ? 'center' : 'left');
@@ -1975,14 +2002,11 @@ function writeRowsToSheet(sh, mold, rows, meta, newVersion, userName) {
     } catch (_) {}
   }
 
-  // BƯỚC 2: CHỈ XÓA CÁC DÒNG DƯ NẰM STRICTLY BÊN DƯỚI DỮ LIỆU VỪA GHI THÀNH CÔNG
-  var newLast = headerRow + matrix.length;
+  // BƯỚC 2: CHỈ XÓA CÁC DÒNG DƯ NẰM STRICTLY BÊN DƯỚI DỮ LIỆU VỪA GHI THÀNH CÔNG (chỉ trong vùng 1..totalCols)
+  var newLast = dataStartRow + matrix.length - 1;
   if (prevLast > newLast) {
     sh.getRange(newLast + 1, 1, prevLast - newLast, totalCols).clearContent();
   }
-
-  // Luôn ẩn các cột kỹ thuật (_row_id, _updated_by, _updated_at) khỏi màn hình người xem
-  hideSystemColumns(sh, colMap);
 
   meta.mold = mold;
   meta.version = newVersion;
