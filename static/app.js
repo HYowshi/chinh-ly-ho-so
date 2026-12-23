@@ -6227,42 +6227,68 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
 }
 
 function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
-  if (newlyInsertedRows.length < 2) return;
+  if (!newlyInsertedRows || !newlyInsertedRows.length) return;
   const tbody = document.getElementById(mold === 'mlhs' ? 'mlhsBody' : 'bkBody');
   if (!tbody) return;
-  const alive = newlyInsertedRows.filter(x => x.tr && x.tr.parentNode === tbody);
-  if (alive.length < 2) return;
   if (mold === 'mlhs') {
+    const allTrs = [...tbody.children];
+    const nonEmpty = [];
+    const blankRows = [];
     let anyHasHop = false;
     let anyHasDvbq = false;
-    alive.forEach(x => {
-      const title = String(x.tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
-      const ret = String(x.tr.querySelector('[data-k="thoi_han"]')?.value || '').trim();
-      x.title = title;
-      x.rank = classifyMlhsTreeRank(title, ret);
-      const hopNum = Number.isFinite(x.soHopNum) ? x.soHopNum : parseArchivalOrderNum(x.tr.querySelector('[data-k="hop"]')?.value);
-      const dvbqNum = Number.isFinite(x.soDvbqNum) ? x.soDvbqNum : parseArchivalOrderNum(x.tr.querySelector('[data-k="so_hoso"]')?.value);
-      x.soHopNum = hopNum;
-      x.soDvbqNum = dvbqNum;
+    allTrs.forEach(tr => {
+      const hasVal = [...tr.querySelectorAll('textarea, input')].some(el => String(el.value || '').trim() !== '');
+      if (!hasVal) {
+        blankRows.push(tr);
+        return;
+      }
+      const title = String(tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
+      const ret = String(tr.querySelector('[data-k="thoi_han"]')?.value || '').trim();
+      const dateVal = String(tr.querySelector('[data-k="thoi_gian"]')?.value || '').trim();
+      const dates = extractDatesFromCellText(dateVal);
+      dates.sort((a, b) => a.ts - b.ts);
+      const minTs = dates.length ? dates[0].ts : Number.MAX_SAFE_INTEGER;
+      const hopNum = parseArchivalOrderNum(tr.querySelector('[data-k="hop"]')?.value);
+      const dvbqNum = parseArchivalOrderNum(tr.querySelector('[data-k="so_hoso"]')?.value);
       if (hopNum < Number.MAX_SAFE_INTEGER) anyHasHop = true;
       if (dvbqNum < Number.MAX_SAFE_INTEGER) anyHasDvbq = true;
+      nonEmpty.push({
+        tr,
+        title,
+        rank: classifyMlhsTreeRank(title, ret),
+        minTs,
+        soHopNum: hopNum,
+        soDvbqNum: dvbqNum,
+      });
     });
-    alive.sort((a, b) => {
+    if (nonEmpty.length < 2) {
+      renumberMlhsSoHoSo(true);
+      return;
+    }
+    nonEmpty.sort((a, b) => {
       if (anyHasHop && a.soHopNum !== b.soHopNum) return a.soHopNum - b.soHopNum;
       if ((anyHasHop || anyHasDvbq) && a.soDvbqNum !== b.soDvbqNum) return a.soDvbqNum - b.soDvbqNum;
       return compareMlhsTreeRows(a, b);
     });
-  } else {
-    alive.sort((a, b) => {
-      const ha = Number.isFinite(a.soHopNum) ? a.soHopNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_hop"]')?.value);
-      const hb = Number.isFinite(b.soHopNum) ? b.soHopNum : parseArchivalOrderNum(b.tr.querySelector('[data-k="so_hop"]')?.value);
-      if (ha !== hb) return ha - hb;
-      const da = Number.isFinite(a.soDvbqNum) ? a.soDvbqNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_dvbq"]')?.value);
-      const db = Number.isFinite(b.soDvbqNum) ? b.soDvbqNum : parseArchivalOrderNum(b.tr.querySelector('[data-k="so_dvbq"]')?.value);
-      if (da !== db) return da - db;
-      return (a.minTs || 0) - (b.minTs || 0);
-    });
+    const frag = document.createDocumentFragment();
+    nonEmpty.forEach(x => frag.appendChild(x.tr));
+    blankRows.forEach(tr => frag.appendChild(tr));
+    tbody.appendChild(frag);
+    renumberMlhsSoHoSo(true);
+    return;
   }
+  if (newlyInsertedRows.length < 2) return;
+  const alive = newlyInsertedRows.filter(x => x.tr && x.tr.parentNode === tbody);
+  if (alive.length < 2) return;
+  alive.sort((a, b) => {
+    const ha = Number.isFinite(a.soHopNum) ? a.soHopNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_hop"]')?.value);
+    const hb = Number.isFinite(b.soHopNum) ? b.soHopNum : parseArchivalOrderNum(b.tr.querySelector('[data-k="so_hop"]')?.value);
+    if (ha !== hb) return ha - hb;
+    const da = Number.isFinite(a.soDvbqNum) ? a.soDvbqNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_dvbq"]')?.value);
+    const db = Number.isFinite(b.soDvbqNum) ? b.soDvbqNum : parseArchivalOrderNum(b.tr.querySelector('[data-k="so_dvbq"]')?.value);
+    if (da !== db) return da - db;
+    return (a.minTs || 0) - (b.minTs || 0);
+  });
   // Anchor in-place BEFORE detaching so sorting keeps rows inside their exact section (I / II / III)!
   const domOrder = [...tbody.children];
   let firstIdx = Infinity;
@@ -6279,8 +6305,7 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   alive.forEach(x => frag.appendChild(x.tr));
   tbody.insertBefore(frag, marker);
   marker.remove();
-  if (mold === 'mlhs') renumberMlhsSoHoSo(true);
-  else if (mold === 'bangke') renumberBkDvbq(true);
+  renumberBkDvbq(true);
 }
 
 async function importSelectedTabsFromModal() {
@@ -7258,20 +7283,15 @@ document.getElementById('btnSortDocNum')?.addEventListener('click', () => {
       });
     });
     if (nonEmpty.length < 2) return toast('Cần ít nhất 2 hồ sơ có dữ liệu để sắp xếp!');
-    if (dateDir !== 0) {
-      nonEmpty.sort((a, b) => cmpDateKey(a.dk, b.dk, dateDir) || cmpDocParts(a.hop, b.hop, dir) || cmpDocParts(a.hs, b.hs, dir) || (a.idx - b.idx));
-    } else {
-      nonEmpty.sort((a, b) => cmpDocParts(a.hop, b.hop, dir) || cmpDocParts(a.hs, b.hs, dir) || cmpDateKey(a.dk, b.dk, dir) || (a.idx - b.idx));
-    }
+    lastDateSortByMold.mlhs = 0;
+    nonEmpty.sort((a, b) => cmpDocParts(a.hs, b.hs, dir) || cmpDocParts(a.hop, b.hop, dir) || cmpDateKey(a.dk, b.dk, dir) || (a.idx - b.idx));
     saved.rows = [...nonEmpty.map(x => x.r), ...empty];
     applyPayload('mlhs', saved);
     nextDocDirByMold.mlhs = -dir;
     syncSortButtonsUI('mlhs');
     saveLocal(true);
     recordSnapshot(true);
-    toast(dateDir !== 0
-      ? `Đã xếp ${nonEmpty.length} hồ sơ theo Thời gian → Hộp & Số hồ sơ ${dirTxt}!`
-      : `Đã sắp xếp ${nonEmpty.length} hồ sơ theo Hộp & Số hồ sơ ${dirTxt}!`);
+    toast(`Đã sắp xếp ${nonEmpty.length} hồ sơ theo Số, ký hiệu hồ sơ ${dirTxt}!`);
   }
 });
 
