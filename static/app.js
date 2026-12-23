@@ -1369,6 +1369,7 @@ function switchMold(mold) {
   const btnPDS = document.getElementById('btnPickDateFromSheet');
   const btnFormatMlhs = document.getElementById('btnFormatMlhsTitles');
   const btnSortMlhsTree = document.getElementById('btnSortMlhsTree');
+  const btnOpenBoxSummaryToolbar = document.getElementById('btnOpenBoxSummaryToolbar');
   const btnBulkSheet = document.getElementById('btnBulkImportFromSheet');
   const btnSortBkCat = document.getElementById('btnSortBkCategory');
   const btnBatchPrint = document.getElementById('btnBatchPrintMlvb');
@@ -1380,6 +1381,7 @@ function switchMold(mold) {
   if (btnPDS) btnPDS.style.display = (mold === 'bangke' || mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnFormatMlhs) btnFormatMlhs.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnSortMlhsTree) btnSortMlhsTree.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
+  if (btnOpenBoxSummaryToolbar) btnOpenBoxSummaryToolbar.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnBatchPrint) btnBatchPrint.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
@@ -10679,6 +10681,7 @@ document.getElementById('sheetStatsPill')?.addEventListener('click', () => {
   if (currentMold === 'mlhs') openBoxSummaryModal();
 });
 document.getElementById('btnBoxSummaryModal')?.addEventListener('click', openBoxSummaryModal);
+document.getElementById('btnOpenBoxSummaryToolbar')?.addEventListener('click', openBoxSummaryModal);
 document.getElementById('btnCopyBoxSummary')?.addEventListener('click', async () => {
   const sum = computeMlhsBoxSummary();
   if (!sum.boxes.length) return toast('Chưa có dữ liệu để copy!');
