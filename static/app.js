@@ -10510,6 +10510,12 @@ function computeMlhsBoxSummary() {
     }
     const hopEl = tr.querySelector('[data-k="hop"]');
     const hopTd = hopEl?.closest?.('td') || null;
+    // Skip merged full-width/horizontal section-header rows (e.g. colSpan=8 "I. TÀI LIỆU ĐẠI HỘI ĐẠI BIỂU ĐẢNG")
+    if (hopTd && hopTd.colSpan > 1) {
+      activeHopVal = '';
+      activeHopSpanRemaining = 0;
+      return;
+    }
     let effectiveHop = '';
     if (hopTd && !hopTd.classList.contains('merged-hidden')) {
       const val = String(hopEl?.value || '').trim();
@@ -10533,9 +10539,11 @@ function computeMlhsBoxSummary() {
     if (!hasData) return;
 
     const normHop = normalizeBoxSummaryKey(effectiveHop);
-    const key = normHop || 'Chưa rõ';
     const pg = parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
     const tl = parseNum(tr.querySelector('[data-k="so_tailieu"]')?.value);
+    // Skip text-only merged/note rows with no numeric hop, 0 pages, and 0 documents
+    if (!/\d/.test(normHop) && pg === 0 && tl === 0) return;
+    const key = normHop || 'Chưa rõ';
 
     if (!groups.has(key)) {
       groups.set(key, {
@@ -10592,7 +10600,12 @@ function computeMlhsBoxSummary() {
 function renderBoxSummaryModal() {
   const sum = computeMlhsBoxSummary();
   const termEl = document.getElementById('boxSumTermLabel');
-  if (termEl) termEl.textContent = `Nhiệm kỳ: ${sum.term || '(Chưa ghi tiêu đề)'}`;
+  if (termEl) {
+    const rawTerm = String(sum.term || '').trim();
+    termEl.textContent = !rawTerm
+      ? 'Nhiệm kỳ: (Chưa ghi tiêu đề)'
+      : (/^(?:nhiệm\s*kỳ|năm)(?![A-Za-zÀ-ỹ])/i.test(rawTerm) ? rawTerm : `Nhiệm kỳ: ${rawTerm}`);
+  }
   const pillsEl = document.getElementById('boxSumPills');
   if (pillsEl) {
     pillsEl.innerHTML =

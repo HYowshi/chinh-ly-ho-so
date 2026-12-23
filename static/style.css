@@ -1570,6 +1570,15 @@ td[rowspan] > .cell-area {
   flex-direction: column;
   gap: 10px;
 }
+.box-sum-modal .modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.box-sum-modal .modal-head .btn-icon-close {
+  flex-shrink: 0;
+}
 .box-sum-sub {
   font-size: 12.5px;
   color: #475569;

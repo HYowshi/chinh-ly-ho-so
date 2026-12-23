@@ -186,6 +186,8 @@ class handler(BaseHTTPRequestHandler):
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
                     return self._send_json({'ok': False, 'error': 'Lỗi 401: Apps Script chưa bật quyền "Bất kỳ ai (Anyone)"! Vào Apps Script → Triển khai → Quản lý → Bút ✏️ → đổi sang "Bất kỳ ai".'}, 400)
+                if e.code == 404:
+                    return self._send_json({'ok': False, 'error': 'Lỗi 404: Link Google Apps Script không tồn tại hoặc đã bị thay đổi/chưa triển khai lại! Hãy vào Apps Script → Triển khai → Quản lý/Triển khai mới (chọn "Bất kỳ ai"), copy lại link /exec mới và dán vào mục Liên kết Sheet.'}, 400)
                 return self._send_json({'ok': False, 'error': f'Google Apps Script lỗi HTTP {e.code}'}, 502)
             except Exception as e:
                 msg = str(e)
