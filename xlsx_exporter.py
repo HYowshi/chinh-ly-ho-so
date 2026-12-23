@@ -102,10 +102,68 @@ def _cell_xml(row_idx, col_idx, val, style_id=4):
     return f'<c r="{ref}" t="inlineStr" s="{style_id}"><is><t xml:space="preserve">{txt}</t></is></c>'
 
 
+def _collect_xlsx_kept_rows_and_merges(rows, cols, data_keys):
+    """Filter kept rows (retaining blank rows covered by rowspan) and compute clamped (c_idx_0, cs, rs) merges per row."""
+    kept = []
+    remain = 0
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        merges = r.get('_merges') if isinstance(r.get('_merges'), dict) else {}
+        has_merge = False
+        max_rs_here = 1
+        for m in merges.values():
+            if not isinstance(m, dict):
+                continue
+            try:
+                cs = int(m.get('cs') or 1)
+                rs = int(m.get('rs') or 1)
+            except (TypeError, ValueError):
+                continue
+            if cs > 1 or rs > 1:
+                has_merge = True
+            if rs > max_rs_here:
+                max_rs_here = rs
+        is_group = bool(r.get('is_group'))
+        has_content = is_group or any(str(r.get(k, '')).strip() for k in data_keys)
+        if not has_content and not has_merge and remain <= 0:
+            continue
+        kept.append(r)
+        if remain > 0:
+            remain -= 1
+        if has_merge and not is_group and (max_rs_here - 1) > remain:
+            remain = max_rs_here - 1
+
+    n_cols = len(cols)
+    key_to_idx = {c['key']: i for i, c in enumerate(cols)}
+    merges_by_row = []
+    for r_idx, r in enumerate(kept):
+        row_merges = []
+        if not r.get('is_group') and isinstance(r.get('_merges'), dict):
+            for col_key, m in r['_merges'].items():
+                if col_key not in key_to_idx or not isinstance(m, dict):
+                    continue
+                c_idx = key_to_idx[col_key]
+                try:
+                    raw_cs = int(m.get('cs') or 1)
+                    raw_rs = int(m.get('rs') or 1)
+                except (TypeError, ValueError):
+                    continue
+                cs = max(1, min(raw_cs, n_cols - c_idx))
+                max_rs = 1
+                while r_idx + max_rs < len(kept) and not kept[r_idx + max_rs].get('is_group'):
+                    max_rs += 1
+                rs = max(1, min(raw_rs, max_rs))
+                if cs > 1 or rs > 1:
+                    row_merges.append((c_idx, cs, rs))
+        merges_by_row.append(row_merges)
+    return kept, merges_by_row
+
+
 def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False, extra_freeze_rows=0):
     """
     Build a styled .xlsx binary.
-    data_rows: list of dicts {'cells': [(val, style_id), ...], 'merge_from_col': optional_int}
+    data_rows: list of dicts {'cells': [(val, style_id), ...], 'merge_from_col': optional_int, 'merges': optional [(c_idx_0, cs, rs), ...]}
     """
     num_cols = len(col_widths)
     last_col = _col_letter(num_cols)
@@ -149,6 +207,11 @@ def _build_xlsx(col_widths, title_lines, headers, data_rows, landscape=False, ex
         if dr.get('merge_from_col') and num_cols > dr['merge_from_col']:
             c_start = _col_letter(dr['merge_from_col'])
             merges.append(f'{c_start}{r_idx}:{last_col}{r_idx}')
+        for c_idx_0, cs, rs in (dr.get('merges') or ()):
+            c2_idx = min(num_cols, c_idx_0 + cs)
+            r2 = r_idx + rs - 1
+            if c2_idx > (c_idx_0 + 1) or rs > 1:
+                merges.append(f'{_col_letter(c_idx_0 + 1)}{r_idx}:{_col_letter(c2_idx)}{r2}')
         r_idx += 1
 
     merge_xml = (
@@ -212,12 +275,11 @@ def render_xlsx_mlvb(data):
     data_keys = [c['key'] for c in cols if not c.get('is_stt')]
 
     out_rows = [{'cells': [(str(i + 1), 3) for i in range(len(cols))]}]
+    kept_rows, merges_by_row = _collect_xlsx_kept_rows_and_merges(data.get('rows', []), cols, data_keys)
     prev_tg = None
     prev_ban = None
     stt = 0
-    for r in data.get('rows', []):
-        if not any(str(r.get(k, '')).strip() for k in data_keys):
-            continue
+    for r, row_merges in zip(kept_rows, merges_by_row):
         stt += 1
         row_cells = []
         for c in cols:
@@ -242,7 +304,10 @@ def render_xlsx_mlvb(data):
                 v = disp
             sid = 4 if (c.get('align') == 'left' or k == 'trich_yeu') else 3
             row_cells.append((v, sid))
-        out_rows.append({'cells': row_cells})
+        dr = {'cells': row_cells}
+        if row_merges:
+            dr['merges'] = row_merges
+        out_rows.append(dr)
     return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
 
 
@@ -262,10 +327,9 @@ def render_xlsx_mlhs(data):
     widths = [max(9, round(float(c.get('width_pct') or 12) * 1.15)) for c in cols]
     data_keys = [c['key'] for c in cols if not c.get('is_stt')]
     out_rows = [{'cells': [(str(i + 1), 3) for i in range(len(cols))]}]
+    kept_rows, merges_by_row = _collect_xlsx_kept_rows_and_merges(data.get('rows', []), cols, data_keys)
     stt = 0
-    for r in data.get('rows', []):
-        if not any(str(r.get(k, '')).strip() for k in data_keys):
-            continue
+    for r, row_merges in zip(kept_rows, merges_by_row):
         stt += 1
         row_cells = []
         for c in cols:
@@ -274,7 +338,10 @@ def render_xlsx_mlhs(data):
             else:
                 sid = 4 if (c.get('align') == 'left' or c['key'] == 'tieu_de') else 3
                 row_cells.append((str(r.get(c['key'], '')).strip(), sid))
-        out_rows.append({'cells': row_cells})
+        dr = {'cells': row_cells}
+        if row_merges:
+            dr['merges'] = row_merges
+        out_rows.append(dr)
     return _build_xlsx(widths, titles, headers, out_rows, landscape=(data.get('orientation') == 'landscape'), extra_freeze_rows=1)
 
 
@@ -289,10 +356,9 @@ def render_xlsx_hop(data):
     widths = [max(10, round(float(c.get('width_pct') or 20) * 0.9)) for c in cols]
     data_keys = [c['key'] for c in cols if not c.get('is_stt')]
     out_rows = []
+    kept_rows, merges_by_row = _collect_xlsx_kept_rows_and_merges(data.get('rows', []), cols, data_keys)
     stt = 0
-    for r in data.get('rows', []):
-        if not any(str(r.get(k, '')).strip() for k in data_keys):
-            continue
+    for r, row_merges in zip(kept_rows, merges_by_row):
         stt += 1
         row_cells = []
         for c in cols:
@@ -301,7 +367,10 @@ def render_xlsx_hop(data):
             else:
                 sid = 4 if (c.get('align') == 'left' or c['key'] == 'noi_dung') else 3
                 row_cells.append((str(r.get(c['key'], '')).strip(), sid))
-        out_rows.append({'cells': row_cells})
+        dr = {'cells': row_cells}
+        if row_merges:
+            dr['merges'] = row_merges
+        out_rows.append(dr)
     return _build_xlsx(widths, titles, headers, out_rows, landscape=False)
 
 
@@ -321,18 +390,20 @@ def render_xlsx_bangke(data):
     widths = [max(10, round(float(c.get('width_pct') or 14) * 1.4)) for c in cols]
     data_keys = [c['key'] for c in cols]
     out_rows = []
-    for r in data.get('rows', []):
+    kept_rows, merges_by_row = _collect_xlsx_kept_rows_and_merges(data.get('rows', []), cols, data_keys)
+    for r, row_merges in zip(kept_rows, merges_by_row):
         if r.get('is_group'):
             cells = [('', 5)] + [(r.get('ten_dvbq', ''), 5)] + [('', 5)] * max(0, len(cols) - 2)
             out_rows.append({'cells': cells[:len(cols)], 'merge_from_col': 2 if len(cols) > 1 else None})
         else:
-            if not any(str(r.get(k, '')).strip() for k in data_keys):
-                continue
             row_cells = []
             for c in cols:
                 sid = 4 if (c.get('align') == 'left' or c['key'] in ('ten_dvbq', 'ghi_chu')) else 3
                 row_cells.append((str(r.get(c['key'], '')).strip(), sid))
-            out_rows.append({'cells': row_cells})
+            dr = {'cells': row_cells}
+            if row_merges:
+                dr['merges'] = row_merges
+            out_rows.append(dr)
     return _build_xlsx(widths, titles, headers, out_rows, landscape=True)
 
 

@@ -918,6 +918,136 @@ def _resolve_margins_twips(data, default_left_cm=1.5, default_right_cm=1.5, defa
     )
 
 
+def _filter_kept_rows(rows, data_keys):
+    """Keep rows with content, _merges, or covered by an earlier row's vertical rowspan."""
+    kept = []
+    remain = 0
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        merges = r.get('_merges') if isinstance(r.get('_merges'), dict) else {}
+        has_merge = False
+        max_rs_here = 1
+        for m in merges.values():
+            if not isinstance(m, dict):
+                continue
+            try:
+                cs = int(m.get('cs') or 1)
+                rs = int(m.get('rs') or 1)
+            except (TypeError, ValueError):
+                continue
+            if cs > 1 or rs > 1:
+                has_merge = True
+            if rs > max_rs_here:
+                max_rs_here = rs
+        is_group = bool(r.get('is_group'))
+        has_content = is_group or any(str(r.get(k, '')).strip() for k in data_keys)
+        if not has_content and not has_merge and remain <= 0:
+            continue
+        kept.append(r)
+        if remain > 0:
+            remain -= 1
+        if has_merge and not is_group and (max_rs_here - 1) > remain:
+            remain = max_rs_here - 1
+    return kept
+
+
+def _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx):
+    """Apply 2D cell merges (_merges: {col_key: {cs, rs}}) onto rendered Word table rows."""
+    if not kept_rows or not columns:
+        return
+    trs = tbl.findall(f'{W}tr')
+    n_cols = len(columns)
+    key_to_idx = {c['key']: i for i, c in enumerate(columns)}
+
+    tblGrid = tbl.find(f'{W}tblGrid')
+    col_widths = []
+    if tblGrid is not None:
+        for gc in tblGrid.findall(f'{W}gridCol'):
+            try:
+                col_widths.append(int(gc.attrib.get(f'{W}w', '0')))
+            except ValueError:
+                col_widths.append(0)
+    if len(col_widths) != n_cols:
+        col_widths = [0] * n_cols
+
+    # Map each kept row index to its original list of <w:tc> elements (None for group rows)
+    cell_grid = []
+    for r_idx, r in enumerate(kept_rows):
+        tr_idx = data_start_row_idx + r_idx
+        if r.get('is_group') or tr_idx >= len(trs):
+            cell_grid.append(None)
+            continue
+        tcs = trs[tr_idx].findall(f'{W}tc')
+        cell_grid.append(tcs if len(tcs) == n_cols else None)
+
+    covered = set()
+    to_remove = {}  # tr_elem -> list of tc_elem
+
+    for r_idx, r in enumerate(kept_rows):
+        if r.get('is_group') or cell_grid[r_idx] is None:
+            continue
+        merges = r.get('_merges')
+        if not isinstance(merges, dict) or not merges:
+            continue
+        for col_key, m in merges.items():
+            if col_key not in key_to_idx or not isinstance(m, dict):
+                continue
+            c_idx = key_to_idx[col_key]
+            if (r_idx, c_idx) in covered:
+                continue
+            try:
+                raw_cs = int(m.get('cs') or 1)
+                raw_rs = int(m.get('rs') or 1)
+            except (TypeError, ValueError):
+                continue
+            cs = max(1, min(raw_cs, n_cols - c_idx))
+            max_rs = 1
+            while (
+                r_idx + max_rs < len(kept_rows)
+                and not kept_rows[r_idx + max_rs].get('is_group')
+                and cell_grid[r_idx + max_rs] is not None
+            ):
+                max_rs += 1
+            rs = max(1, min(raw_rs, max_rs))
+            if cs == 1 and rs == 1:
+                continue
+
+            span_w = sum(col_widths[c_idx:c_idx + cs])
+            for rr in range(r_idx, r_idx + rs):
+                row_tcs = cell_grid[rr]
+                anchor_tc = row_tcs[c_idx]
+                tcPr = anchor_tc.find(f'{W}tcPr')
+                if tcPr is None:
+                    tcPr = ET.Element(f'{W}tcPr')
+                    anchor_tc.insert(0, tcPr)
+                if cs > 1:
+                    gs = tcPr.find(f'{W}gridSpan')
+                    if gs is None:
+                        gs = ET.SubElement(tcPr, f'{W}gridSpan')
+                    gs.set(f'{W}val', str(cs))
+                    if span_w > 0:
+                        _set_tc_width(anchor_tc, span_w)
+                    tr_elem = trs[data_start_row_idx + rr]
+                    rem_list = to_remove.setdefault(tr_elem, [])
+                    for cc in range(c_idx + 1, c_idx + cs):
+                        rem_list.append(row_tcs[cc])
+                        covered.add((rr, cc))
+                if rs > 1:
+                    for old_vm in list(tcPr.findall(f'{W}vMerge')):
+                        tcPr.remove(old_vm)
+                    vm = ET.SubElement(tcPr, f'{W}vMerge')
+                    if rr == r_idx:
+                        vm.set(f'{W}val', 'restart')
+                if rr > r_idx:
+                    covered.add((rr, c_idx))
+
+    for tr_elem, tcs_to_del in to_remove.items():
+        for tc_el in tcs_to_del:
+            if tc_el in list(tr_elem):
+                tr_elem.remove(tc_el)
+
+
 def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, total_w):
     """Populate a cloned MLVB <w:tbl> with header, (1..N) index subheader, and normalized rows."""
     columns = data.get('columns') or default_columns
@@ -963,12 +1093,9 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
     prev_ban = None
     data_keys = [c['key'] for c in columns if not c.get('is_stt')]
 
+    kept_rows = _filter_kept_rows(rows, data_keys)
     stt_idx = 0
-    for r in rows:
-        if not isinstance(r, dict):
-            continue
-        if not any(str(r.get(k, '')).strip() for k in data_keys):
-            continue
+    for r in kept_rows:
         stt_idx += 1
         vals = []
         for col in columns:
@@ -996,6 +1123,8 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
 
     if len(tbl.findall(f'{W}tr')) == 2:
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, [''] * len(columns), keep_stt_numpr=False))
+    else:
+        _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=2)
 
 
 def render_mlvb(data):
@@ -1229,14 +1358,14 @@ def render_mlhs(data):
     tbl.append(idx_row)
 
     data_keys = [c['key'] for c in columns if not c.get('is_stt')]
+    kept_rows = _filter_kept_rows(data.get('rows', []), data_keys)
     stt = 0
-    for r in data.get('rows', []):
-        if not any(str(r.get(k, '')).strip() for k in data_keys):
-            continue
+    for r in kept_rows:
         stt += 1
         vals = [str(stt) if c.get('is_stt') else str(r.get(c['key'], '')).strip() for c in columns]
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
+    _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=2)
     return _save_cloned_docx(entries, root)
 
 
@@ -1286,14 +1415,14 @@ def render_hop(data):
         tbl.remove(old_tr)
 
     data_keys = [c['key'] for c in columns if not c.get('is_stt')]
+    kept_rows = _filter_kept_rows(data.get('rows', []), data_keys)
     hop_stt = 0
-    for r in data.get('rows', []):
-        if not any(str(r.get(k, '')).strip() for k in data_keys):
-            continue
+    for r in kept_rows:
         hop_stt += 1
         vals = [str(hop_stt) if c.get('is_stt') else str(r.get(c['key'], '')).strip() for c in columns]
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
+    _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=1)
     return _save_cloned_docx(entries, root)
 
 
@@ -1355,7 +1484,8 @@ def render_bangke(data):
     tbl.append(_build_dynamic_data_row(proto_data, columns, col_widths, num_vals, keep_stt_numpr=False, cell_styles=num_styles))
 
     data_keys = [c['key'] for c in columns]
-    for r in data.get('rows', []):
+    kept_rows = _filter_kept_rows(data.get('rows', []), data_keys)
+    for r in kept_rows:
         if r.get('is_group'):
             grow = copy.deepcopy(proto_group)
             gtcs = grow.findall(f'{W}tc')
@@ -1380,11 +1510,10 @@ def render_bangke(data):
                 grow.append(c1)
             tbl.append(grow)
         else:
-            if not any(str(r.get(k, '')).strip() for k in data_keys):
-                continue
             vals = [str(r.get(c['key'], '')).strip() for c in columns]
             tbl.append(_build_dynamic_data_row(proto_data, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
+    _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=2)
     return _save_cloned_docx(entries, root)
 
 

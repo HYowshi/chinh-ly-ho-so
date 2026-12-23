@@ -372,6 +372,11 @@ function syncRibbonFromEl(el) {
   document.querySelectorAll('#rbLineHeightMenu .rb-lh-item').forEach(b => {
     b.classList.toggle('active', Math.abs(parseFloat(b.dataset.lh) - lhVal) < 0.03);
   });
+  const mergeBtn = document.getElementById('btnMergeCells');
+  if (mergeBtn) {
+    const td = el.closest?.('td');
+    mergeBtn.classList.toggle('active', Boolean(td && (td.colSpan > 1 || td.rowSpan > 1)));
+  }
 }
 const syncRibbonFromTitle = syncRibbonFromEl;
 
@@ -2667,7 +2672,67 @@ function readRowWithStyles(tr) {
     }
   });
   if (Object.keys(styles).length) obj._styles = styles;
+  const merges = {};
+  tr.querySelectorAll('td').forEach(td => {
+    const cs = td.colSpan || 1;
+    const rs = td.rowSpan || 1;
+    if (cs > 1 || rs > 1) {
+      const area = td.querySelector('.cell-area[data-k]');
+      if (area && area.dataset.k) {
+        merges[area.dataset.k] = { cs, rs };
+      }
+    }
+  });
+  if (Object.keys(merges).length) obj._merges = merges;
   return obj;
+}
+
+function applyTableMerges(tbody, rowsData) {
+  if (!tbody) return;
+  const trs = [...tbody.children];
+  trs.forEach(tr => {
+    tr.querySelectorAll('td').forEach(td => {
+      td.colSpan = 1;
+      td.rowSpan = 1;
+      td.classList.remove('merged-hidden');
+    });
+  });
+  if (!Array.isArray(rowsData) || !rowsData.length) return;
+  for (let rIdx = 0; rIdx < trs.length && rIdx < rowsData.length; rIdx++) {
+    const tr = trs[rIdx];
+    const rowObj = rowsData[rIdx];
+    const merges = rowObj && rowObj._merges;
+    if (!merges || typeof merges !== 'object') continue;
+    if (tr.classList.contains('group-row')) continue;
+    const areas = [...tr.querySelectorAll('.cell-area[data-k]')];
+    if (!areas.length) continue;
+    // Compute max contiguous non-group rows starting at rIdx
+    let maxRs = 0;
+    for (let rr = rIdx; rr < trs.length; rr++) {
+      if (trs[rr].classList.contains('group-row')) break;
+      maxRs++;
+    }
+    Object.entries(merges).forEach(([colKey, spec]) => {
+      if (!spec || typeof spec !== 'object') return;
+      const cIdx = areas.findIndex(a => a.dataset.k === colKey);
+      if (cIdx < 0) return;
+      const anchorTd = areas[cIdx].closest('td');
+      if (!anchorTd || anchorTd.classList.contains('merged-hidden')) return;
+      const cs = Math.max(1, Math.min(parseInt(spec.cs, 10) || 1, areas.length - cIdx));
+      const rs = Math.max(1, Math.min(parseInt(spec.rs, 10) || 1, maxRs));
+      if (cs <= 1 && rs <= 1) return;
+      anchorTd.colSpan = cs;
+      anchorTd.rowSpan = rs;
+      for (let rr = rIdx; rr < rIdx + rs; rr++) {
+        const targetAreas = [...trs[rr].querySelectorAll('.cell-area[data-k]')];
+        for (let cc = cIdx; cc < cIdx + cs; cc++) {
+          if (rr === rIdx && cc === cIdx) continue;
+          const slaveTd = targetAreas[cc]?.closest('td');
+          if (slaveTd) slaveTd.classList.add('merged-hidden');
+        }
+      }
+    });
+  }
 }
 
 function applyRowStyles(tr, data) {
@@ -3514,6 +3579,7 @@ function applyPayload(mold, data) {
       addMlvbRow(r, null, frag);
     });
     tbody.appendChild(frag);
+    applyTableMerges(tbody, rawRows);
     renumberMlvbs();
     batchAutoResize(tbody);
   } else if (mold === 'mlhs') {
@@ -3595,6 +3661,7 @@ function applyPayload(mold, data) {
     const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}, {}];
     rows.forEach(r => addMlhsRow(r, false, frag));
     tbody.appendChild(frag);
+    applyTableMerges(tbody, rows);
     renumberMlhsSoHoSo(true);
     checkDuplicates('mlhs');
     batchAutoResize(tbody);
@@ -3617,6 +3684,7 @@ function applyPayload(mold, data) {
     const rows = data.rows && data.rows.length ? data.rows : [{}, {}, {}, {}];
     rows.forEach(r => addHopRow(r, false, frag));
     tbody.appendChild(frag);
+    applyTableMerges(tbody, rows);
     renumberHops();
     batchAutoResize(tbody);
   } else if (mold === 'bangke') {
@@ -3668,6 +3736,7 @@ function applyPayload(mold, data) {
     const rows = (data.rows && data.rows.length && !isOldBlankBkDefault) ? data.rows : DEFAULT_BK_ROWS;
     rows.forEach(r => addBkRow(r, false, frag));
     tbody.appendChild(frag);
+    applyTableMerges(tbody, rows);
     renumberBkDvbq();
     batchAutoResize(tbody);
     checkDuplicates('bangke');
@@ -6666,22 +6735,200 @@ function getSelectedCells() {
     return out;
   }
   if (!selState.anchor || !selState.focus) return [];
-  const r1 = Math.min(selState.anchor.r, selState.focus.r);
-  const r2 = Math.max(selState.anchor.r, selState.focus.r);
-  const c1 = Math.min(selState.anchor.c, selState.focus.c);
-  const c2 = Math.max(selState.anchor.c, selState.focus.c);
+  let r1 = Math.min(selState.anchor.r, selState.focus.r);
+  let r2 = Math.max(selState.anchor.r, selState.focus.r);
+  let c1 = Math.min(selState.anchor.c, selState.focus.c);
+  let c2 = Math.max(selState.anchor.c, selState.focus.c);
   const rows = [...selState.tbody.children];
+  // Iteratively expand bounding box to include full span of any intersecting merged cell (Excel-style)
+  let changed = true;
+  let guard = 0;
+  while (changed && guard++ < 20) {
+    changed = false;
+    for (let r = 0; r < rows.length; r++) {
+      if (rows[r].classList.contains('group-row')) continue;
+      const areas = [...rows[r].querySelectorAll('.cell-area')];
+      for (let c = 0; c < areas.length; c++) {
+        const td = areas[c].closest('td');
+        if (!td || td.classList.contains('merged-hidden')) continue;
+        const cs = td.colSpan || 1;
+        const rs = td.rowSpan || 1;
+        if (cs <= 1 && rs <= 1) continue;
+        const mr2 = r + rs - 1;
+        const mc2 = c + cs - 1;
+        if (r <= r2 && mr2 >= r1 && c <= c2 && mc2 >= c1) {
+          if (r < r1) { r1 = r; changed = true; }
+          if (mr2 > r2) { r2 = mr2; changed = true; }
+          if (c < c1) { c1 = c; changed = true; }
+          if (mc2 > c2) { c2 = mc2; changed = true; }
+        }
+      }
+    }
+  }
   const out = [];
   for (let r = r1; r <= r2 && r < rows.length; r++) {
     const areas = [...rows[r].querySelectorAll('.cell-area')];
     const rowCells = [];
     for (let c = c1; c <= c2 && c < areas.length; c++) {
-      rowCells.push({ td: areas[c].closest('td'), area: areas[c], r, c });
+      const td = areas[c].closest('td');
+      if (td && td.classList.contains('merged-hidden')) continue;
+      rowCells.push({ td, area: areas[c], r, c });
     }
     if (rowCells.length) out.push(rowCells);
   }
   return out;
 }
+
+function getSelectedCellBounds() {
+  if (!selState.tbody || !selState.anchor || !selState.focus) return null;
+  const rows = [...selState.tbody.children];
+  let r1 = Math.min(selState.anchor.r, selState.focus.r);
+  let r2 = Math.max(selState.anchor.r, selState.focus.r);
+  let c1 = Math.min(selState.anchor.c, selState.focus.c);
+  let c2 = Math.max(selState.anchor.c, selState.focus.c);
+  let changed = true;
+  let guard = 0;
+  while (changed && guard++ < 20) {
+    changed = false;
+    for (let r = 0; r < rows.length; r++) {
+      if (rows[r].classList.contains('group-row')) continue;
+      const areas = [...rows[r].querySelectorAll('.cell-area')];
+      for (let c = 0; c < areas.length; c++) {
+        const td = areas[c].closest('td');
+        if (!td || td.classList.contains('merged-hidden')) continue;
+        const cs = td.colSpan || 1;
+        const rs = td.rowSpan || 1;
+        if (cs <= 1 && rs <= 1) continue;
+        const mr2 = r + rs - 1;
+        const mc2 = c + cs - 1;
+        if (r <= r2 && mr2 >= r1 && c <= c2 && mc2 >= c1) {
+          if (r < r1) { r1 = r; changed = true; }
+          if (mr2 > r2) { r2 = mr2; changed = true; }
+          if (c < c1) { c1 = c; changed = true; }
+          if (mc2 > c2) { c2 = mc2; changed = true; }
+        }
+      }
+    }
+  }
+  return { tbody: selState.tbody, rows, r1, r2, c1, c2 };
+}
+
+function mergeOrUnmergeSelectedCells() {
+  if (!['mlvb', 'mlhs', 'hop', 'bangke'].includes(currentMold)) {
+    return toast('Chức năng gộp ô chỉ áp dụng cho bảng biểu (MLVB, MLHS, Hộp, Bảng kê)!');
+  }
+  const tbody = getTbodyForMold(currentMold);
+  if (!tbody) return;
+  let bounds = getSelectedCellBounds();
+  if (!bounds && activeCursorEl && tbody.contains(activeCursorEl)) {
+    const pos = getCellCoords(activeCursorEl);
+    if (pos) {
+      selState.tbody = tbody;
+      selState.anchor = { r: pos.r, c: pos.c };
+      selState.focus = { r: pos.r, c: pos.c };
+      selState.colKey = null;
+      bounds = getSelectedCellBounds();
+    }
+  }
+  if (!bounds) {
+    return toast('Hãy chọn ít nhất 2 ô để gộp, hoặc 1 ô đã gộp để tách!');
+  }
+  const { rows, r1, r2, c1, c2 } = bounds;
+  for (let r = r1; r <= r2 && r < rows.length; r++) {
+    if (rows[r].classList.contains('group-row')) {
+      return toast('Không thể gộp qua dòng tiêu đề nhóm!');
+    }
+  }
+  const grid = getSelectedCells();
+  const visibleCells = grid.flat();
+  if (visibleCells.length === 1) {
+    const only = visibleCells[0];
+    const cs = only.td.colSpan || 1;
+    const rs = only.td.rowSpan || 1;
+    if (cs > 1 || rs > 1) {
+      recordSnapshot(true);
+      only.td.colSpan = 1;
+      only.td.rowSpan = 1;
+      for (let rr = only.r; rr < only.r + rs && rr < rows.length; rr++) {
+        const targetAreas = [...rows[rr].querySelectorAll('.cell-area')];
+        for (let cc = only.c; cc < only.c + cs && cc < targetAreas.length; cc++) {
+          const td = targetAreas[cc]?.closest('td');
+          if (td) td.classList.remove('merged-hidden');
+        }
+      }
+      batchAutoResize(tbody);
+      saveLocal();
+      recordSnapshot(true);
+      renderCellSelection();
+      syncRibbonFromEl(only.area);
+      return toast('Đã tách ô!');
+    }
+    return toast('Hãy chọn ít nhất 2 ô để gộp!');
+  }
+
+  const totalSlots = (r2 - r1 + 1) * (c2 - c1 + 1);
+  if (totalSlots < 2) return toast('Hãy chọn ít nhất 2 ô để gộp!');
+
+  recordSnapshot(true);
+  // First unmerge any existing merged cells inside (r1..r2, c1..c2)
+  for (let rr = r1; rr <= r2 && rr < rows.length; rr++) {
+    const targetAreas = [...rows[rr].querySelectorAll('.cell-area')];
+    for (let cc = c1; cc <= c2 && cc < targetAreas.length; cc++) {
+      const td = targetAreas[cc]?.closest('td');
+      if (td) {
+        td.colSpan = 1;
+        td.rowSpan = 1;
+        td.classList.remove('merged-hidden');
+      }
+    }
+  }
+
+  // Collect non-empty text in row-major order into anchor (r1, c1)
+  const parts = [];
+  let anchorArea = null;
+  let anchorTd = null;
+  for (let rr = r1; rr <= r2 && rr < rows.length; rr++) {
+    const targetAreas = [...rows[rr].querySelectorAll('.cell-area')];
+    for (let cc = c1; cc <= c2 && cc < targetAreas.length; cc++) {
+      const area = targetAreas[cc];
+      const val = String(area?.value || '').trim();
+      if (val) parts.push(val);
+      if (rr === r1 && cc === c1) {
+        anchorArea = area;
+        anchorTd = area?.closest('td') || null;
+      } else if (area) {
+        area.value = '';
+      }
+    }
+  }
+  if (!anchorTd || !anchorArea) return;
+  anchorArea.value = parts.join('\n');
+  const maxCols = rows[r1].querySelectorAll('.cell-area').length;
+  const cs = Math.max(1, Math.min(c2 - c1 + 1, maxCols - c1));
+  const rs = Math.max(1, Math.min(r2 - r1 + 1, rows.length - r1));
+  anchorTd.colSpan = cs;
+  anchorTd.rowSpan = rs;
+  for (let rr = r1; rr < r1 + rs && rr < rows.length; rr++) {
+    const targetAreas = [...rows[rr].querySelectorAll('.cell-area')];
+    for (let cc = c1; cc < c1 + cs && cc < targetAreas.length; cc++) {
+      if (rr === r1 && cc === c1) continue;
+      const slaveTd = targetAreas[cc]?.closest('td');
+      if (slaveTd) slaveTd.classList.add('merged-hidden');
+    }
+  }
+  activeCursorEl = anchorArea;
+  selState.anchor = { r: r1, c: c1 };
+  selState.focus = { r: r1, c: c1 };
+  selState.colKey = null;
+  batchAutoResize(tbody);
+  saveLocal();
+  recordSnapshot(true);
+  renderCellSelection();
+  syncRibbonFromEl(anchorArea);
+  toast(`Đã gộp ${cs * rs} ô!`);
+}
+
+document.getElementById('btnMergeCells')?.addEventListener('click', mergeOrUnmergeSelectedCells);
 
 function clearCellSelection() {
   document.querySelectorAll('td.cell-selected').forEach(td => td.classList.remove('cell-selected'));
