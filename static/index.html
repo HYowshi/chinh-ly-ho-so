@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261223b" />
+  <link rel="stylesheet" href="/static/style.css?v=20261223c" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -280,7 +280,7 @@
           <button class="tbtn tbtn-caret" id="btnSubGroupStyleMenu" title="Chọn kiểu đánh số mục con (1. 2. / 1) 2) / a) b) / a. b. / 1.1 1.2...)">▾</button>
         </span>
         <button class="tbtn" id="btnPickDateFromSheet" style="display:none" title="Chọn 1 Tab Google Sheets để tự lấy Ngày bắt đầu & kết thúc (và tự điền Tiêu đề + Thời gian cụ thể trên Mục lục HS)">📅 Lấy từ Sheet</button>
-        <button class="tbtn" id="btnFormatMlhsTitles" style="display:none" title="Chuẩn hóa định dạng tiêu đề, khử trùng ngày tháng & tự ngắt dòng thông minh cho tất cả hồ sơ"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg><span>Chuẩn hóa tiêu đề</span></button>
+        <button class="tbtn" id="btnFormatMlhsTitles" style="display:none" title="Chuẩn hóa khoảng trắng tiêu đề (giữ nguyên văn từ Sheet) &amp; định dạng cột Thời gian theo NĐ30"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/></svg><span>Chuẩn hóa tiêu đề</span></button>
         <button class="tbtn" id="btnSortMlhsTree" style="display:none" title="Sắp xếp các dòng hồ sơ theo cây phân cấp 3 tầng của Mục lục hồ sơ"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="7" y1="12" x2="21" y2="12"/><line x1="11" y1="18" x2="21" y2="18"/></svg><span>Xếp theo cây HS</span></button>
         <button class="tbtn" id="btnBulkImportFromSheet" style="display:none" title="Chỉ lấy các Tab tô màu xanh lá thuộc nhiệm kỳ trên tiêu đề rồi đổ vào Mục III (1 tab = 1 hàng, để trống Số hộp)">📥 Lấy từ Sheet hàng loạt</button>
         <button class="tbtn" id="btnSortBkCategory" style="display:none" title="Sắp xếp lại thứ tự các chủ đề trên Bảng kê ĐVBQ (có thể kéo đổi thứ tự)">🔀 Xếp chủ đề</button>
@@ -2028,6 +2028,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261223b"></script>
+  <script src="/static/app.js?v=20261223c"></script>
 </body>
 </html>

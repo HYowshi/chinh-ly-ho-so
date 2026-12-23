@@ -4558,9 +4558,9 @@ function doesMlhsTermFitOnBodyLine(body, termPart, targetEl = null) {
   return hCombined <= hBody + 2;
 }
 
-function buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, minDateStr = '', maxDateStr = '', targetEl = null) {
-  const parts = parseMlhsTitleParts(rawTitle, minYear, maxYear, minDateStr, maxDateStr);
-  return composeMlhsTitleLayout(parts, (b, t) => doesMlhsTermFitOnBodyLine(b, t, targetEl));
+function buildMlhsTitleWithTerm(rawTitle, _minYear, _maxYear, _minDateStr = '', _maxDateStr = '', _targetEl = null) {
+  // Keep verbatim title from Google Sheets (preserving NHIỆM KỲ / NK and original wording; no "từ ngày... đến ngày..." appended)
+  return formatArchivalTitle(rawTitle);
 }
 
 function formatAllMlhsTitles() {
@@ -4587,18 +4587,7 @@ function formatAllMlhsTitles() {
         updated++;
       }
     }
-    const dates = extractDatesFromCellText(dateVal);
-    dates.sort((a, b) => a.ts - b.ts);
-    const minD = dates.length ? dates[0] : null;
-    const maxD = dates.length ? dates[dates.length - 1] : null;
-    const nextVal = buildMlhsTitleWithTerm(
-      curVal,
-      minD ? minD.year : 0,
-      maxD ? maxD.year : 0,
-      minD ? minD.label : '',
-      maxD ? maxD.label : '',
-      titleEl
-    );
+    const nextVal = protectVietnameseTextBreaks(formatArchivalTitle(curVal));
     if (nextVal && nextVal !== curVal) {
       titleEl.value = nextVal;
       autoResize(titleEl);
@@ -6245,6 +6234,7 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   if (alive.length < 2) return;
   if (mold === 'mlhs') {
     let anyHasHop = false;
+    let anyHasDvbq = false;
     alive.forEach(x => {
       const title = String(x.tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
       const ret = String(x.tr.querySelector('[data-k="thoi_han"]')?.value || '').trim();
@@ -6255,12 +6245,11 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
       x.soHopNum = hopNum;
       x.soDvbqNum = dvbqNum;
       if (hopNum < Number.MAX_SAFE_INTEGER) anyHasHop = true;
+      if (dvbqNum < Number.MAX_SAFE_INTEGER) anyHasDvbq = true;
     });
     alive.sort((a, b) => {
-      if (anyHasHop) {
-        if (a.soHopNum !== b.soHopNum) return a.soHopNum - b.soHopNum;
-        if (a.soDvbqNum !== b.soDvbqNum) return a.soDvbqNum - b.soDvbqNum;
-      }
+      if (anyHasHop && a.soHopNum !== b.soHopNum) return a.soHopNum - b.soHopNum;
+      if ((anyHasHop || anyHasDvbq) && a.soDvbqNum !== b.soDvbqNum) return a.soDvbqNum - b.soDvbqNum;
       return compareMlhsTreeRows(a, b);
     });
   } else {
