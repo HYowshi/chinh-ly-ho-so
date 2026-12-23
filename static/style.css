@@ -1556,6 +1556,103 @@ td[rowspan] > .cell-area {
   border-color: #3b82f6;
   color: #1d4ed8;
 }
+#sheetStatsPill.is-clickable {
+  cursor: pointer;
+}
+#sheetStatsPill.is-clickable:hover {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+.box-sum-modal {
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.box-sum-sub {
+  font-size: 12.5px;
+  color: #475569;
+  margin-top: 2px;
+}
+.box-sum-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.box-sum-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 12px;
+  font-weight: 600;
+}
+.box-sum-table-wrap {
+  max-height: 290px;
+  overflow: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+.box-sum-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.box-sum-table th,
+.box-sum-table td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 6px 8px;
+  text-align: center;
+}
+.box-sum-table th {
+  position: sticky;
+  top: 0;
+  background: #f8fafc;
+  font-weight: 700;
+  color: #0f172a;
+}
+.box-sum-table td.detail-cell {
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: #334155;
+  word-break: break-word;
+}
+.box-sum-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #334155;
+  cursor: pointer;
+}
+.box-sum-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.box-sum-status {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+.box-sum-status.err {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.box-sum-history-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
 body.is-selecting-cells {
   user-select: none;
 }

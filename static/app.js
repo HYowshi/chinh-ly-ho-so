@@ -2443,10 +2443,16 @@ function updateSheetStats(mold = currentMold) {
   if (mold === 'mlvb') {
     pill.title = `Đang hiện: ${rowText} văn bản · Tổng: ${totalPages} trang` +
       ((bcCount || bsCount) ? ` · Bản chính (BC): ${bcCount} · Bản sao (BS): ${bsCount}` : '');
+    pill.classList.remove('is-clickable');
   } else if (mold === 'bangke') {
     pill.title = `Đang hiện: ${rowText} đơn vị bảo quản · Tổng: ${totalPages} tờ`;
+    pill.classList.remove('is-clickable');
+  } else if (mold === 'mlhs') {
+    pill.title = 'Bấm để xem tổng kết số trang theo Hộp/Cặp số & đồng bộ Google Sheet';
+    pill.classList.add('is-clickable');
   } else {
     pill.title = `Đang hiện: ${rowText} hồ sơ`;
+    pill.classList.remove('is-clickable');
   }
 }
 
@@ -10408,6 +10414,7 @@ document.getElementById('btnPrintOnePage').onclick = async () => {
 };
 
 document.getElementById('btnPrintOdd').onclick = async () => {
+  syncMlhsBoxSummaryOnPrint();
   if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in USB → mục "Trang" chọn "Chỉ các trang lẻ" để in Bước 1!');
   }
@@ -10417,6 +10424,7 @@ document.getElementById('btnPrintOdd').onclick = async () => {
 };
 
 document.getElementById('btnPrintEven').onclick = async () => {
+  syncMlhsBoxSummaryOnPrint();
   if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in USB → mục "Trang" chọn "Chỉ các trang chẵn" để in Bước 2!');
   }
@@ -10426,6 +10434,7 @@ document.getElementById('btnPrintEven').onclick = async () => {
 };
 
 document.getElementById('btnPrintAll').onclick = async () => {
+  syncMlhsBoxSummaryOnPrint();
   if (!hasDirectPrinterDriver()) {
     return triggerBrowserPrint('Chọn máy in cắm dây (USB) → bật "In trên cả hai mặt" rồi bấm In!');
   }
@@ -10446,8 +10455,268 @@ document.getElementById('btnOpenInWord').onclick = async () => {
 };
 
 document.getElementById('btnPrintBrowser').onclick = () => {
+  syncMlhsBoxSummaryOnPrint();
   triggerBrowserPrint();
 };
+
+// ---- Box Page Summary (Tổng kết số trang theo Hộp/Cặp số — Upsert to TONG_KET_HOP) ----
+const BOX_SUMMARY_LOCAL_KEY = 'chinhly_box_summary_local_v1';
+let _lastBoxSummarySyncTs = 0;
+
+function normalizeBoxSummaryKey(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  const m = s.match(/\d+/);
+  if (m) {
+    const n = parseInt(m[0], 10);
+    return n < 10 ? `0${n}` : String(n);
+  }
+  return s.toUpperCase();
+}
+
+function extractMlhsTermForSummary() {
+  const titles = [...document.querySelectorAll('#sheet-mlhs .title-input')].map(el => String(el.value || '').trim()).filter(Boolean);
+  const nk = titles.find(t => /nhiệm\s*kỳ|nk\s*\d/i.test(t));
+  if (nk) return nk;
+  const yr = titles.find(t => /năm\s*\d{4}|\d{4}/i.test(t));
+  if (yr) return yr;
+  return titles[1] || titles[0] || '';
+}
+
+function computeMlhsBoxSummary() {
+  const tbody = document.getElementById('mlhsBody');
+  const term = extractMlhsTermForSummary();
+  if (!tbody) return { term, boxes: [], totalHs: 0, totalPages: 0, totalTl: 0 };
+
+  const parseNum = (s) => {
+    const m = String(s || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : 0;
+  };
+
+  const groups = new Map();
+  let activeHopVal = '';
+  let activeHopSpanRemaining = 0;
+  let totalHs = 0;
+  let totalPages = 0;
+  let totalTl = 0;
+
+  [...tbody.children].forEach(tr => {
+    if (tr.classList.contains('group-row') || tr.dataset?.group === '1') {
+      activeHopVal = '';
+      activeHopSpanRemaining = 0;
+      return;
+    }
+    const hopEl = tr.querySelector('[data-k="hop"]');
+    const hopTd = hopEl?.closest?.('td') || null;
+    let effectiveHop = '';
+    if (hopTd && !hopTd.classList.contains('merged-hidden')) {
+      const val = String(hopEl?.value || '').trim();
+      const rs = hopTd.rowSpan || 1;
+      if (rs > 1) {
+        activeHopVal = val;
+        activeHopSpanRemaining = rs - 1;
+      } else {
+        activeHopVal = '';
+        activeHopSpanRemaining = 0;
+      }
+      effectiveHop = val;
+    } else if (activeHopSpanRemaining > 0) {
+      effectiveHop = activeHopVal;
+      activeHopSpanRemaining--;
+    }
+
+    if (tr.classList.contains('row-dup-hidden') || tr.style?.display === 'none') return;
+    const tas = [...tr.querySelectorAll('textarea[data-k]')];
+    const hasData = tas.some(el => String(el.value || '').trim() !== '');
+    if (!hasData) return;
+
+    const normHop = normalizeBoxSummaryKey(effectiveHop);
+    const key = normHop || 'Chưa rõ';
+    const pg = parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
+    const tl = parseNum(tr.querySelector('[data-k="so_tailieu"]')?.value);
+
+    if (!groups.has(key)) {
+      groups.set(key, {
+        hop: key,
+        so_hs: 0,
+        tong_trang: 0,
+        tong_tl: 0,
+        page_list: [],
+      });
+    }
+    const g = groups.get(key);
+    g.so_hs += 1;
+    g.tong_trang += pg;
+    g.tong_tl += tl;
+    g.page_list.push(pg);
+    totalHs += 1;
+    totalPages += pg;
+    totalTl += tl;
+  });
+
+  const boxes = [...groups.values()].map(g => ({
+    hop: g.hop,
+    so_hs: g.so_hs,
+    tong_trang: Number.isInteger(g.tong_trang) ? g.tong_trang : Math.round(g.tong_trang * 10) / 10,
+    tong_tl: Number.isInteger(g.tong_tl) ? g.tong_tl : Math.round(g.tong_tl * 10) / 10,
+    chi_tiet: g.page_list.join('+'),
+    ghi_chu: g.hop === 'Chưa rõ' ? 'Chưa điền số hộp' : '',
+  }));
+
+  boxes.sort((a, b) => {
+    const aUn = a.hop === 'Chưa rõ';
+    const bUn = b.hop === 'Chưa rõ';
+    if (aUn !== bUn) return aUn ? 1 : -1;
+    const na = parseInt(a.hop, 10);
+    const nb = parseInt(b.hop, 10);
+    const aHas = !isNaN(na);
+    const bHas = !isNaN(nb);
+    if (aHas && bHas && na !== nb) return na - nb;
+    return String(a.hop).localeCompare(String(b.hop), 'vi');
+  });
+
+  const summary = {
+    term,
+    boxes,
+    totalHs,
+    totalPages: Number.isInteger(totalPages) ? totalPages : Math.round(totalPages * 10) / 10,
+    totalTl: Number.isInteger(totalTl) ? totalTl : Math.round(totalTl * 10) / 10,
+    updatedAt: new Date().toISOString(),
+  };
+  try { localStorage.setItem(BOX_SUMMARY_LOCAL_KEY, JSON.stringify(summary)); } catch (_) {}
+  return summary;
+}
+
+function renderBoxSummaryModal() {
+  const sum = computeMlhsBoxSummary();
+  const termEl = document.getElementById('boxSumTermLabel');
+  if (termEl) termEl.textContent = `Nhiệm kỳ: ${sum.term || '(Chưa ghi tiêu đề)'}`;
+  const pillsEl = document.getElementById('boxSumPills');
+  if (pillsEl) {
+    pillsEl.innerHTML =
+      `<span class="box-sum-pill">${sum.boxes.length} hộp</span>` +
+      `<span class="box-sum-pill">${sum.totalHs} hồ sơ</span>` +
+      `<span class="box-sum-pill">${sum.totalPages} trang</span>` +
+      `<span class="box-sum-pill">${sum.totalTl} TL</span>`;
+  }
+  const bodyEl = document.getElementById('boxSumBody');
+  if (bodyEl) {
+    if (!sum.boxes.length) {
+      bodyEl.innerHTML = '<tr><td colspan="5" style="color:#64748b;padding:14px">Chưa có hồ sơ nào có dữ liệu.</td></tr>';
+    } else {
+      bodyEl.innerHTML = sum.boxes.map(b => (
+        `<tr><td><b>${esc(b.hop)}</b></td><td>${esc(String(b.so_hs))}</td><td><b>${esc(String(b.tong_trang))}</b></td><td>${esc(String(b.tong_tl))}</td><td class="detail-cell">${esc(b.chi_tiet)}</td></tr>`
+      )).join('');
+    }
+  }
+  const statusEl = document.getElementById('boxSumStatus');
+  if (statusEl) { statusEl.classList.add('hidden'); statusEl.classList.remove('err'); statusEl.textContent = ''; }
+  return sum;
+}
+
+function openBoxSummaryModal() {
+  renderBoxSummaryModal();
+  openModal('boxSummaryModal');
+}
+
+async function syncMlhsBoxSummaryToSheet(opts = {}) {
+  const replaceTerm = Boolean(opts.replaceTerm);
+  const silent = Boolean(opts.silent);
+  if (!gsState.connected || !gsState.url) {
+    if (!silent) toast('Vui lòng kết nối Google Sheets trước khi đồng bộ!');
+    return null;
+  }
+  const sum = computeMlhsBoxSummary();
+  const boxedOnly = sum.boxes.filter(b => b.hop !== 'Chưa rõ');
+  if (!boxedOnly.length) {
+    if (!silent) toast('Chưa có hộp nào có số Hộp/Cặp để đồng bộ lên Sheet!');
+    return null;
+  }
+  const statusEl = document.getElementById('boxSumStatus');
+  try {
+    const res = await gsCallApi({
+      action: 'upsert_box_summary',
+      term: sum.term || 'CHUNG',
+      source: 'Mục lục HS',
+      replace_term: replaceTerm,
+      boxes: boxedOnly,
+    });
+    const totalBoxPages = boxedOnly.reduce((s, b) => s + (Number(b.tong_trang) || 0), 0);
+    const msg = `Đã lưu tổng kết ${boxedOnly.length} hộp (${totalBoxPages} trang) vào tab TONG_KET_HOP`;
+    if (!silent && statusEl) {
+      statusEl.textContent = `${msg} (mới: ${res.inserted_count ?? 0}, cập nhật: ${res.updated_count ?? 0}, xóa: ${res.deleted_count ?? 0})`;
+      statusEl.classList.remove('hidden', 'err');
+    }
+    toast(msg);
+    return res;
+  } catch (err) {
+    console.warn('upsert_box_summary failed:', err);
+    if (!silent && statusEl) {
+      statusEl.textContent = `Lỗi đồng bộ: ${err.message || err}`;
+      statusEl.classList.remove('hidden');
+      statusEl.classList.add('err');
+    }
+    toast(`Chưa đồng bộ được TONG_KET_HOP: ${err.message || err}`);
+    return null;
+  }
+}
+
+function syncMlhsBoxSummaryOnPrint() {
+  if (currentMold !== 'mlhs') return;
+  const now = Date.now();
+  if (now - _lastBoxSummarySyncTs < 3000) return;
+  _lastBoxSummarySyncTs = now;
+  computeMlhsBoxSummary();
+  if (!gsState.connected || !gsState.url) return;
+  syncMlhsBoxSummaryToSheet({ replaceTerm: false, silent: true });
+}
+
+window.addEventListener('beforeprint', () => {
+  syncMlhsBoxSummaryOnPrint();
+});
+
+document.getElementById('sheetStatsPill')?.addEventListener('click', () => {
+  if (currentMold === 'mlhs') openBoxSummaryModal();
+});
+document.getElementById('btnBoxSummaryModal')?.addEventListener('click', openBoxSummaryModal);
+document.getElementById('btnCopyBoxSummary')?.addEventListener('click', async () => {
+  const sum = computeMlhsBoxSummary();
+  if (!sum.boxes.length) return toast('Chưa có dữ liệu để copy!');
+  const lines = [
+    ['Hộp/Cặp số', 'Số HS', 'Tổng trang', 'Tổng TL', 'Chi tiết trang'].join('\t'),
+    ...sum.boxes.map(b => [b.hop, b.so_hs, b.tong_trang, b.tong_tl, b.chi_tiet].join('\t')),
+  ];
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'));
+    toast(`Đã copy bảng tổng kết ${sum.boxes.length} hộp!`);
+  } catch (_) {
+    toast('Không copy được vào clipboard — hãy bôi đen bảng thủ công.');
+  }
+});
+document.getElementById('btnSyncBoxSummarySheet')?.addEventListener('click', async () => {
+  const replaceTerm = Boolean(document.getElementById('chkBoxReplaceTerm')?.checked);
+  await syncMlhsBoxSummaryToSheet({ replaceTerm, silent: false });
+});
+document.getElementById('btnLoadBoxSummaryHistory')?.addEventListener('click', async () => {
+  if (!gsState.connected || !gsState.url) return toast('Vui lòng kết nối Google Sheets trước!');
+  const wrap = document.getElementById('boxSumHistoryWrap');
+  const tbody = document.getElementById('boxSumHistoryBody');
+  if (!wrap || !tbody) return;
+  try {
+    const res = await gsCallApi({ action: 'get_box_summary' });
+    const rows = Array.isArray(res.rows) ? res.rows : [];
+    wrap.classList.remove('hidden');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" style="color:#64748b;padding:10px">Tab TONG_KET_HOP chưa có dữ liệu.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map(r => (
+      `<tr><td>${esc(String(r.term || r['Nhiệm kỳ'] || ''))}</td><td><b>${esc(String(r.hop || r['Hộp/Cặp số'] || ''))}</b></td><td>${esc(String(r.so_hs ?? r['Số HS'] ?? ''))}</td><td><b>${esc(String(r.tong_trang ?? r['Tổng trang'] ?? ''))}</b></td><td>${esc(String(r.tong_tl ?? r['Tổng TL'] ?? ''))}</td><td class="detail-cell">${esc(String(r.chi_tiet || r['Chi tiết trang'] || ''))}</td><td>${esc(String(r.updated_at || r['Cập nhật lúc'] || ''))}</td></tr>`
+    )).join('');
+  } catch (err) {
+    toast(`Lỗi tải lịch sử TONG_KET_HOP: ${err.message || err}`);
+  }
+});
 
 // Also intercept Ctrl+P so printing directly via keyboard uses the same clean stage (no URL / no tab title)!
 document.addEventListener('keydown', (e) => {

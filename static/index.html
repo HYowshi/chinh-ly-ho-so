@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261223e" />
+  <link rel="stylesheet" href="/static/style.css?v=20261223f" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -988,6 +988,9 @@
         </div>
 
         <div class="print-footer">
+          <button type="button" class="btn btn-sm btn-outline no-print" id="btnBoxSummaryModal" title="Xem tổng kết số trang theo Hộp/Cặp số &amp; đồng bộ lên Google Sheet">
+            Tổng kết hộp
+          </button>
           <button type="button" class="btn btn-sm btn-outline" id="btnOpenInWord">
             <svg class="ic-sm" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
             Mở Word
@@ -2033,7 +2036,66 @@
     </div>
   </div>
 
+  <!-- MODAL: TỔNG KẾT SỐ TRANG THEO HỘP / CẶP SỐ (NO-PRINT) -->
+  <div id="boxSummaryModal" class="modal hidden no-print">
+    <div class="modal-box box-sum-modal">
+      <div class="modal-head">
+        <div>
+          <h3 class="modal-title" style="margin:0;font-size:15.5px">Tổng kết số trang theo Hộp / Cặp số</h3>
+          <div id="boxSumTermLabel" class="box-sum-sub">Nhiệm kỳ: —</div>
+        </div>
+        <button type="button" class="btn-icon-close" onclick="closeModal('boxSummaryModal')" title="Đóng">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="box-sum-pills" id="boxSumPills"></div>
+      <div class="box-sum-table-wrap">
+        <table class="box-sum-table">
+          <thead>
+            <tr>
+              <th>Hộp/Cặp số</th>
+              <th>Số HS</th>
+              <th>Tổng trang</th>
+              <th>Tổng TL</th>
+              <th>Chi tiết trang</th>
+            </tr>
+          </thead>
+          <tbody id="boxSumBody"></tbody>
+        </table>
+      </div>
+      <label class="box-sum-chk">
+        <input type="checkbox" id="chkBoxReplaceTerm" />
+        <span>Ghi đè sạch nhiệm kỳ này (xóa hộp cũ đã đổi tên/xóa trên Sheet)</span>
+      </label>
+      <div class="box-sum-actions">
+        <button type="button" class="btn btn-sm btn-outline" id="btnCopyBoxSummary">Copy bảng</button>
+        <button type="button" class="btn btn-sm btn-outline" id="btnLoadBoxSummaryHistory">Xem lịch sử Sheet</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnSyncBoxSummarySheet">Đồng bộ lên Sheet</button>
+      </div>
+      <div id="boxSumStatus" class="box-sum-status hidden"></div>
+      <div id="boxSumHistoryWrap" class="box-sum-history hidden">
+        <div class="box-sum-history-title">Dữ liệu đã lưu trên tab <code>TONG_KET_HOP</code></div>
+        <div class="box-sum-table-wrap" style="max-height:200px">
+          <table class="box-sum-table">
+            <thead>
+              <tr>
+                <th>Nhiệm kỳ</th>
+                <th>Hộp</th>
+                <th>Số HS</th>
+                <th>Tổng trang</th>
+                <th>Tổng TL</th>
+                <th>Chi tiết</th>
+                <th>Cập nhật</th>
+              </tr>
+            </thead>
+            <tbody id="boxSumHistoryBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261223e"></script>
+  <script src="/static/app.js?v=20261223f"></script>
 </body>
 </html>

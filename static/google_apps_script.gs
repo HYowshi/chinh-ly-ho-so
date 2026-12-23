@@ -284,6 +284,7 @@ function doGet(e) {
     if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets({ refresh: p.refresh === '1', spreadsheet_id: p.spreadsheet_id }));
     if (action === 'load_sheet') return jsonOut(handleLoadSheet(p.sheet || '', p.with_dup === '1'));
     if (action === 'get_tab_summary') return jsonOut(handleGetTabSummary({ sheet_name: p.sheet || p.sheet_name || '', sheet_id: p.sheet_id, spreadsheet_id: p.spreadsheet_id, refresh: p.refresh === '1' }));
+    if (action === 'get_box_summary') return jsonOut(handleGetBoxSummary(p));
     if (action === 'scan_duplicates') return jsonOut(handleScanAllDuplicates(p.sheet || '', false));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
@@ -310,6 +311,8 @@ function doPost(e) {
     if (action === 'export_tabs_batch') return jsonOut(handleExportTabsBatch(body));
     if (action === 'reorg_write_batch') return jsonOut(handleReorgWriteBatch(body));
     if (action === 'reorder_sheets') return jsonOut(handleReorderSheets(body));
+    if (action === 'get_box_summary') return jsonOut(handleGetBoxSummary(body));
+    if (action === 'upsert_box_summary') return jsonOut(handleUpsertBoxSummary(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -2695,4 +2698,191 @@ function menuScanAllDuplicates() {
     'Đã quét xong ' + res.total_sheets_scanned + ' Tab!\n' +
     'Phát hiện ' + res.conflict_count + ' cặp trùng (Mã trùng + Trích yếu giống > ' + Math.round(DUP_SIMILARITY_THRESHOLD * 100) + '%) và đã tô đỏ trực tiếp trên bảng.'
   );
+}
+
+var BOX_SUMMARY_SHEET_NAME = 'TONG_KET_HOP';
+var BOX_SUMMARY_HEADERS = ['Nhiệm kỳ', 'Hộp/Cặp số', 'Số HS', 'Tổng trang', 'Tổng TL', 'Chi tiết trang', 'Ghi chú / Nguồn', 'Cập nhật lúc'];
+
+function normalizeBoxKey_(val) {
+  var s = String(val === undefined || val === null ? '' : val).trim();
+  if (!s) return '';
+  var m = s.match(/\d+/);
+  if (m) {
+    var num = parseInt(m[0], 10);
+    if (!isNaN(num)) return num < 10 ? ('0' + num) : String(num);
+  }
+  return s.toUpperCase();
+}
+
+function formatBoxUpdatedAt_() {
+  var tz = 'Asia/Ho_Chi_Minh';
+  try { tz = Session.getScriptTimeZone() || tz; } catch (_) {}
+  return Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
+}
+
+function ensureBoxSummaryHeader_(sh) {
+  if (sh.getMaxColumns() < BOX_SUMMARY_HEADERS.length) {
+    sh.insertColumnsAfter(sh.getMaxColumns(), BOX_SUMMARY_HEADERS.length - sh.getMaxColumns());
+  }
+  sh.getRange(1, 1, 1, BOX_SUMMARY_HEADERS.length)
+    .setValues([BOX_SUMMARY_HEADERS])
+    .setFontWeight('bold')
+    .setBackground('#EFF6FF')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, Math.max(2, sh.getMaxRows()), 2).setNumberFormat('@');
+  var widths = [180, 100, 80, 95, 85, 260, 180, 140];
+  for (var c = 0; c < widths.length; c++) {
+    try { sh.setColumnWidth(c + 1, widths[c]); } catch (_) {}
+  }
+}
+
+function handleGetBoxSummary(body) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(BOX_SUMMARY_SHEET_NAME);
+  if (!sh || sh.getLastRow() <= 1) {
+    return { ok: true, sheet_name: BOX_SUMMARY_SHEET_NAME, rows: [] };
+  }
+  var numRows = sh.getLastRow() - 1;
+  var vals = sh.getRange(2, 1, numRows, BOX_SUMMARY_HEADERS.length).getDisplayValues();
+  var rows = [];
+  for (var i = 0; i < vals.length; i++) {
+    var r = vals[i];
+    if (!r || (!String(r[0] || '').trim() && !String(r[1] || '').trim())) continue;
+    rows.push({
+      term: String(r[0] || '').trim(),
+      hop: String(r[1] || '').trim(),
+      so_hs: Number(String(r[2] || '0').replace(/[^\d.-]/g, '')) || 0,
+      tong_trang: Number(String(r[3] || '0').replace(/[^\d.-]/g, '')) || 0,
+      tong_tl: Number(String(r[4] || '0').replace(/[^\d.-]/g, '')) || 0,
+      chi_tiet: String(r[5] || '').trim(),
+      ghi_chu: String(r[6] || '').trim(),
+      updated_at: String(r[7] || '').trim()
+    });
+  }
+  return { ok: true, sheet_name: BOX_SUMMARY_SHEET_NAME, rows: rows };
+}
+
+function handleUpsertBoxSummary(body) {
+  var b = body || {};
+  var term = String(b.term || '').trim();
+  var termNorm = term.toUpperCase();
+  var source = String(b.source || 'Mục lục HS').trim() || 'Mục lục HS';
+  var replaceTerm = Boolean(b.replace_term);
+  var boxes = Array.isArray(b.boxes) ? b.boxes : [];
+  if (!term) return { ok: false, error: 'Thiếu trường term (Nhiệm kỳ)' };
+  if (!boxes.length && !replaceTerm) {
+    return { ok: false, error: 'Không có dữ liệu hộp/cặp số để đồng bộ' };
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName(BOX_SUMMARY_SHEET_NAME);
+    if (!sh) {
+      sh = ss.insertSheet(BOX_SUMMARY_SHEET_NAME);
+      ensureBoxSummaryHeader_(sh);
+    } else if (sh.getLastRow() === 0) {
+      ensureBoxSummaryHeader_(sh);
+    } else {
+      ensureBoxSummaryHeader_(sh);
+    }
+
+    var rowMap = {};
+    var lastRow = sh.getLastRow();
+    if (lastRow > 1) {
+      var existing = sh.getRange(2, 1, lastRow - 1, BOX_SUMMARY_HEADERS.length).getDisplayValues();
+      for (var i = 0; i < existing.length; i++) {
+        var er = existing[i];
+        var eTerm = String(er[0] || '').trim();
+        var eHop = String(er[1] || '').trim();
+        if (!eTerm && !eHop) continue;
+        var eKey = eTerm.toUpperCase() + '||' + normalizeBoxKey_(eHop);
+        rowMap[eKey] = [
+          eTerm,
+          normalizeBoxKey_(eHop) || eHop,
+          Number(String(er[2] || '0').replace(/[^\d.-]/g, '')) || 0,
+          Number(String(er[3] || '0').replace(/[^\d.-]/g, '')) || 0,
+          Number(String(er[4] || '0').replace(/[^\d.-]/g, '')) || 0,
+          String(er[5] || '').trim(),
+          String(er[6] || '').trim(),
+          String(er[7] || '').trim()
+        ];
+      }
+    }
+
+    var incomingKeys = {};
+    var updatedCount = 0;
+    var insertedCount = 0;
+    var deletedCount = 0;
+    var nowText = formatBoxUpdatedAt_();
+
+    for (var j = 0; j < boxes.length; j++) {
+      var bx = boxes[j] || {};
+      var hopNorm = normalizeBoxKey_(bx.hop);
+      if (!hopNorm) continue;
+      var k = termNorm + '||' + hopNorm;
+      incomingKeys[k] = true;
+      var ghiChu = String(bx.ghi_chu !== undefined && bx.ghi_chu !== null ? bx.ghi_chu : '').trim() || source;
+      var rowArr = [
+        term,
+        hopNorm,
+        Number(bx.so_hs) || 0,
+        Number(bx.tong_trang) || 0,
+        Number(bx.tong_tl) || 0,
+        String(bx.chi_tiet || '').trim(),
+        ghiChu,
+        nowText
+      ];
+      if (rowMap[k]) updatedCount++;
+      else insertedCount++;
+      rowMap[k] = rowArr;
+    }
+
+    if (replaceTerm) {
+      var allKeys = Object.keys(rowMap);
+      for (var d = 0; d < allKeys.length; d++) {
+        var ek = allKeys[d];
+        if (ek.indexOf(termNorm + '||') === 0 && !incomingKeys[ek]) {
+          delete rowMap[ek];
+          deletedCount++;
+        }
+      }
+    }
+
+    var finalRows = Object.keys(rowMap).map(function(key) { return rowMap[key]; });
+    finalRows.sort(function(a, bRow) {
+      var tCmp = String(a[0] || '').localeCompare(String(bRow[0] || ''));
+      if (tCmp !== 0) return tCmp;
+      var na = parseInt(String(a[1] || ''), 10);
+      var nb = parseInt(String(bRow[1] || ''), 10);
+      var va = isNaN(na) ? 999999 : na;
+      var vb = isNaN(nb) ? 999999 : nb;
+      if (va !== vb) return va - vb;
+      return String(a[1] || '').localeCompare(String(bRow[1] || ''));
+    });
+
+    var prevLast = sh.getLastRow();
+    if (finalRows.length > 0) {
+      sh.getRange(2, 1, finalRows.length, 2).setNumberFormat('@');
+      sh.getRange(2, 1, finalRows.length, BOX_SUMMARY_HEADERS.length).setValues(finalRows);
+    }
+    var newLast = 1 + finalRows.length;
+    if (prevLast > newLast) {
+      sh.getRange(newLast + 1, 1, prevLast - newLast, BOX_SUMMARY_HEADERS.length).clearContent();
+    }
+
+    return {
+      ok: true,
+      sheet_name: BOX_SUMMARY_SHEET_NAME,
+      updated_count: updatedCount,
+      inserted_count: insertedCount,
+      deleted_count: deletedCount,
+      total_rows: finalRows.length
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
