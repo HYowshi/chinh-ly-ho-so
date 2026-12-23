@@ -5313,10 +5313,23 @@ async function applyDatesFromSheet(tabName) {
       _datePickTargetEl.value = formattedDate;
       autoResize(_datePickTargetEl);
 
-      // On Mục lục HS: auto-fill Tiêu đề (bỏ Nhiệm kỳ, dùng Từ ngày... đến ngày...), Số trang, Số tài liệu, Thời hạn bảo quản
+      // On Mục lục HS: auto-fill Hộp/Cặp số (so_hop), Số ĐVBQ (so_hoso), Tiêu đề, Số trang, Số tài liệu, Thời hạn bảo quản
+      const sheetSoHop = String(summary.so_hop || '').trim();
+      const sheetSoDvbq = String(summary.so_dvbq || '').trim();
       if (currentMold === 'mlhs') {
         const tr = _datePickTargetEl.closest('tr');
         if (tr) tr.dataset.srcTab = tabName;
+        const hopEl = tr?.querySelector('[data-k="hop"]');
+        if (hopEl && sheetSoHop) {
+          hopEl.value = padTwoDigit(sheetSoHop);
+          autoResize(hopEl);
+        }
+        const hsEl = tr?.querySelector('[data-k="so_hoso"]');
+        if (hsEl && sheetSoDvbq) {
+          hsEl.value = padTwoDigit(sheetSoDvbq);
+          autoResize(hsEl);
+          if (tr) tr.dataset.hasSheetDvbq = '1';
+        }
         const titleEl = tr?.querySelector('[data-k="tieu_de"]');
         if (titleEl && rawSheetTitle) {
           filledTitle = buildMlhsTitleWithTerm(rawSheetTitle, minYear, maxYear, startLabel, endLabel, titleEl);
@@ -5338,7 +5351,7 @@ async function applyDatesFromSheet(tabName) {
           thEl.value = detectMlhsRetentionPeriod(rawSheetTitle, tabName);
           autoResize(thEl);
         }
-        renumberMlhsSoHoSo();
+        renumberMlhsSoHoSo(true);
       } else if (currentMold === 'bangke') {
         const tr = _datePickTargetEl.closest('tr');
         if (tr) tr.dataset.srcTab = tabName;
@@ -6112,8 +6125,8 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
     chunkItems.forEach(item => {
       addMlhsRow({
         _src_tab: item.tabName,
-        hop: '',
-        so_hoso: '',
+        hop: item.so_hop || '',
+        so_hoso: item.so_dvbq || '',
         tieu_de: item.tieu_de,
         thoi_gian: item.thoi_gian,
         so_trang: item.so_trang,
@@ -6122,10 +6135,18 @@ function dsAppendBatchItemsToSheet(chunkItems, mold, newlyInsertedRows) {
         ghi_chu: item.ghi_chu,
       }, false, frag);
       const tr = frag.lastElementChild;
-      if (tr) newlyInsertedRows.push({ tr, minTs: item.minTs });
+      if (tr) {
+        if (item.so_dvbq) tr.dataset.hasSheetDvbq = '1';
+        newlyInsertedRows.push({
+          tr,
+          minTs: item.minTs,
+          soHopNum: parseArchivalOrderNum(item.so_hop),
+          soDvbqNum: parseArchivalOrderNum(item.so_dvbq),
+        });
+      }
     });
     tbody.appendChild(frag);
-    renumberMlhsSoHoSo();
+    renumberMlhsSoHoSo(true);
     batchAutoResize(tbody);
     checkDuplicates('mlhs');
     if (typeof updateSheetStats === 'function') updateSheetStats('mlhs');
@@ -6223,13 +6244,25 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   const alive = newlyInsertedRows.filter(x => x.tr && x.tr.parentNode === tbody);
   if (alive.length < 2) return;
   if (mold === 'mlhs') {
+    let anyHasHop = false;
     alive.forEach(x => {
       const title = String(x.tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
       const ret = String(x.tr.querySelector('[data-k="thoi_han"]')?.value || '').trim();
       x.title = title;
       x.rank = classifyMlhsTreeRank(title, ret);
+      const hopNum = Number.isFinite(x.soHopNum) ? x.soHopNum : parseArchivalOrderNum(x.tr.querySelector('[data-k="hop"]')?.value);
+      const dvbqNum = Number.isFinite(x.soDvbqNum) ? x.soDvbqNum : parseArchivalOrderNum(x.tr.querySelector('[data-k="so_hoso"]')?.value);
+      x.soHopNum = hopNum;
+      x.soDvbqNum = dvbqNum;
+      if (hopNum < Number.MAX_SAFE_INTEGER) anyHasHop = true;
     });
-    alive.sort(compareMlhsTreeRows);
+    alive.sort((a, b) => {
+      if (anyHasHop) {
+        if (a.soHopNum !== b.soHopNum) return a.soHopNum - b.soHopNum;
+        if (a.soDvbqNum !== b.soDvbqNum) return a.soDvbqNum - b.soDvbqNum;
+      }
+      return compareMlhsTreeRows(a, b);
+    });
   } else {
     alive.sort((a, b) => {
       const ha = Number.isFinite(a.soHopNum) ? a.soHopNum : parseArchivalOrderNum(a.tr.querySelector('[data-k="so_hop"]')?.value);
@@ -6257,7 +6290,7 @@ function dsSortNewlyInsertedRows(mold, newlyInsertedRows) {
   alive.forEach(x => frag.appendChild(x.tr));
   tbody.insertBefore(frag, marker);
   marker.remove();
-  if (mold === 'mlhs') renumberMlhsSoHoSo();
+  if (mold === 'mlhs') renumberMlhsSoHoSo(true);
   else if (mold === 'bangke') renumberBkDvbq(true);
 }
 
@@ -11523,7 +11556,7 @@ async function gsCallProxyOnce(body) {
   return json;
 }
 
-const GS_SUMMARY_SESSION_KEY = 'chinhly_gs_summary_cache_v1';
+const GS_SUMMARY_SESSION_KEY = 'chinhly_gs_summary_cache_v2';
 const gsTabSummaryCache = new Map();
 let _gsSummaryCacheHydrated = false;
 let _gasVersion = '';
