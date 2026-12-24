@@ -580,7 +580,6 @@ function readSheetTabColorHex(sh) {
 
 function rgbColorToHex(rgb) {
   if (!rgb || typeof rgb !== 'object') return '';
-  if (rgb.red === undefined && rgb.green === undefined && rgb.blue === undefined) return '';
   var toByte = function(v) {
     var n = Math.round(Math.max(0, Math.min(1, Number(v || 0))) * 255);
     return ('0' + n.toString(16)).slice(-2);
@@ -590,13 +589,11 @@ function rgbColorToHex(rgb) {
 
 function extractApiTabColorHex(props) {
   if (!props || typeof props !== 'object') return '';
-  if (props.tabColorStyle && props.tabColorStyle.rgbColor) {
-    var hexStyle = rgbColorToHex(props.tabColorStyle.rgbColor);
-    if (hexStyle) return hexStyle;
+  if (props.tabColorStyle && props.tabColorStyle.rgbColor && typeof props.tabColorStyle.rgbColor === 'object') {
+    return rgbColorToHex(props.tabColorStyle.rgbColor);
   }
-  if (props.tabColor) {
-    var hexLegacy = rgbColorToHex(props.tabColor);
-    if (hexLegacy) return hexLegacy;
+  if (props.tabColor && typeof props.tabColor === 'object') {
+    return rgbColorToHex(props.tabColor);
   }
   return '';
 }
