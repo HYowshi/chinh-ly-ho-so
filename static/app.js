@@ -1447,7 +1447,7 @@ const DEFAULT_COLUMNS = {
     { key: 'so_dvbq', label: 'HỒ SƠ\n(ĐVBQ)', width_pct: 20, align: 'center' },
   ],
   bangke: [
-    { key: 'so_hop', label: 'Hộp/Cặp\nsố', width_pct: 7, align: 'center' },
+    { key: 'so_hop', label: 'Hộp/\nCặp số', width_pct: 7, align: 'center' },
     { key: 'so_dvbq', label: 'Số, ký\nhiệu hồ sơ', width_pct: 7, align: 'center' },
     { key: 'ten_dvbq', label: 'Tên hồ sơ (đvbq)', width_pct: 36, align: 'left' },
     { key: 'ngay', label: 'Thời gian bắt\nđầu/ kết thúc', width_pct: 16, align: 'center' },
@@ -2699,6 +2699,7 @@ function applyTableMerges(tbody, rowsData) {
   if (!tbody) return;
   const trs = [...tbody.children];
   trs.forEach(tr => {
+    if (tr.classList.contains('group-row') || tr.dataset?.group === '1') return;
     tr.querySelectorAll('td').forEach(td => {
       td.colSpan = 1;
       td.rowSpan = 1;
@@ -2711,7 +2712,7 @@ function applyTableMerges(tbody, rowsData) {
     const rowObj = rowsData[rIdx];
     const merges = rowObj && rowObj._merges;
     if (!merges || typeof merges !== 'object') continue;
-    if (tr.classList.contains('group-row')) continue;
+    if (tr.classList.contains('group-row') || tr.dataset?.group === '1') continue;
     const areas = [...tr.querySelectorAll('.cell-area[data-k]')];
     if (!areas.length) continue;
     // Compute max contiguous non-group rows starting at rIdx
