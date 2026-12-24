@@ -12097,7 +12097,7 @@ async function gsCallProxyOnce(body) {
   return json;
 }
 
-const GS_SUMMARY_SESSION_KEY = 'chinhly_gs_summary_cache_v2';
+const GS_SUMMARY_SESSION_KEY = 'chinhly_gs_summary_cache_v3';
 const gsTabSummaryCache = new Map();
 let _gsSummaryCacheHydrated = false;
 let _gasVersion = '';

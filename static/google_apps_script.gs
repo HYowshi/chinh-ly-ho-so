@@ -1001,7 +1001,7 @@ function summaryCacheKey(ssId, sheetName) {
     h ^= s.charCodeAt(i);
     h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
   }
-  return 'S14_' + prefix + '_' + h.toString(36) + '_' + s.length;
+  return 'S16_' + prefix + '_' + h.toString(36) + '_' + s.length;
 }
 
 function invalidateTabSummaryCache(sheetName, ssIdOpt) {
@@ -1151,17 +1151,24 @@ function extractTabSummaryFromMatrix(matrix, sheetName, tz) {
     if (/^\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}/.test(s)) return '';
     return s;
   }
-  for (var probeOffset = 1; probeOffset <= 2; probeOffset++) {
-    var pRow = grid[headerIdx + probeOffset];
-    if (!pRow) continue;
-    if (!soHopVal && hopColIdx >= 0 && hopColIdx < pRow.length) {
-      var candH = cleanBoxOrDvbqVal(formatCellValueFast(pRow[hopColIdx], tz));
-      if (candH && !(probeOffset === 1 && candH === String(hopColIdx + 1))) soHopVal = candH;
-    }
-    if (!soDvbqVal && dvbqColIdx >= 0 && dvbqColIdx < pRow.length) {
-      var candD = cleanBoxOrDvbqVal(formatCellValueFast(pRow[dvbqColIdx], tz));
-      if (candD && !(probeOffset === 1 && candD === String(dvbqColIdx + 1))) soDvbqVal = candD;
-    }
+  var row3 = grid[headerIdx + 1];
+  var row4 = grid[headerIdx + 2];
+  var row3Hop = (row3 && hopColIdx >= 0 && hopColIdx < row3.length) ? cleanBoxOrDvbqVal(formatCellValueFast(row3[hopColIdx], tz)) : '';
+  var row3Dvbq = (row3 && dvbqColIdx >= 0 && dvbqColIdx < row3.length) ? cleanBoxOrDvbqVal(formatCellValueFast(row3[dvbqColIdx], tz)) : '';
+  var row4Hop = (row4 && hopColIdx >= 0 && hopColIdx < row4.length) ? cleanBoxOrDvbqVal(formatCellValueFast(row4[hopColIdx], tz)) : '';
+  var row4Dvbq = (row4 && dvbqColIdx >= 0 && dvbqColIdx < row4.length) ? cleanBoxOrDvbqVal(formatCellValueFast(row4[dvbqColIdx], tz)) : '';
+  var isRow3Placeholder = Boolean(
+    hopColIdx >= 0 && dvbqColIdx >= 0 &&
+    row3Hop === String(hopColIdx + 1) &&
+    row3Dvbq === String(dvbqColIdx + 1) &&
+    (row4Hop || row4Dvbq)
+  );
+  if (isRow3Placeholder) {
+    soHopVal = row4Hop;
+    soDvbqVal = row4Dvbq;
+  } else {
+    soHopVal = row3Hop || row4Hop;
+    soDvbqVal = row3Dvbq || row4Dvbq;
   }
 
   var minTs = null;
