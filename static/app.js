@@ -5405,7 +5405,8 @@ async function applyDatesFromSheet(tabName) {
     const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
 
     const lastPage = String(summary.last_page || '').trim();
-    const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
+    const docCountNum = Number(summary.doc_count || 0);
+    const lastStt = docCountNum > 0 ? String(docCountNum) : String(summary.last_stt || '').trim();
 
     dsSetLoadingStep(3, 100, `Hoàn tất! (${startLabel} → ${endLabel}${summary.cached ? ' · Cache 0ms' : ''})`, true);
     const hint = document.getElementById('dsLoadHint');
@@ -5878,7 +5879,7 @@ async function bulkImportFromSheetToBangke() {
       const hasMat = /-\s*MẬT\b/i.test(tabName) || Boolean(summary.has_mat) || matCount > 0;
       const isAllMat = /-\s*MẬT\b/i.test(tabName) || (matCount > 0 && docCount > 0 && matCount >= docCount);
       const lastTrangSo = String(summary.last_page || '').trim();
-      const lastStt = String(summary.last_stt || '').trim() || String(docCount || '');
+      const lastStt = docCount > 0 ? String(docCount) : String(summary.last_stt || '').trim();
 
       const catInfo = reorgGetCategory(cleanTitle);
       const rawHop = String(summary.so_hop || '').trim();
@@ -6179,7 +6180,8 @@ function dsBuildImportRowItem(sh, summary, mold) {
     ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef)
     : formatArchivalTitle(rawTitle);
   const lastPage = String(summary.last_page || '').trim();
-  const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
+  const docCountNum = Number(summary.doc_count || 0);
+  const lastStt = docCountNum > 0 ? String(docCountNum) : String(summary.last_stt || '').trim();
   const minTs = Number.isFinite(Number(summary.min_ts)) && Number(summary.min_ts) > 0
     ? Number(summary.min_ts)
     : extractTabSortTs(tabName);
