@@ -5267,13 +5267,37 @@ function extractSheetPageAndDocMetrics(rows) {
 }
 
 function detectMlhsRetentionPeriod(title, tabName = '') {
+  const rawTitle = String(title || '').normalize('NFC').toLowerCase();
   const txt = `${title || ''} ${tabName || ''}`.normalize('NFC').toLowerCase();
-  if (/lịch\s*trực|chữ\s*ký|giới\s*thiệu\s*chữ\s*ký|mẫu\s*chữ\s*ký/.test(txt)) {
+
+  // 1. 05 năm ĐG — 7.7 Thông báo tạm thời (lịch trực, giới thiệu chữ ký...)
+  if (/thông\s*báo\s*tạm\s*thời|lịch\s*trực|chữ\s*ký|giới\s*thiệu\s*chữ\s*ký|mẫu\s*chữ\s*ký/.test(txt)) {
     return '05 năm ĐG';
   }
-  if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|\bnhóm\b|tiêu\s*chuẩn\s*chính\s*trị|k[ỉỷ]\s*luật/.test(txt)) {
+
+  // 2. 10 năm ĐG — 8.7 Báo cáo & 10.4 Chương trình công tác tháng, quý, 6 tháng, 9 tháng
+  const isBcOrCtr = /(?:^|[\s\W])(báo\s*cáo|bc|chương\s*trình|ctr)(?:$|[\s\W])/.test(txt);
+  const isSoTongKet = /sơ\s*kết|tổng\s*kết/.test(rawTitle);
+  if (isBcOrCtr && !isSoTongKet && /tháng\s*,\s*quý|6\s*tháng|9\s*tháng|công\s*tác\s*tháng|nhiệm\s*vụ\s*tháng|nv\s*tháng|quý\s*,\s*6\s*tháng/.test(txt)) {
+    return '10 năm ĐG';
+  }
+
+  // 3. 70 năm ĐG — 12.1 Công văn sao gửi
+  const isCv = /(?:^|[\s\W])(công\s*văn|cv)(?:$|[\s\W])/.test(txt);
+  if (isCv && /sao\s*gửi/.test(txt)) {
     return '70 năm ĐG';
   }
+
+  // 4. 70 năm ĐG — Công tác cán bộ cụ thể / (cá nhân) (2.5 QĐ, 7.5 TB, 8.5 BC, 11.2 TTr, 12.3 CV)
+  //    Không áp dụng cho "cán bộ chung" / "(nhóm)" và không áp dụng cho Kết luận (3.1–3.6 Vĩnh viễn)
+  const isKetLuan = /^\s*(kết\s*luận|kl)\b/.test(rawTitle);
+  const isCanBoCuThe = /cán\s*bộ\s*(?:\(\s*)?(?:cụ\s*thể|cá\s*nhân)(?:\s*\))?|ctcb\s*\(\s*(?:cụ\s*thể|cá\s*nhân)\s*\)|\(\s*cá\s*nhân\s*\)|\(\s*cụ\s*thể\s*\)/.test(txt);
+  const isCanBoChung = /cán\s*bộ\s*(?:\(\s*)?(?:chung|nhóm)(?:\s*\))?|\(\s*nhóm\s*\)/.test(txt);
+  if (!isKetLuan && isCanBoCuThe && !isCanBoChung) {
+    return '70 năm ĐG';
+  }
+
+  // 5. Mặc định: Vĩnh viễn
   return 'Vĩnh viễn';
 }
 
@@ -5713,15 +5737,10 @@ function openBulkCatOrderModal(matched, termLabel, confirmText = 'Đổ vào M�
 }
 
 function detectRetentionPeriod(title, tabName = '') {
-  const txt = `${title || ''} ${tabName || ''}`.normalize('NFC').toLowerCase();
-  // 5 năm: Thông báo / văn bản về lịch trực, chữ ký
-  if (/lịch\s*trực|chữ\s*ký|giới\s*thiệu\s*chữ\s*ký|mẫu\s*chữ\s*ký/.test(txt)) {
-    return '5 năm';
-  }
-  // 70 năm: Liên quan tới cán bộ, cá nhân, nhóm
-  if (/cán\s*bộ|cá\s*nhân|\(\s*nhóm\s*\)|\bnhóm\b/.test(txt)) {
-    return '70 năm';
-  }
+  const mlhsRet = detectMlhsRetentionPeriod(title, tabName);
+  if (mlhsRet === '05 năm ĐG') return '5 năm';
+  if (mlhsRet === '10 năm ĐG') return '10 năm';
+  if (mlhsRet === '70 năm ĐG') return '70 năm';
   return appSettings.defaultThoiHan || 'Vĩnh viễn';
 }
 
