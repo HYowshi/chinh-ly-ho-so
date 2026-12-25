@@ -1392,7 +1392,7 @@ function switchMold(mold) {
   document.getElementById('btnDelRow').style.display = 'inline-flex';
   document.getElementById('btnDupRow').style.display = (isTableMold || mold === 'dangay' || mold === 'nhanhop' || mold === 'nhanhop2') ? 'inline-flex' : 'none';
   const dupIncWrap = document.getElementById('dupAutoIncWrap');
-  if (dupIncWrap) dupIncWrap.style.display = (mold === 'mlvb' || mold === 'mlhs') ? 'inline-flex' : 'none';
+  if (dupIncWrap) dupIncWrap.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
   const colGrp = document.getElementById('colCtrlGroup');
   if (colGrp) colGrp.style.display = isTableMold ? 'inline-flex' : 'none';
   document.getElementById('btnAddCol').style.display = isTableMold ? 'inline-flex' : 'none';
@@ -2841,25 +2841,9 @@ function openMlhsRetentionPopup(ta) {
   pop.style.left = `${Math.round(left)}px`;
 }
 
-function renumberMlhsSoHoSo(onlyFillEmpty = false) {
-  const rows = [...document.querySelectorAll('#mlhsBody tr:not(.group-row)')];
-  let idx = 0;
-  rows.forEach(tr => {
-    const hsEl = tr.querySelector('[data-k="so_hoso"]');
-    if (!hsEl) return;
-    const hasContent = ['tieu_de', 'thoi_gian', 'so_trang', 'so_tailieu', 'thoi_han', 'ghi_chu', 'hop'].some(k => {
-      return String(tr.querySelector(`[data-k="${k}"]`)?.value || '').trim() !== '';
-    });
-    const curHs = String(hsEl.value || '').trim();
-    if (hasContent || (!onlyFillEmpty && curHs)) {
-      idx++;
-      const nextVal = String(idx).padStart(2, '0');
-      if ((!onlyFillEmpty || !curHs) && hsEl.value !== nextVal) {
-        hsEl.value = nextVal;
-        autoResize(hsEl);
-      }
-    }
-  });
+function renumberMlhsSoHoSo(_onlyFillEmpty = false) {
+  // Auto-increment/renumbering disabled for Mục lục HS to preserve exact Hộp/Cặp số & Số hồ sơ.
+  return;
 }
 
 function addMlhsRow(data = {}, focus = false, targetParent = null) {
@@ -2883,12 +2867,6 @@ function addMlhsRow(data = {}, focus = false, targetParent = null) {
     const k = ta.dataset.k;
     ta.addEventListener('input', () => {
       autoResize(ta);
-      if (k !== 'so_hoso' && String(ta.value || '').trim() !== '') {
-        const hsEl = tr.querySelector('[data-k="so_hoso"]');
-        if (hsEl && !String(hsEl.value || '').trim()) {
-          renumberMlhsSoHoSo(true);
-        }
-      }
       saveLocal();
     });
     if (MLHS_PAD_KEYS.has(k)) {
@@ -6680,11 +6658,8 @@ function duplicateLast() {
     if (!rows.length) return addMlhsRow({}, true);
     const last = readMlvbRow(rows[rows.length - 1]);
     const nextRow = { ...last };
-    if (shouldInc && nextRow.so_hoso) {
-      nextRow.so_hoso = incrementCodeNumber(nextRow.so_hoso);
-    }
     addMlhsRow(nextRow, true);
-    toast(shouldInc && nextRow.so_hoso ? `Đã nhân bản hồ sơ (${nextRow.so_hoso})!` : 'Đã nhân bản dòng cuối!');
+    toast('Đã nhân bản dòng cuối!');
   } else if (currentMold === 'hop') {
     const rows = document.querySelectorAll('#hopBody tr');
     const last = rows[rows.length - 1];
