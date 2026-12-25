@@ -5301,6 +5301,43 @@ function detectMlhsRetentionPeriod(title, tabName = '') {
   return 'Vĩnh viễn';
 }
 
+function extractMeetingTitleDateRange(rawTitle, tabName = '') {
+  const titleStr = String(rawTitle || '').normalize('NFC');
+  const combo = `${titleStr} ${tabName || ''}`.normalize('NFC').toLowerCase();
+  // Chỉ áp dụng cho nhóm Hội nghị / Họp / Đại hội
+  if (!/(?:^|[\s\W])(hội\s*nghị|họp|đại\s*hội)(?:$|[\s\W])/.test(combo)) return null;
+  const src = titleStr.trim() ? titleStr : String(tabName || '').normalize('NFC');
+  const dates = [];
+  const re = /\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{4})\b/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    const d = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const y = parseInt(m[3], 10);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 1950 && y <= 2100) {
+      dates.push({ ts: new Date(y, mo - 1, d).getTime(), label: formatViAdminDateStr(`${d}/${mo}/${y}`) });
+    }
+  }
+  if (!dates.length) return null;
+  dates.sort((a, b) => a.ts - b.ts);
+  return {
+    startLabel: dates[0].label,
+    endLabel: dates[dates.length - 1].label,
+  };
+}
+
+function formatArchivalDateRange(rawTitle, tabName, minDateLabel, maxDateLabel, mold = currentMold) {
+  const sep = mold === 'mlhs' ? '-\n' : ' -\n';
+  const meetingOverride = extractMeetingTitleDateRange(rawTitle, tabName);
+  if (meetingOverride) {
+    return `${meetingOverride.startLabel}${sep}${meetingOverride.endLabel}`;
+  }
+  const s = formatViAdminDateStr(minDateLabel || maxDateLabel);
+  const e = formatViAdminDateStr(maxDateLabel || minDateLabel);
+  if (!s) return '';
+  return (s === e) ? s : `${s}${sep}${e}`;
+}
+
 function gsParseSummaryYear(dateStr, tsVal) {
   const m = String(dateStr || '').match(/(\d{4})\s*$/);
   if (m) return parseInt(m[1], 10);
@@ -5356,18 +5393,16 @@ async function applyDatesFromSheet(tabName) {
       }
       return toast(`Tab "${tabName}" không tìm thấy ngày tháng hợp lệ!`);
     }
-    const startLabel = formatViAdminDateStr(minLabel || maxLabel);
-    const endLabel = formatViAdminDateStr(maxLabel || minLabel);
-    const formattedDate = (startLabel === endLabel)
-      ? startLabel
-      : (currentMold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`);
-    const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
-    const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
-
     let rawSheetTitle = String(summary.sheet_title || '').trim();
     if (!rawSheetTitle || /^\d+$/.test(rawSheetTitle) || rawSheetTitle.length < 4) {
       rawSheetTitle = String(tabName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
     }
+
+    const startLabel = formatViAdminDateStr(minLabel || maxLabel);
+    const endLabel = formatViAdminDateStr(maxLabel || minLabel);
+    const formattedDate = formatArchivalDateRange(rawSheetTitle, tabName, minLabel, maxLabel, currentMold);
+    const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
+    const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
 
     const lastPage = String(summary.last_page || '').trim();
     const lastStt = String(summary.last_stt || '').trim() || (summary.doc_count ? String(summary.doc_count) : '');
@@ -5832,13 +5867,12 @@ async function bulkImportFromSheetToBangke() {
         if (midTs < startBoundary || midTs >= endBoundary) continue;
       }
 
+      const rawTitle = String(summary.sheet_title || '').trim();
+      const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
+
       const minLabel = String(summary.min_date || '').trim();
       const maxLabel = String(summary.max_date || '').trim();
-      const ngayStr = (!minLabel && !maxLabel)
-        ? ''
-        : ((minLabel || maxLabel) === (maxLabel || minLabel)
-          ? (minLabel || maxLabel)
-          : `${minLabel || maxLabel} -\n${maxLabel || minLabel}`);
+      const ngayStr = formatArchivalDateRange(cleanTitle, tabName, minLabel, maxLabel, 'bangke');
 
       const matCount = Number(summary.mat_count || 0);
       const hasMat = /-\s*MẬT\b/i.test(tabName) || Boolean(summary.has_mat) || matCount > 0;
@@ -5846,8 +5880,6 @@ async function bulkImportFromSheetToBangke() {
       const lastTrangSo = String(summary.last_page || '').trim();
       const lastStt = String(summary.last_stt || '').trim() || String(docCount || '');
 
-      const rawTitle = String(summary.sheet_title || '').trim();
-      const cleanTitle = (rawTitle && !/^\d+$/.test(rawTitle) && rawTitle.length >= 4) ? rawTitle : tabName;
       const catInfo = reorgGetCategory(cleanTitle);
       const rawHop = String(summary.so_hop || '').trim();
       const rawDvbq = String(summary.so_dvbq || '').trim();
@@ -6135,17 +6167,13 @@ function dsBuildImportRowItem(sh, summary, mold) {
   const maxLabel = String(summary.max_date || '').trim();
   const startLabel = formatViAdminDateStr(minLabel || maxLabel);
   const endLabel = formatViAdminDateStr(maxLabel || minLabel);
-  const thoiGian = startLabel
-    ? (startLabel === endLabel
-      ? startLabel
-      : (mold === 'mlhs' ? `${startLabel}-\n${endLabel}` : `${startLabel} -\n${endLabel}`))
-    : '';
   const minYear = gsParseSummaryYear(startLabel, summary.min_ts);
   const maxYear = gsParseSummaryYear(endLabel, summary.max_ts) || minYear;
   let rawTitle = String(summary.sheet_title || '').trim();
   if (!rawTitle || /^\d+$/.test(rawTitle) || rawTitle.length < 4) {
     rawTitle = tabName.replace(/\s*\([^)]*\)\s*$/, '').trim();
   }
+  const thoiGian = formatArchivalDateRange(rawTitle, tabName, minLabel, maxLabel, mold);
   const liveTitleRef = document.querySelector('#sheet-mlhs tbody textarea[data-k="tieu_de"]');
   const tieuDe = mold === 'mlhs'
     ? buildMlhsTitleWithTerm(rawTitle, minYear, maxYear, startLabel, endLabel, liveTitleRef)
