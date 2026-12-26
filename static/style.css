@@ -6173,6 +6173,12 @@ body.col-resizing, body.col-resizing * {
 .bp-filter-grid-3 {
   grid-template-columns: 1fr 1.25fr 0.85fr;
 }
+.bp-color-bar {
+  margin: 0;
+  padding: 8px 18px;
+  background: #ffffff;
+  border-bottom: 1px solid #eef2f6;
+}
 .bp-num-inp {
   text-align: center;
   font-weight: 600;
