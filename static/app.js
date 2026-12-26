@@ -2665,9 +2665,9 @@ function readRowWithStyles(tr) {
   if (tr.dataset.legacyTongTrang) obj._legacy_tong_trang = tr.dataset.legacyTongTrang;
   if (tr.dataset.srcTab) obj._src_tab = tr.dataset.srcTab;
   const styles = {};
-  tr.querySelectorAll('[data-k]').forEach(el => {
+  tr.querySelectorAll('textarea[data-k], input[data-k], select[data-k]').forEach(el => {
     const k = el.dataset.k;
-    obj[k] = el.value.trim();
+    obj[k] = String(el.value ?? '').trim();
     if (el.dataset.bold !== undefined || el.dataset.italic === '1' || el.dataset.underline === '1' || el.dataset.color || el.dataset.align || el.dataset.valign || el.dataset.size || el.dataset.font || el.dataset.lineHeight) {
       const st = getElStyle(el);
       styles[k] = {
@@ -9128,6 +9128,8 @@ function buildCleanPrintClone(mold = currentMold) {
   if (!src) return null;
   const clone = src.cloneNode(true);
   clone.removeAttribute('id');
+  // Remove ALL descendant IDs (e.g. #mlvbBody, #mlvbHead, #mlvb_t1) so clones in preview/print NEVER collide with live DOM selectors!
+  clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
   clone.classList.add('active');
   clone.querySelectorAll('.col-act, .btn-del-row, .dangay-del, .no-print').forEach(x => x.remove());
   clone.querySelectorAll('.row-dup, .row-dup-hidden, .cell-dup-key, .cell-date-err').forEach(x => {
