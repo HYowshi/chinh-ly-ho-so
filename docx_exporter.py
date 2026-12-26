@@ -1802,6 +1802,487 @@ def _normalize_mlvb_author(raw_val):
     return out
 
 
+# ==============================================================================
+# MLVB COLUMN 4 (Tên loại và trích yếu) & META CASING NORMALIZER
+# Keeps leading archival document type UPPERCASE while converting ALL-CAPS body
+# or over-long ALL-CAPS header prefixes into clean Vietnamese archival sentence case.
+# ==============================================================================
+_MLVB_DOC_TYPES = [
+    'BẢNG PHỤ LỤC SỐ LIỆU',
+    'BẢN TỰ KIỂM ĐIỂM',
+    'PHIẾU LẤY Ý KIẾN',
+    'PHIẾU BIỂU QUYẾT',
+    'PHIẾU GIỚI THIỆU',
+    'PHIẾU TÍN NHIỆM',
+    'PHỤ LỤC SỐ LIỆU',
+    'GỢI Ý THẢO LUẬN',
+    'BẢNG TỰ CHẤM ĐIỂM',
+    'DANH MỤC TÀI LIỆU',
+    'SƠ YẾU LÝ LỊCH',
+    'TRÍCH BIÊN BẢN',
+    'BẢN KIỂM ĐIỂM',
+    'BẢN KÊ KHAI',
+    'BẢN CAM KẾT',
+    'BẢN NHẬN XÉT',
+    'BẢN ĐÁNH GIÁ',
+    'BẢN TỔNG HỢP',
+    'BẢN THỐNG KÊ',
+    'BẢN GIẢI TRÌNH',
+    'BẢN ĐĂNG KÝ',
+    'BẢNG TỔNG HỢP',
+    'BẢNG THỐNG KÊ',
+    'BẢNG PHỤ LỤC',
+    'BẢNG CHẤM ĐIỂM',
+    'BẢNG ĐÁNH GIÁ',
+    'BẢNG PHÂN CÔNG',
+    'BẢNG KÊ KHAI',
+    'PHIẾU BẦU CỬ',
+    'PHIẾU ĐÁNH GIÁ',
+    'PHIẾU NHẬN XÉT',
+    'PHIẾU ĐĂNG KÝ',
+    'PHIẾU BÁO CÁO',
+    'GIẤY XÁC NHẬN',
+    'GIẤY GIỚI THIỆU',
+    'GIẤY CHỨNG NHẬN',
+    'GIẤY TRIỆU TẬP',
+    'GIẤY ĐỀ NGHỊ',
+    'GIẤY ĐI ĐƯỜNG',
+    'BÀI PHÁT BIỂU',
+    'BÁO CÁO NHANH',
+    'THƯ CHÚC MỪNG',
+    'THƯ CẢM ƠN',
+    'BIÊN BẢN BẦU CỬ',
+    'ĐƠN ĐỀ NGHỊ',
+    'NGHỊ QUYẾT',
+    'QUYẾT ĐỊNH',
+    'QUYẾT NGHỊ',
+    'KẾT LUẬN',
+    'THÔNG BÁO',
+    'KẾ HOẠCH',
+    'CHƯƠNG TRÌNH',
+    'HƯỚNG DẪN',
+    'QUY CHẾ',
+    'QUI CHẾ',
+    'QUY ĐỊNH',
+    'CÔNG VĂN',
+    'CHỈ THỊ',
+    'BÁO CÁO',
+    'TỜ TRÌNH',
+    'BIÊN BẢN',
+    'GIẤY MỜI',
+    'GIẤY BÁO',
+    'THƯ MỜI',
+    'DANH SÁCH',
+    'DANH MỤC',
+    'THỐNG KÊ',
+    'TÀI LIỆU',
+    'PHỤ LỤC',
+    'ĐỀ ÁN',
+    'PHƯƠNG ÁN',
+    'DIỄN VĂN',
+    'THAM LUẬN',
+    'NỘI QUY',
+    'HỒ SƠ',
+    'TÓM TẮT',
+    'ĐỀ CƯƠNG',
+    'NHẬN XÉT',
+    'PHIẾU BẦU',
+    'BẢN SAO',
+    'ĐIỆN MẬT',
+    'CÔNG ĐIỆN',
+    'THÔNG TRI',
+    'VĂN KIỆN',
+    'HỘI NGHỊ',
+    'LÝ LỊCH',
+    'ĐƠN XIN',
+    'PHÁT BIỂU',
+    'SƠ ĐỒ',
+]
+
+_MLVB_LOWER_TO_UPPER_DOC_TYPES = [
+    'BẢNG PHỤ LỤC SỐ LIỆU', 'BẢN TỰ KIỂM ĐIỂM', 'PHIẾU LẤY Ý KIẾN', 'PHIẾU BIỂU QUYẾT',
+    'PHIẾU GIỚI THIỆU', 'PHỤ LỤC SỐ LIỆU', 'GỢI Ý THẢO LUẬN', 'TRÍCH BIÊN BẢN',
+    'BẢN KIỂM ĐIỂM', 'BẢN KÊ KHAI', 'BẢNG TỔNG HỢP', 'BẢNG THỐNG KÊ', 'PHIẾU BẦU CỬ',
+    'GIẤY XÁC NHẬN', 'GIẤY GIỚI THIỆU', 'GIẤY CHỨNG NHẬN', 'BÀI PHÁT BIỂU',
+    'NGHỊ QUYẾT', 'QUYẾT ĐỊNH', 'KẾT LUẬN', 'THÔNG BÁO', 'KẾ HOẠCH', 'CHƯƠNG TRÌNH',
+    'HƯỚNG DẪN', 'QUY CHẾ', 'QUY ĐỊNH', 'CHỈ THỊ', 'BÁO CÁO', 'TỜ TRÌNH', 'BIÊN BẢN',
+    'GIẤY MỜI', 'THƯ MỜI', 'DANH SÁCH', 'THỐNG KÊ', 'ĐỀ ÁN', 'PHƯƠNG ÁN', 'DIỄN VĂN',
+    'NỘI QUY', 'HỒ SƠ',
+]
+
+_MLVB_KEEP_UPPER_WORDS = {
+    'BCH', 'BTV', 'BTT', 'BTC', 'BTG', 'BDV', 'BNC', 'BCĐ', 'BQL', 'BBT', 'BCT',
+    'UBKT', 'UBND', 'HĐND', 'HĐTV', 'HĐQT', 'MTTQ', 'TNCS', 'CSĐ', 'TCCSĐ',
+    'ĐUK', 'ĐUKDN', 'ĐBKDN', 'ĐUKKT', 'ĐBKKT', 'ĐB', 'ĐU', 'ĐN', 'ĐV', 'ĐBBP', 'ĐCSVN', 'ĐCS',
+    'TW', 'TU', 'VP', 'VPTU', 'BTCTU', 'BTGTU', 'UBKTTU', 'BDVTU', 'BNCTU', 'BTCĐUK', 'UBKTĐUK',
+    'UVBCH', 'UVBTV', 'TUV', 'KCN', 'KCX', 'KKT', 'QCDC', 'CCB', 'CĐ', 'CĐCS', 'ĐTN',
+    'TNHH', 'MTV', 'CP', 'CTCP', 'TMCP', 'NHNN', 'PTNT', 'NHCT', 'NHĐT', 'NHNT', 'BIDV', 'VCB', 'ACB', 'MB', 'SHB', 'TPB',
+    'VNPT', 'EVN', 'IDICO', 'D2D', 'SZC', 'SZL', 'SZB', 'VRG', 'GVR', 'BOT', 'CTI', 'TKG', 'THACO', 'BIBICA',
+    'DONA', 'DONAFOODS', 'SONADEZI', 'AJINOMOTO', 'TAE', 'KWANG', 'VINA', 'LILAMA',
+    'HCSN', 'TSCĐ', 'VRTMH', 'XDCB', 'SXKD', 'KTXH', 'QPAN', 'ANQP', 'ATTP', 'PCCC',
+    'CNH', 'HĐH', 'CNTT', 'KHCN', 'GPMB', 'BHYT', 'BHXH', 'BHTN', 'TMDV', 'DDCN', 'VLXD', 'XLNT', 'MTĐT', 'GTVT',
+    'TH', 'THCS', 'THPT', 'ĐH', 'TP', 'TX', 'TT', 'CN', 'NV', 'CB', 'CC', 'VC', 'NLĐ',
+    'TWĐ', 'BCHTW', 'BCHĐB', 'BTVĐU', 'BTTĐU', 'TTĐU', 'TTĐUK',
+    'CĐVN', 'LĐLĐ', 'HPN', 'HND', 'HCM', 'VN', 'XHCN', 'CHXHCN', 'CHXHCNVN',
+}
+
+_VI_ARCHIVAL_PROPER_PHRASES = [
+    (r'\bđảng\s+cộng\s+sản\s+việt\s+nam\b', 'Đảng Cộng sản Việt Nam'),
+    (r'\bban\s+chấp\s+hành\s+trung\s+ương\b', 'Ban Chấp hành Trung ương'),
+    (r'\bban\s+chấp\s+hành\b', 'Ban Chấp hành'),
+    (r'\bban\s+thường\s+vụ\b', 'Ban Thường vụ'),
+    (r'\bban\s+thường\s+trực\b', 'Ban Thường trực'),
+    (r'\bthường\s+vụ\s+đảng\s+[uủ][yỷ]\b', 'Thường vụ Đảng ủy'),
+    (r'\bthường\s+trực\s+đảng\s+[uủ][yỷ]\b', 'Thường trực Đảng ủy'),
+    (r'\bthường\s+trực\s+tỉnh\s+[uủ][yỷ]\b', 'Thường trực Tỉnh ủy'),
+    (r'\bthường\s+trực\s+vụ\b', 'Thường trực vụ'),
+    (r'\bthường\s+trực\b', 'Thường trực'),
+    (r'\bban\s+tổ\s+chức\b', 'Ban Tổ chức'),
+    (r'\bban\s+tuyên\s+giáo\b', 'Ban Tuyên giáo'),
+    (r'\bban\s+dân\s+vận\b', 'Ban Dân vận'),
+    (r'\bban\s+nội\s+chính\b', 'Ban Nội chính'),
+    (r'\bban\s+chỉ\s+đạo\b', 'Ban Chỉ đạo'),
+    (r'\bban\s+quản\s+lý\b', 'Ban Quản lý'),
+    (r'\bban\s+bí\s+thư\b', 'Ban Bí thư'),
+    (r'\bbộ\s+chính\s+trị\b', 'Bộ Chính trị'),
+    (r'\b[uủ][yỷ]\s+ban\s+kiểm\s+tra\b', 'Ủy ban Kiểm tra'),
+    (r'\b[uủ][yỷ]\s+ban\s+nhân\s+dân\b', 'Ủy ban nhân dân'),
+    (r'\bhội\s+đồng\s+nhân\s+dân\b', 'Hội đồng nhân dân'),
+    (r'\bhội\s+đồng\s+lương\b', 'Hội đồng lương'),
+    (r'\bhội\s+đồng\s+thi\b', 'Hội đồng thi'),
+    (r'\bhội\s+đồng\b', 'Hội đồng'),
+    (r'\bmặt\s+trận\s+tổ\s+quốc\b', 'Mặt trận Tổ quốc'),
+    (r'\bđảng\s+bộ\s+khối\s+doanh\s+nghiệp\b', 'Đảng bộ Khối Doanh nghiệp'),
+    (r'\bđảng\s+[uủ][yỷ]\s+khối\s+doanh\s+nghiệp\b', 'Đảng ủy Khối Doanh nghiệp'),
+    (r'\bđảng\s+bộ\s+khối\s+kinh\s+tế\b', 'Đảng bộ Khối Kinh tế'),
+    (r'\bđảng\s+[uủ][yỷ]\s+khối\s+kinh\s+tế\b', 'Đảng ủy Khối Kinh tế'),
+    (r'\bđảng\s+bộ\s+khối\b', 'Đảng bộ Khối'),
+    (r'\bđảng\s+[uủ][yỷ]\s+khối\b', 'Đảng ủy Khối'),
+    (r'\bđảng\s+bộ\s+tỉnh\b', 'Đảng bộ tỉnh'),
+    (r'\bđảng\s+[uủ][yỷ]\b', 'Đảng ủy'),
+    (r'\bđảng\s+bộ\b', 'Đảng bộ'),
+    (r'\btỉnh\s+[uủ][yỷ]\b', 'Tỉnh ủy'),
+    (r'\bthành\s+[uủ][yỷ]\b', 'Thành ủy'),
+    (r'\bhuyện\s+[uủ][yỷ]\b', 'Huyện ủy'),
+    (r'\bthị\s+[uủ][yỷ]\b', 'Thị ủy'),
+    (r'\btrung\s+ương\b', 'Trung ương'),
+    (r'\bvăn\s+phòng\b', 'Văn phòng'),
+    (r'\bchính\s+phủ\b', 'Chính phủ'),
+    (r'\bquốc\s+hội\b', 'Quốc hội'),
+    (r'\bnhà\s+nước\b', 'Nhà nước'),
+    (r'\bchi\s+bộ\b', 'Chi bộ'),
+    (r'\bđoàn\s+kiểm\s+tra\b', 'Đoàn kiểm tra'),
+    (r'\bđoàn\s+giám\s+sát\b', 'Đoàn giám sát'),
+    (r'\bđoàn\s+chủ\s+tịch\b', 'Đoàn Chủ tịch'),
+    (r'\bđoàn\s+thư\s+ký\b', 'Đoàn Thư ký'),
+    (r'\bđoàn\s+khối\b', 'Đoàn Khối'),
+    (r'\bđoàn\s+thanh\s+niên\b', 'Đoàn Thanh niên'),
+    (r'\btỉnh\s+đoàn\b', 'Tỉnh đoàn'),
+    (r'\bhội\s+cựu\s+chiến\s+binh\b', 'Hội Cựu chiến binh'),
+    (r'\bcông\s+đoàn\b', 'Công đoàn'),
+    (r'\bliên\s+đoàn\s+lao\s+động\b', 'Liên đoàn Lao động'),
+    (r'\btổ\s+kiểm\s+phiếu\b', 'Tổ kiểm phiếu'),
+    (r'\btổ\s+thẩm\s+tra\b', 'Tổ thẩm tra'),
+    (r'\btổ\s+công\s+tác\b', 'Tổ công tác'),
+    (r'\btiểu\s+ban\b', 'Tiểu ban'),
+    (r'\bđại\s+hội\s+đại\s+biểu\b', 'Đại hội đại biểu'),
+    (r'\bđại\s+hội\s+đảng\b', 'Đại hội Đảng'),
+    (r'\bđại\s+hội\b', 'Đại hội'),
+    (r'\bhội\s+nghị\s+cán\s+bộ\s+chủ\s+chốt\b', 'Hội nghị Cán bộ chủ chốt'),
+    (r'\bhội\s+nghị\b', 'Hội nghị'),
+    (r'\bnghị\s+quyết\b', 'Nghị quyết'),
+    (r'\bchỉ\s+thị\b', 'Chỉ thị'),
+    (r'\bđiều\s+lệ\s+đảng\b', 'Điều lệ Đảng'),
+    (r'\btờ\s+trình\b', 'Tờ trình'),
+    (r'\bphó\s+bí\s+thư\b', 'Phó Bí thư'),
+    (r'\bbí\s+thư\b', 'Bí thư'),
+    (r'\bphó\s+chủ\s+tịch\b', 'Phó Chủ tịch'),
+    (r'\bchủ\s+tịch\b', 'Chủ tịch'),
+    (r'\bphó\s+chủ\s+nhiệm\b', 'Phó Chủ nhiệm'),
+    (r'\bchủ\s+nhiệm\b', 'Chủ nhiệm'),
+    (r'\b[uủ][yỷ]\s+viên\b', 'Ủy viên'),
+    (r'\bphó\s+trưởng\s+ban\b', 'Phó Trưởng ban'),
+    (r'\btrưởng\s+ban\b', 'Trưởng ban'),
+    (r'\bphó\s+chánh\s+văn\s+phòng\b', 'Phó Chánh Văn phòng'),
+    (r'\bchánh\s+văn\s+phòng\b', 'Chánh Văn phòng'),
+    (r'\bphó\s+tổng\s+giám\s+đốc\b', 'Phó Tổng Giám đốc'),
+    (r'\btổng\s+giám\s+đốc\b', 'Tổng Giám đốc'),
+    (r'\bphó\s+giám\s+đốc\b', 'Phó Giám đốc'),
+    (r'\bgiám\s+đốc\b', 'Giám đốc'),
+    (r'\bchiến\s+sĩ\s+thi\s+đua\b', 'Chiến sĩ thi đua'),
+    (r'\bhuân\s+chương\s+lao\s+động\b', 'Huân chương Lao động'),
+    (r'\bđồng\s+nai\b', 'Đồng Nai'),
+    (r'\bbiên\s+h[òo][aà]\b', 'Biên Hòa'),
+    (r'\blong\s+thành\b', 'Long Thành'),
+    (r'\blong\s+khánh\b', 'Long Khánh'),
+    (r'\bnhơn\s+trạch\b', 'Nhơn Trạch'),
+    (r'\btrảng\s+bom\b', 'Trảng Bom'),
+    (r'\bvĩnh\s+cửu\b', 'Vĩnh Cửu'),
+    (r'\bthống\s+nhất\b', 'Thống Nhất'),
+    (r'\bcẩm\s+mỹ\b', 'Cẩm Mỹ'),
+    (r'\bxuân\s+lộc\b', 'Xuân Lộc'),
+    (r'\bđịnh\s+quán\b', 'Định Quán'),
+    (r'\btân\s+phú\b', 'Tân Phú'),
+    (r'\bviệt\s+nam\b', 'Việt Nam'),
+    (r'\bhồ\s+chí\s+minh\b', 'Hồ Chí Minh'),
+    (r'\btổng\s+công\s+ty\b', 'Tổng Công ty'),
+    (r'\bcông\s+ty\b', 'Công ty'),
+    (r'\bngân\s+hàng\b', 'Ngân hàng'),
+    (r'\bnhà\s+máy\b', 'Nhà máy'),
+    (r'\bbưu\s+điện\b', 'Bưu điện'),
+    (r'\bviễn\s+thông\b', 'Viễn thông'),
+    (r'\bđiện\s+lực\b', 'Điện lực'),
+    (r'\bxăng\s+dầu\b', 'Xăng dầu'),
+    (r'\bcấp\s+nước\b', 'Cấp nước'),
+    (r'\btín\s+nghĩa\b', 'Tín Nghĩa'),
+    (r'\bđồng\s+tiến\b', 'Đồng Tiến'),
+    (r'\btân\s+mai\b', 'Tân Mai'),
+    (r'\bđinh\s+thuận\b', 'Đinh Thuận'),
+    (r'\bcường\s+thuận\b', 'Cường Thuận'),
+    (r'\btrường\s+hải\b', 'Trường Hải'),
+    (r'\bphú\s+cường\b', 'Phú Cường'),
+    (r'\bhóa\s+an\b', 'Hóa An'),
+    (r'\bbảo\s+việt\b', 'Bảo Việt'),
+    (r'\btiên\s+triết\b', 'Tiên Triết'),
+    (r'\bviệt\s+thành\b', 'Việt Thành'),
+    (r'\bcông\s+thương\b', 'Công thương'),
+    (r'\bxây\s+dựng\s+đảng\b', 'xây dựng Đảng'),
+    (r'\bkết\s+nạp\s+đảng(?!\s+viên\b)', 'kết nạp Đảng'),
+    (r'\bchuyển\s+đảng\b', 'chuyển Đảng'),
+    (r'\bcủa\s+đảng\b', 'của Đảng'),
+    (r'\btổ\s+chức\s+đảng\b', 'tổ chức Đảng'),
+    (r'\bchi,\s*Đảng\s+bộ\b', 'chi, đảng bộ'),
+    (r'\btổ\s+chức\s+cơ\s+sở\s+đảng\b', 'tổ chức cơ sở đảng'),
+    (r'\bcác\s+cấp\s+Ủy\s+viên\b', 'các cấp ủy viên'),
+    (r'\bcấp\s+Ủy\s+viên\b', 'cấp ủy viên'),
+    (r'\bĐảng\s+bộ\s+cơ\s+sở\b', 'đảng bộ cơ sở'),
+]
+
+_MLVB_ROMAN_CTX_RE = re.compile(
+    r'(?i)\b(khóa|khoá|lần\s+thứ|quý|quí|phần|mục|chương|đợt|bước|hạng|kỳ|nhiệm\s+kỳ|tổ|đoàn|loại)\s+(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx)\b'
+)
+_MLVB_EMBED_CODE_RE = re.compile(r'\b(\d+[a-z]?-)([a-zđ]{1,4})/([a-zđ0-9\-]{2,15})\b', re.IGNORECASE)
+_MLVB_DOC_TYPES_SORTED = sorted(_MLVB_DOC_TYPES, key=len, reverse=True)
+_MLVB_DOC_TYPE_UPPER_RE = re.compile(
+    r'^(' + '|'.join(re.escape(dt) for dt in _MLVB_DOC_TYPES_SORTED) + r')(?=$|[\s:,;(\-–—/])'
+)
+_MLVB_LOWER_DOC_TYPES_SORTED = sorted(_MLVB_LOWER_TO_UPPER_DOC_TYPES, key=len, reverse=True)
+_MLVB_DOC_TYPE_ANYCASE_RE = re.compile(
+    r'^(' + '|'.join(re.escape(dt) for dt in _MLVB_LOWER_DOC_TYPES_SORTED) + r')(?=$|[\s:,;(])',
+    re.IGNORECASE,
+)
+_VI_SURNAME_PREFIX_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ])(đồng\s+chí|quần\s+chúng|đ/c|ông|bà)(\s+)'
+    r'((?:nguyễn|trần|lê|phạm|hoàng|huỳnh|phan|vũ|võ|đặng|bùi|đỗ|hồ|ngô|dương|lý|đinh|trương|đoàn|lâm|trịnh|mai|đào|vương|tăng|tô|châu|tạ|cao|lưu|thái|hà|hàn|phùng|quách|la|từ|bạch|diệp|giang|kiều|lục|mạc|ninh|thạch|thân|tiêu|tống|triệu|hứa|lương)'
+    r'(?:\s+[a-zà-ỹ]{2,}){1,3})\b'
+)
+_VI_NAME_STOP_WORDS = {
+    'và', 'của', 'tại', 'về', 'thuộc', 'năm', 'ngày', 'tháng', 'giữ', 'được', 'bị',
+    'có', 'là', 'tham', 'đảng', 'chi', 'phó', 'bí', 'chủ', 'trưởng', 'giám', 'nhân', 'cán', 'công',
+}
+
+
+def _vi_letter_stats(s):
+    ls = [c for c in s if c.isalpha()]
+    if not ls:
+        return 0, 0, 0.0
+    ups = sum(1 for c in ls if c.isupper())
+    return len(ls), ups, ups / len(ls)
+
+
+def _decapitalize_vi_archival_segment(seg):
+    """Convert an ALL-CAPS Vietnamese archival segment to clean sentence/archival case."""
+    if not seg or not seg.strip():
+        return seg
+    m_pad = re.match(r'^(\s*)(.*?)(\s*)$', seg, re.S)
+    lead_ws, core, trail_ws = m_pad.group(1), m_pad.group(2), m_pad.group(3)
+    out = core.lower()
+    for pat, rep in _VI_ARCHIVAL_PROPER_PHRASES:
+        out = re.sub(pat, rep, out, flags=re.IGNORECASE)
+    out = _MLVB_ROMAN_CTX_RE.sub(lambda m: f'{m.group(1)} {m.group(2).upper()}', out)
+    out = _MLVB_EMBED_CODE_RE.sub(lambda m: f'{m.group(1).upper()}{m.group(2).upper()}/{m.group(3).upper()}', out)
+
+    def _restore_acronym(m):
+        tok = m.group(0)
+        up = tok.upper()
+        if up in _MLVB_KEEP_UPPER_WORDS:
+            return up
+        if '-' in tok or '/' in tok or '&' in tok:
+            parts = re.split(r'([\-/&])', tok)
+            if all((p in '-/&' or p.upper() in _MLVB_KEEP_UPPER_WORDS) for p in parts if p):
+                return ''.join(p if p in '-/&' else p.upper() for p in parts)
+        return tok
+
+    out = re.sub(r'[A-Za-zÀ-ỹ0-9]+(?:[\-/&][A-Za-zÀ-ỹ0-9]+)*', _restore_acronym, out)
+
+    def _cap_person_name(m):
+        prefix, sp, name_str = m.group(1), m.group(2), m.group(3)
+        words = name_str.split(' ')
+        out_w = []
+        stopped = False
+        for idx_w, w in enumerate(words):
+            if idx_w > 0 and (stopped or w.lower() in _VI_NAME_STOP_WORDS):
+                stopped = True
+                out_w.append(w)
+            else:
+                out_w.append(w[0].upper() + w[1:] if w else w)
+        return prefix + sp + ' '.join(out_w)
+
+    out = _VI_SURNAME_PREFIX_RE.sub(_cap_person_name, out)
+    out = re.sub(r'(?i)\bcác\s+chi,\s*đảng\s+bộ\s+cơ\s+sở\b', 'các chi, đảng bộ cơ sở', out)
+    out = re.sub(r'\bV/V\b', 'V/v', out)
+    out = re.sub(r'\bv/v\b', 'v/v', out)
+    out = re.sub(r'\bĐ/C\b', 'đ/c', out)
+    return lead_ws + out + trail_ws
+
+
+def _split_top_parens(text):
+    res = []
+    pos = 0
+    for m in re.finditer(r'\([^()]*\)', text):
+        if m.start() > pos:
+            res.append((False, text[pos:m.start()]))
+        res.append((True, m.group(0)))
+        pos = m.end()
+    if pos < len(text):
+        res.append((False, text[pos:]))
+    return res
+
+
+def _normalize_mlvb_trich_yeu(raw_val, so_ky_hieu=''):
+    """
+    Normalize MLVB column 4 (Tên loại và trích yếu):
+    - Keeps canonical leading document type UPPERCASE (BÁO CÁO, BIÊN BẢN, DANH SÁCH, PHIẾU BẦU CỬ, ...).
+    - Converts ALL-CAPS bodies & over-long ALL-CAPS header prefixes (e.g. KẾT LUẬN CỦA BAN THƯỜNG VỤ ĐẢNG ỦY KHỐI ...)
+      into clean Vietnamese archival sentence case while preserving acronyms, Roman numerals, and mixed-case tails/names.
+    - Uppercases lowercase/Title-Case leading doc types (Giấy mời:, Chương trình...) ONLY when not a Công văn (-CV/).
+    """
+    s = unicodedata.normalize('NFC', str(raw_val or '')).strip()
+    if not s:
+        return s
+    s = strip_vi_break_chars(s)
+    is_cong_van = bool(re.search(r'(?i)-CV[/\-]', strip_vi_break_chars(str(so_ky_hieu or ''))))
+
+    m_dt = _MLVB_DOC_TYPE_UPPER_RE.match(s)
+    doc_type = ''
+    rest = s
+    if m_dt:
+        doc_type = m_dt.group(1)
+        rest = s[m_dt.end():]
+    elif not is_cong_van:
+        m_low = _MLVB_DOC_TYPE_ANYCASE_RE.match(s)
+        if m_low:
+            matched = m_low.group(1)
+            if matched != matched.upper():
+                doc_type = matched.upper()
+                rest = s[m_low.end():]
+
+    if doc_type:
+        if not rest.strip():
+            return doc_type
+        chunks = _split_top_parens(rest)
+        non_paren = ''.join(ch for is_p, ch in chunks if not is_p)
+        np_n, _, np_ratio = _vi_letter_stats(non_paren)
+
+        if np_n >= 4 and np_ratio >= 0.72:
+            new_chunks = []
+            for is_p, ch in chunks:
+                if is_p:
+                    pn, _, pr = _vi_letter_stats(ch)
+                    if pn >= 3 and pr >= 0.85:
+                        new_chunks.append('(' + _decapitalize_vi_archival_segment(ch[1:-1]) + ')')
+                    else:
+                        new_chunks.append(ch)
+                else:
+                    m_tail_mc = re.search(r'(\s*[-–]\s*)([A-ZÀ-Ỹ][a-zà-ỹ]+(?:\s+[A-ZÀ-Ỹ][a-zà-ỹ]+)+)\s*$', ch)
+                    if m_tail_mc:
+                        head_part = ch[:m_tail_mc.start()]
+                        tail_part = ch[m_tail_mc.start():]
+                        new_chunks.append(_decapitalize_vi_archival_segment(head_part) + tail_part)
+                    else:
+                        new_chunks.append(_decapitalize_vi_archival_segment(ch))
+            return doc_type + ''.join(new_chunks)
+
+        m_lead_ws = re.match(r'^(\s*)', rest)
+        lead_ws = m_lead_ws.group(1)
+        body_after_ws = rest[len(lead_ws):]
+        tokens = re.split(r'(\s+)', body_after_ws)
+        up_tok_end = 0
+        up_words = []
+        non_acronym_up_words = 0
+        for i, tok in enumerate(tokens):
+            if not tok or tok.isspace():
+                continue
+            if tok.startswith('('):
+                break
+            core_w = re.sub(r'^[\(\[\{"\'.,;:/\-–—]+|[\)\]\}"\'.,;:/\-–—]+$', '', tok)
+            wn, _, wr = _vi_letter_stats(core_w)
+            if wn == 0:
+                if up_words:
+                    up_tok_end = i + 1
+                    continue
+                break
+            if wr == 1.0:
+                if not up_words and wn == 1:
+                    break
+                up_words.append(core_w)
+                if core_w.upper() not in _MLVB_KEEP_UPPER_WORDS:
+                    non_acronym_up_words += 1
+                up_tok_end = i + 1
+            else:
+                break
+        if len(up_words) >= 2 and non_acronym_up_words >= 1:
+            up_prefix = ''.join(tokens[:up_tok_end])
+            tail = ''.join(tokens[up_tok_end:])
+            norm_prefix = _decapitalize_vi_archival_segment(up_prefix)
+            tail = re.sub(r'^(\s+)(Năm|Ngày|Từ)\b', lambda m: m.group(1) + m.group(2).lower(), tail)
+            tail = re.sub(r'^(\s+)Kiểm điểm\b', r'\1kiểm điểm', tail)
+            return doc_type + lead_ws + norm_prefix + tail
+        return doc_type + rest
+
+    # Fallback: entire cell is ALL-CAPS without a recognized leading doc type
+    chunks = _split_top_parens(s)
+    non_paren = ''.join(ch for is_p, ch in chunks if not is_p)
+    np_n, _, np_ratio = _vi_letter_stats(non_paren)
+    if np_n >= 12 and np_ratio >= 0.85:
+        new_chunks = []
+        for is_p, ch in chunks:
+            if is_p:
+                pn, _, pr = _vi_letter_stats(ch)
+                if pn >= 3 and pr >= 0.85:
+                    new_chunks.append('(' + _decapitalize_vi_archival_segment(ch[1:-1]) + ')')
+                else:
+                    new_chunks.append(ch)
+            else:
+                new_chunks.append(_decapitalize_vi_archival_segment(ch))
+        res = ''.join(new_chunks)
+        return (res[0].upper() + res[1:]) if res else res
+
+    return s
+
+
+def _normalize_mlvb_meta_case(raw_val, col_key=''):
+    """Normalize ALL-CAPS Độ mật (MẬT -> Mật) and ALL-CAPS Ghi chú (KHÔNG MỘC,CHỮ KÝ -> Không mộc, chữ ký)."""
+    s = unicodedata.normalize('NFC', str(raw_val or '')).strip()
+    if not s:
+        return s
+    if col_key == 'do_mat':
+        low = s.lower()
+        if low == 'mật':
+            return 'Mật'
+        if low == 'tối mật':
+            return 'Tối mật'
+        if low == 'tuyệt mật':
+            return 'Tuyệt mật'
+        return s
+    if col_key == 'ghi_chu':
+        n, _, r = _vi_letter_stats(s)
+        if n >= 4 and r >= 0.85:
+            low = re.sub(r'\s*,\s*', ', ', s.lower())
+            return low[0].upper() + low[1:] if low else low
+    return s
+
+
 def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, total_w):
     """Populate a cloned MLVB <w:tbl> with header, (1..N) index subheader, and normalized rows."""
     columns = data.get('columns') or default_columns
@@ -1852,6 +2333,7 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
     for r in kept_rows:
         stt_idx += 1
         vals = []
+        raw_skh = str(r.get('so_ky_hieu', '')).strip()
         for col in columns:
             k = col['key']
             if col.get('is_stt'):
@@ -1860,6 +2342,8 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
             v = str(r.get(k, '')).strip()
             if k == 'so_ky_hieu' and len(v) >= 1 and v[0].isdigit() and (len(v) == 1 or v[1] in '-/ '):
                 v = '0' + v
+            elif k == 'trich_yeu':
+                v = _normalize_mlvb_trich_yeu(v, raw_skh)
             elif k == 'so_trang' and v.isdigit() and int(v) > 0:
                 v = f'{int(v):02d}'
             elif k == 'tac_gia':
@@ -1868,6 +2352,8 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
                 if norm_tg and norm_tg != '//':
                     prev_tg = norm_tg
                 v = disp
+            elif k in ('do_mat', 'ghi_chu'):
+                v = _normalize_mlvb_meta_case(v, k)
             elif k == 'ban_chinh_sao':
                 disp = '//' if (use_ditto and prev_ban and v and v == prev_ban) else v
                 if v and v != '//':

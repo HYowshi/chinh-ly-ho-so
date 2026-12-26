@@ -9243,6 +9243,14 @@ function buildCleanPrintClone(mold = currentMold) {
       div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, true);
     } else if (k === 'tac_gia') {
       div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, false, true);
+    } else if (k === 'trich_yeu' && mold === 'mlvb') {
+      const trEl = el.closest('tr');
+      const skhEl = trEl ? trEl.querySelector('[data-k="so_ky_hieu"]') : null;
+      const rowSkh = skhEl ? (skhEl.value ?? skhEl.textContent ?? '') : '';
+      const normTy = normalizeMlvbTrichYeu(rawVal, rowSkh);
+      div.innerHTML = formatSafeAgencyCodeHtml(protectVietnameseTextBreaks(normTy), false);
+    } else if ((k === 'do_mat' || k === 'ghi_chu') && mold === 'mlvb') {
+      div.textContent = normalizeMlvbMetaCase(rawVal, k);
     } else if (PROTECT_BREAK_KEYS.has(k)) {
       div.innerHTML = formatSafeAgencyCodeHtml(protectVietnameseTextBreaks(rawVal), false);
     } else {
@@ -10062,6 +10070,398 @@ function normalizeMlvbAuthor(rawVal) {
   return out;
 }
 
+// =============================================================================
+// MLVB COLUMN 4 (Tên loại và trích yếu) & META CASING NORMALIZER (1:1 with backend)
+// =============================================================================
+const _MLVB_DOC_TYPES = [
+  'BẢNG PHỤ LỤC SỐ LIỆU', 'BẢN TỰ KIỂM ĐIỂM', 'PHIẾU LẤY Ý KIẾN', 'PHIẾU BIỂU QUYẾT',
+  'PHIẾU GIỚI THIỆU', 'PHIẾU TÍN NHIỆM', 'PHỤ LỤC SỐ LIỆU', 'GỢI Ý THẢO LUẬN',
+  'BẢNG TỰ CHẤM ĐIỂM', 'DANH MỤC TÀI LIỆU', 'SƠ YẾU LÝ LỊCH', 'TRÍCH BIÊN BẢN',
+  'BẢN KIỂM ĐIỂM', 'BẢN KÊ KHAI', 'BẢN CAM KẾT', 'BẢN NHẬN XÉT', 'BẢN ĐÁNH GIÁ',
+  'BẢN TỔNG HỢP', 'BẢN THỐNG KÊ', 'BẢN GIẢI TRÌNH', 'BẢN ĐĂNG KÝ', 'BẢNG TỔNG HỢP',
+  'BẢNG THỐNG KÊ', 'BẢNG PHỤ LỤC', 'BẢNG CHẤM ĐIỂM', 'BẢNG ĐÁNH GIÁ', 'BẢNG PHÂN CÔNG',
+  'BẢNG KÊ KHAI', 'PHIẾU BẦU CỬ', 'PHIẾU ĐÁNH GIÁ', 'PHIẾU NHẬN XÉT', 'PHIẾU ĐĂNG KÝ',
+  'PHIẾU BÁO CÁO', 'GIẤY XÁC NHẬN', 'GIẤY GIỚI THIỆU', 'GIẤY CHỨNG NHẬN', 'GIẤY TRIỆU TẬP',
+  'GIẤY ĐỀ NGHỊ', 'GIẤY ĐI ĐƯỜNG', 'BÀI PHÁT BIỂU', 'BÁO CÁO NHANH', 'THƯ CHÚC MỪNG',
+  'THƯ CẢM ƠN', 'BIÊN BẢN BẦU CỬ', 'ĐƠN ĐỀ NGHỊ', 'NGHỊ QUYẾT', 'QUYẾT ĐỊNH', 'QUYẾT NGHỊ',
+  'KẾT LUẬN', 'THÔNG BÁO', 'KẾ HOẠCH', 'CHƯƠNG TRÌNH', 'HƯỚNG DẪN', 'QUY CHẾ', 'QUI CHẾ',
+  'QUY ĐỊNH', 'CÔNG VĂN', 'CHỈ THỊ', 'BÁO CÁO', 'TỜ TRÌNH', 'BIÊN BẢN', 'GIẤY MỜI',
+  'GIẤY BÁO', 'THƯ MỜI', 'DANH SÁCH', 'DANH MỤC', 'THỐNG KÊ', 'TÀI LIỆU', 'PHỤ LỤC',
+  'ĐỀ ÁN', 'PHƯƠNG ÁN', 'DIỄN VĂN', 'THAM LUẬN', 'NỘI QUY', 'HỒ SƠ', 'TÓM TẮT',
+  'ĐỀ CƯƠNG', 'NHẬN XÉT', 'PHIẾU BẦU', 'BẢN SAO', 'ĐIỆN MẬT', 'CÔNG ĐIỆN', 'THÔNG TRI',
+  'VĂN KIỆN', 'HỘI NGHỊ', 'LÝ LỊCH', 'ĐƠN XIN', 'PHÁT BIỂU', 'SƠ ĐỒ',
+];
+
+const _MLVB_LOWER_TO_UPPER_DOC_TYPES = [
+  'BẢNG PHỤ LỤC SỐ LIỆU', 'BẢN TỰ KIỂM ĐIỂM', 'PHIẾU LẤY Ý KIẾN', 'PHIẾU BIỂU QUYẾT',
+  'PHIẾU GIỚI THIỆU', 'PHỤ LỤC SỐ LIỆU', 'GỢI Ý THẢO LUẬN', 'TRÍCH BIÊN BẢN',
+  'BẢN KIỂM ĐIỂM', 'BẢN KÊ KHAI', 'BẢNG TỔNG HỢP', 'BẢNG THỐNG KÊ', 'PHIẾU BẦU CỬ',
+  'GIẤY XÁC NHẬN', 'GIẤY GIỚI THIỆU', 'GIẤY CHỨNG NHẬN', 'BÀI PHÁT BIỂU',
+  'NGHỊ QUYẾT', 'QUYẾT ĐỊNH', 'KẾT LUẬN', 'THÔNG BÁO', 'KẾ HOẠCH', 'CHƯƠNG TRÌNH',
+  'HƯỚNG DẪN', 'QUY CHẾ', 'QUY ĐỊNH', 'CHỈ THỊ', 'BÁO CÁO', 'TỜ TRÌNH', 'BIÊN BẢN',
+  'GIẤY MỜI', 'THƯ MỜI', 'DANH SÁCH', 'THỐNG KÊ', 'ĐỀ ÁN', 'PHƯƠNG ÁN', 'DIỄN VĂN',
+  'NỘI QUY', 'HỒ SƠ',
+];
+
+const _MLVB_KEEP_UPPER_WORDS = new Set([
+  'BCH', 'BTV', 'BTT', 'BTC', 'BTG', 'BDV', 'BNC', 'BCĐ', 'BQL', 'BBT', 'BCT',
+  'UBKT', 'UBND', 'HĐND', 'HĐTV', 'HĐQT', 'MTTQ', 'TNCS', 'CSĐ', 'TCCSĐ',
+  'ĐUK', 'ĐUKDN', 'ĐBKDN', 'ĐUKKT', 'ĐBKKT', 'ĐB', 'ĐU', 'ĐN', 'ĐV', 'ĐBBP', 'ĐCSVN', 'ĐCS',
+  'TW', 'TU', 'VP', 'VPTU', 'BTCTU', 'BTGTU', 'UBKTTU', 'BDVTU', 'BNCTU', 'BTCĐUK', 'UBKTĐUK',
+  'UVBCH', 'UVBTV', 'TUV', 'KCN', 'KCX', 'KKT', 'QCDC', 'CCB', 'CĐ', 'CĐCS', 'ĐTN',
+  'TNHH', 'MTV', 'CP', 'CTCP', 'TMCP', 'NHNN', 'PTNT', 'NHCT', 'NHĐT', 'NHNT', 'BIDV', 'VCB', 'ACB', 'MB', 'SHB', 'TPB',
+  'VNPT', 'EVN', 'IDICO', 'D2D', 'SZC', 'SZL', 'SZB', 'VRG', 'GVR', 'BOT', 'CTI', 'TKG', 'THACO', 'BIBICA',
+  'DONA', 'DONAFOODS', 'SONADEZI', 'AJINOMOTO', 'TAE', 'KWANG', 'VINA', 'LILAMA',
+  'HCSN', 'TSCĐ', 'VRTMH', 'XDCB', 'SXKD', 'KTXH', 'QPAN', 'ANQP', 'ATTP', 'PCCC',
+  'CNH', 'HĐH', 'CNTT', 'KHCN', 'GPMB', 'BHYT', 'BHXH', 'BHTN', 'TMDV', 'DDCN', 'VLXD', 'XLNT', 'MTĐT', 'GTVT',
+  'TH', 'THCS', 'THPT', 'ĐH', 'TP', 'TX', 'TT', 'CN', 'NV', 'CB', 'CC', 'VC', 'NLĐ',
+  'TWĐ', 'BCHTW', 'BCHĐB', 'BTVĐU', 'BTTĐU', 'TTĐU', 'TTĐUK',
+  'CĐVN', 'LĐLĐ', 'HPN', 'HND', 'HCM', 'VN', 'XHCN', 'CHXHCN', 'CHXHCNVN',
+]);
+
+const _VI_WB_L = '(?<![A-Za-zÀ-ỹ0-9_])';
+const _VI_WB_R = '(?![A-Za-zÀ-ỹ0-9_])';
+const _VI_ARCHIVAL_PROPER_PHRASES = [
+  ['đảng\\s+cộng\\s+sản\\s+việt\\s+nam', 'Đảng Cộng sản Việt Nam'],
+  ['ban\\s+chấp\\s+hành\\s+trung\\s+ương', 'Ban Chấp hành Trung ương'],
+  ['ban\\s+chấp\\s+hành', 'Ban Chấp hành'],
+  ['ban\\s+thường\\s+vụ', 'Ban Thường vụ'],
+  ['ban\\s+thường\\s+trực', 'Ban Thường trực'],
+  ['thường\\s+vụ\\s+đảng\\s+[uủ][yỷ]', 'Thường vụ Đảng ủy'],
+  ['thường\\s+trực\\s+đảng\\s+[uủ][yỷ]', 'Thường trực Đảng ủy'],
+  ['thường\\s+trực\\s+tỉnh\\s+[uủ][yỷ]', 'Thường trực Tỉnh ủy'],
+  ['thường\\s+trực\\s+vụ', 'Thường trực vụ'],
+  ['thường\\s+trực', 'Thường trực'],
+  ['ban\\s+tổ\\s+chức', 'Ban Tổ chức'],
+  ['ban\\s+tuyên\\s+giáo', 'Ban Tuyên giáo'],
+  ['ban\\s+dân\\s+vận', 'Ban Dân vận'],
+  ['ban\\s+nội\\s+chính', 'Ban Nội chính'],
+  ['ban\\s+chỉ\\s+đạo', 'Ban Chỉ đạo'],
+  ['ban\\s+quản\\s+lý', 'Ban Quản lý'],
+  ['ban\\s+bí\\s+thư', 'Ban Bí thư'],
+  ['bộ\\s+chính\\s+trị', 'Bộ Chính trị'],
+  ['[uủ][yỷ]\\s+ban\\s+kiểm\\s+tra', 'Ủy ban Kiểm tra'],
+  ['[uủ][yỷ]\\s+ban\\s+nhân\\s+dân', 'Ủy ban nhân dân'],
+  ['hội\\s+đồng\\s+nhân\\s+dân', 'Hội đồng nhân dân'],
+  ['hội\\s+đồng\\s+lương', 'Hội đồng lương'],
+  ['hội\\s+đồng\\s+thi', 'Hội đồng thi'],
+  ['hội\\s+đồng', 'Hội đồng'],
+  ['mặt\\s+trận\\s+tổ\\s+quốc', 'Mặt trận Tổ quốc'],
+  ['đảng\\s+bộ\\s+khối\\s+doanh\\s+nghiệp', 'Đảng bộ Khối Doanh nghiệp'],
+  ['đảng\\s+[uủ][yỷ]\\s+khối\\s+doanh\\s+nghiệp', 'Đảng ủy Khối Doanh nghiệp'],
+  ['đảng\\s+bộ\\s+khối\\s+kinh\\s+tế', 'Đảng bộ Khối Kinh tế'],
+  ['đảng\\s+[uủ][yỷ]\\s+khối\\s+kinh\\s+tế', 'Đảng ủy Khối Kinh tế'],
+  ['đảng\\s+bộ\\s+khối', 'Đảng bộ Khối'],
+  ['đảng\\s+[uủ][yỷ]\\s+khối', 'Đảng ủy Khối'],
+  ['đảng\\s+bộ\\s+tỉnh', 'Đảng bộ tỉnh'],
+  ['đảng\\s+[uủ][yỷ]', 'Đảng ủy'],
+  ['đảng\\s+bộ', 'Đảng bộ'],
+  ['tỉnh\\s+[uủ][yỷ]', 'Tỉnh ủy'],
+  ['thành\\s+[uủ][yỷ]', 'Thành ủy'],
+  ['huyện\\s+[uủ][yỷ]', 'Huyện ủy'],
+  ['thị\\s+[uủ][yỷ]', 'Thị ủy'],
+  ['trung\\s+ương', 'Trung ương'],
+  ['văn\\s+phòng', 'Văn phòng'],
+  ['chính\\s+phủ', 'Chính phủ'],
+  ['quốc\\s+hội', 'Quốc hội'],
+  ['nhà\\s+nước', 'Nhà nước'],
+  ['chi\\s+bộ', 'Chi bộ'],
+  ['đoàn\\s+kiểm\\s+tra', 'Đoàn kiểm tra'],
+  ['đoàn\\s+giám\\s+sát', 'Đoàn giám sát'],
+  ['đoàn\\s+chủ\\s+tịch', 'Đoàn Chủ tịch'],
+  ['đoàn\\s+thư\\s+ký', 'Đoàn Thư ký'],
+  ['đoàn\\s+khối', 'Đoàn Khối'],
+  ['đoàn\\s+thanh\\s+niên', 'Đoàn Thanh niên'],
+  ['tỉnh\\s+đoàn', 'Tỉnh đoàn'],
+  ['hội\\s+cựu\\s+chiến\\s+binh', 'Hội Cựu chiến binh'],
+  ['công\\s+đoàn', 'Công đoàn'],
+  ['liên\\s+đoàn\\s+lao\\s+động', 'Liên đoàn Lao động'],
+  ['tổ\\s+kiểm\\s+phiếu', 'Tổ kiểm phiếu'],
+  ['tổ\\s+thẩm\\s+tra', 'Tổ thẩm tra'],
+  ['tổ\\s+công\\s+tác', 'Tổ công tác'],
+  ['tiểu\\s+ban', 'Tiểu ban'],
+  ['đại\\s+hội\\s+đại\\s+biểu', 'Đại hội đại biểu'],
+  ['đại\\s+hội\\s+đảng', 'Đại hội Đảng'],
+  ['đại\\s+hội', 'Đại hội'],
+  ['hội\\s+nghị\\s+cán\\s+bộ\\s+chủ\\s+chốt', 'Hội nghị Cán bộ chủ chốt'],
+  ['hội\\s+nghị', 'Hội nghị'],
+  ['nghị\\s+quyết', 'Nghị quyết'],
+  ['chỉ\\s+thị', 'Chỉ thị'],
+  ['điều\\s+lệ\\s+đảng', 'Điều lệ Đảng'],
+  ['tờ\\s+trình', 'Tờ trình'],
+  ['phó\\s+bí\\s+thư', 'Phó Bí thư'],
+  ['bí\\s+thư', 'Bí thư'],
+  ['phó\\s+chủ\\s+tịch', 'Phó Chủ tịch'],
+  ['chủ\\s+tịch', 'Chủ tịch'],
+  ['phó\\s+chủ\\s+nhiệm', 'Phó Chủ nhiệm'],
+  ['chủ\\s+nhiệm', 'Chủ nhiệm'],
+  ['[uủ][yỷ]\\s+viên', 'Ủy viên'],
+  ['phó\\s+trưởng\\s+ban', 'Phó Trưởng ban'],
+  ['trưởng\\s+ban', 'Trưởng ban'],
+  ['phó\\s+chánh\\s+văn\\s+phòng', 'Phó Chánh Văn phòng'],
+  ['chánh\\s+văn\\s+phòng', 'Chánh Văn phòng'],
+  ['phó\\s+tổng\\s+giám\\s+đốc', 'Phó Tổng Giám đốc'],
+  ['tổng\\s+giám\\s+đốc', 'Tổng Giám đốc'],
+  ['phó\\s+giám\\s+đốc', 'Phó Giám đốc'],
+  ['giám\\s+đốc', 'Giám đốc'],
+  ['chiến\\s+sĩ\\s+thi\\s+đua', 'Chiến sĩ thi đua'],
+  ['huân\\s+chương\\s+lao\\s+động', 'Huân chương Lao động'],
+  ['đồng\\s+nai', 'Đồng Nai'],
+  ['biên\\s+h[òo][aà]', 'Biên Hòa'],
+  ['long\\s+thành', 'Long Thành'],
+  ['long\\s+khánh', 'Long Khánh'],
+  ['nhơn\\s+trạch', 'Nhơn Trạch'],
+  ['trảng\\s+bom', 'Trảng Bom'],
+  ['vĩnh\\s+cửu', 'Vĩnh Cửu'],
+  ['thống\\s+nhất', 'Thống Nhất'],
+  ['cẩm\\s+mỹ', 'Cẩm Mỹ'],
+  ['xuân\\s+lộc', 'Xuân Lộc'],
+  ['định\\s+quán', 'Định Quán'],
+  ['tân\\s+phú', 'Tân Phú'],
+  ['việt\\s+nam', 'Việt Nam'],
+  ['hồ\\s+chí\\s+minh', 'Hồ Chí Minh'],
+  ['tổng\\s+công\\s+ty', 'Tổng Công ty'],
+  ['công\\s+ty', 'Công ty'],
+  ['ngân\\s+hàng', 'Ngân hàng'],
+  ['nhà\\s+máy', 'Nhà máy'],
+  ['bưu\\s+điện', 'Bưu điện'],
+  ['viễn\\s+thông', 'Viễn thông'],
+  ['điện\\s+lực', 'Điện lực'],
+  ['xăng\\s+dầu', 'Xăng dầu'],
+  ['cấp\\s+nước', 'Cấp nước'],
+  ['tín\\s+nghĩa', 'Tín Nghĩa'],
+  ['đồng\\s+tiến', 'Đồng Tiến'],
+  ['tân\\s+mai', 'Tân Mai'],
+  ['đinh\\s+thuận', 'Đinh Thuận'],
+  ['cường\\s+thuận', 'Cường Thuận'],
+  ['trường\\s+hải', 'Trường Hải'],
+  ['phú\\s+cường', 'Phú Cường'],
+  ['hóa\\s+an', 'Hóa An'],
+  ['bảo\\s+việt', 'Bảo Việt'],
+  ['tiên\\s+triết', 'Tiên Triết'],
+  ['việt\\s+thành', 'Việt Thành'],
+  ['công\\s+thương', 'Công thương'],
+  ['xây\\s+dựng\\s+đảng', 'xây dựng Đảng'],
+  ['kết\\s+nạp\\s+đảng(?!\\s+viên(?![A-Za-zÀ-ỹ0-9_]))', 'kết nạp Đảng'],
+  ['chuyển\\s+đảng', 'chuyển Đảng'],
+  ['của\\s+đảng', 'của Đảng'],
+  ['tổ\\s+chức\\s+đảng', 'tổ chức Đảng'],
+  ['chi,\\s*Đảng\\s+bộ', 'chi, đảng bộ'],
+  ['tổ\\s+chức\\s+cơ\\s+sở\\s+đảng', 'tổ chức cơ sở đảng'],
+  ['các\\s+cấp\\s+Ủy\\s+viên', 'các cấp ủy viên'],
+  ['cấp\\s+Ủy\\s+viên', 'cấp ủy viên'],
+  ['Đảng\\s+bộ\\s+cơ\\s+sở', 'đảng bộ cơ sở'],
+].map(([pat, rep]) => [new RegExp(`${_VI_WB_L}${pat}${_VI_WB_R}`, 'gi'), rep]);
+
+const _MLVB_ROMAN_CTX_RE = new RegExp(
+  `${_VI_WB_L}(khóa|khoá|lần\\s+thứ|quý|quí|phần|mục|chương|đợt|bước|hạng|kỳ|nhiệm\\s+kỳ|tổ|đoàn|loại)\\s+(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx)${_VI_WB_R}`,
+  'gi'
+);
+const _MLVB_EMBED_CODE_RE = new RegExp(`${_VI_WB_L}(\\d+[a-z]?-)([a-zđ]{1,4})/([a-zđ0-9\\-]{2,15})${_VI_WB_R}`, 'gi');
+const _MLVB_DOC_TYPE_UPPER_RE = new RegExp(
+  '^(' + [..._MLVB_DOC_TYPES].sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?=$|[\\s:,;(\\-–—/])'
+);
+const _MLVB_DOC_TYPE_ANYCASE_RE = new RegExp(
+  '^(' + [..._MLVB_LOWER_TO_UPPER_DOC_TYPES].sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?=$|[\\s:,;(])',
+  'i'
+);
+const _VI_SURNAME_PREFIX_RE = new RegExp(
+  '(?<![A-Za-zÀ-ỹ])(đồng\\s+chí|quần\\s+chúng|đ/c|ông|bà)(\\s+)' +
+  '((?:nguyễn|trần|lê|phạm|hoàng|huỳnh|phan|vũ|võ|đặng|bùi|đỗ|hồ|ngô|dương|lý|đinh|trương|đoàn|lâm|trịnh|mai|đào|vương|tăng|tô|châu|tạ|cao|lưu|thái|hà|hàn|phùng|quách|la|từ|bạch|diệp|giang|kiều|lục|mạc|ninh|thạch|thân|tiêu|tống|triệu|hứa|lương)' +
+  '(?:\\s+[a-zà-ỹ]{2,}){1,3})(?![A-Za-zÀ-ỹ0-9_])',
+  'g'
+);
+const _VI_NAME_STOP_WORDS = new Set([
+  'và', 'của', 'tại', 'về', 'thuộc', 'năm', 'ngày', 'tháng', 'giữ', 'được', 'bị',
+  'có', 'là', 'tham', 'đảng', 'chi', 'phó', 'bí', 'chủ', 'trưởng', 'giám', 'nhân', 'cán', 'công',
+]);
+
+function _viLetterStats(s) {
+  let n = 0, u = 0;
+  for (const ch of String(s || '')) {
+    if (/\p{L}/u.test(ch)) {
+      n++;
+      if (/\p{Lu}/u.test(ch)) u++;
+    }
+  }
+  return [n, u, n ? u / n : 0];
+}
+
+function _decapitalizeViArchivalSegment(seg) {
+  if (!seg || !seg.trim()) return seg;
+  const mPad = seg.match(/^(\s*)([\s\S]*?)(\s*)$/);
+  const [, leadWs, core, trailWs] = mPad;
+  let out = core.toLowerCase();
+  for (const [re, rep] of _VI_ARCHIVAL_PROPER_PHRASES) {
+    out = out.replace(re, rep);
+  }
+  out = out.replace(_MLVB_ROMAN_CTX_RE, (_, g1, g2) => `${g1} ${g2.toUpperCase()}`);
+  out = out.replace(_MLVB_EMBED_CODE_RE, (_, g1, g2, g3) => `${g1.toUpperCase()}${g2.toUpperCase()}/${g3.toUpperCase()}`);
+  out = out.replace(/[A-Za-zÀ-ỹ0-9]+(?:[\-/&][A-Za-zÀ-ỹ0-9]+)*/g, (tok) => {
+    const up = tok.toUpperCase();
+    if (_MLVB_KEEP_UPPER_WORDS.has(up)) return up;
+    if (/[\-/&]/.test(tok)) {
+      const parts = tok.split(/([\-/&])/);
+      if (parts.every(p => !p || /^[\-/&]$/.test(p) || _MLVB_KEEP_UPPER_WORDS.has(p.toUpperCase()))) {
+        return parts.map(p => (/^[\-/&]$/.test(p) ? p : p.toUpperCase())).join('');
+      }
+    }
+    return tok;
+  });
+  out = out.replace(_VI_SURNAME_PREFIX_RE, (_, prefix, sp, nameStr) => {
+    const words = nameStr.split(' ');
+    let stopped = false;
+    const outW = words.map((w, idx) => {
+      if (idx > 0 && (stopped || _VI_NAME_STOP_WORDS.has(w.toLowerCase()))) {
+        stopped = true;
+        return w;
+      }
+      return w ? w[0].toUpperCase() + w.slice(1) : w;
+    });
+    return prefix + sp + outW.join(' ');
+  });
+  out = out
+    .replace(new RegExp(`${_VI_WB_L}các\\s+chi,\\s*đảng\\s+bộ\\s+cơ\\s+sở${_VI_WB_R}`, 'gi'), 'các chi, đảng bộ cơ sở')
+    .replace(new RegExp(`${_VI_WB_L}V/V${_VI_WB_R}`, 'g'), 'V/v')
+    .replace(new RegExp(`${_VI_WB_L}v/v${_VI_WB_R}`, 'g'), 'v/v')
+    .replace(new RegExp(`${_VI_WB_L}Đ/C${_VI_WB_R}`, 'g'), 'đ/c');
+  return leadWs + out + trailWs;
+}
+
+function _splitTopParens(text) {
+  const res = [];
+  let pos = 0;
+  const re = /\([^()]*\)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > pos) res.push([false, text.slice(pos, m.index)]);
+    res.push([true, m[0]]);
+    pos = m.index + m[0].length;
+  }
+  if (pos < text.length) res.push([false, text.slice(pos)]);
+  return res;
+}
+
+function normalizeMlvbTrichYeu(rawVal, soKyHieu = '') {
+  let s = String(rawVal || '').normalize('NFC').trim();
+  if (!s) return s;
+  s = stripBreakProtectChars(s);
+  const isCongVan = /-CV[/\-]/i.test(stripBreakProtectChars(String(soKyHieu || '')));
+
+  let docType = '';
+  let rest = s;
+  const mDt = s.match(_MLVB_DOC_TYPE_UPPER_RE);
+  if (mDt) {
+    docType = mDt[1];
+    rest = s.slice(mDt[0].length);
+  } else if (!isCongVan) {
+    const mLow = s.match(_MLVB_DOC_TYPE_ANYCASE_RE);
+    if (mLow && mLow[1] !== mLow[1].toUpperCase()) {
+      docType = mLow[1].toUpperCase();
+      rest = s.slice(mLow[0].length);
+    }
+  }
+
+  if (docType) {
+    if (!rest.trim()) return docType;
+    const chunks = _splitTopParens(rest);
+    const nonParen = chunks.filter(([isP]) => !isP).map(([, ch]) => ch).join('');
+    const [npN, , npRatio] = _viLetterStats(nonParen);
+
+    if (npN >= 4 && npRatio >= 0.72) {
+      const outRest = chunks.map(([isP, ch]) => {
+        if (isP) {
+          const [pn, , pr] = _viLetterStats(ch);
+          return (pn >= 3 && pr >= 0.85) ? '(' + _decapitalizeViArchivalSegment(ch.slice(1, -1)) + ')' : ch;
+        }
+        const mTailMc = ch.match(/(\s*[-–]\s*)([A-ZÀ-Ỹ][a-zà-ỹ]+(?:\s+[A-ZÀ-Ỹ][a-zà-ỹ]+)+)\s*$/);
+        if (mTailMc) {
+          const headPart = ch.slice(0, mTailMc.index);
+          const tailPart = ch.slice(mTailMc.index);
+          return _decapitalizeViArchivalSegment(headPart) + tailPart;
+        }
+        return _decapitalizeViArchivalSegment(ch);
+      }).join('');
+      return docType + outRest;
+    }
+
+    const mLeadWs = rest.match(/^(\s*)/);
+    const leadWs = mLeadWs ? mLeadWs[1] : '';
+    const bodyAfterWs = rest.slice(leadWs.length);
+    const tokens = bodyAfterWs.split(/(\s+)/);
+    let upTokEnd = 0;
+    const upWords = [];
+    let nonAcronymUpWords = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (!tok || /^\s+$/.test(tok)) continue;
+      if (tok.startsWith('(')) break;
+      const coreW = tok.replace(/^[\(\[\{"'.,;:/\-–—]+|[\)\]\}"'.,;:/\-–—]+$/g, '');
+      const [wn, , wr] = _viLetterStats(coreW);
+      if (wn === 0) {
+        if (upWords.length) {
+          upTokEnd = i + 1;
+          continue;
+        }
+        break;
+      }
+      if (wr === 1.0) {
+        if (!upWords.length && wn === 1) break;
+        upWords.push(coreW);
+        if (!_MLVB_KEEP_UPPER_WORDS.has(coreW.toUpperCase())) nonAcronymUpWords++;
+        upTokEnd = i + 1;
+      } else {
+        break;
+      }
+    }
+    if (upWords.length >= 2 && nonAcronymUpWords >= 1) {
+      const upPrefix = tokens.slice(0, upTokEnd).join('');
+      let tail = tokens.slice(upTokEnd).join('');
+      const normPrefix = _decapitalizeViArchivalSegment(upPrefix);
+      tail = tail.replace(new RegExp(`^(\\s+)(Năm|Ngày|Từ)${_VI_WB_R}`), (_, g1, g2) => g1 + g2.toLowerCase());
+      tail = tail.replace(new RegExp(`^(\\s+)Kiểm điểm${_VI_WB_R}`), '$1kiểm điểm');
+      return docType + leadWs + normPrefix + tail;
+    }
+    return docType + rest;
+  }
+
+  const chunks = _splitTopParens(s);
+  const nonParen = chunks.filter(([isP]) => !isP).map(([, ch]) => ch).join('');
+  const [npN, , npRatio] = _viLetterStats(nonParen);
+  if (npN >= 12 && npRatio >= 0.85) {
+    const res = chunks.map(([isP, ch]) => {
+      if (isP) {
+        const [pn, , pr] = _viLetterStats(ch);
+        return (pn >= 3 && pr >= 0.85) ? '(' + _decapitalizeViArchivalSegment(ch.slice(1, -1)) + ')' : ch;
+      }
+      return _decapitalizeViArchivalSegment(ch);
+    }).join('');
+    return res ? res[0].toUpperCase() + res.slice(1) : res;
+  }
+
+  return s;
+}
+
+function normalizeMlvbMetaCase(rawVal, colKey = '') {
+  const s = String(rawVal || '').normalize('NFC').trim();
+  if (!s) return s;
+  if (colKey === 'do_mat') {
+    const low = s.toLowerCase();
+    if (low === 'mật') return 'Mật';
+    if (low === 'tối mật') return 'Tối mật';
+    if (low === 'tuyệt mật') return 'Tuyệt mật';
+    return s;
+  }
+  if (colKey === 'ghi_chu') {
+    const [n, , r] = _viLetterStats(s);
+    if (n >= 4 && r >= 0.85) {
+      const low = s.toLowerCase().replace(/\s*,\s*/g, ', ');
+      return low ? low[0].toUpperCase() + low.slice(1) : low;
+    }
+  }
+  return s;
+}
+
 function bpBuildCompactTabPayload(tabName, rawData) {
   const data = (rawData && typeof rawData === 'object') ? rawData : {};
   const incomingCols = (Array.isArray(data.columns) && data.columns.length)
@@ -10096,11 +10496,17 @@ function bpBuildCompactTabPayload(tabName, rawData) {
   const compacted = [];
   rawRows.forEach(src => {
     const r = {};
+    const rawSkh = String(src.so_ky_hieu || '').trim();
     for (const [k, v] of Object.entries(src)) {
       if (k === '_row_id' || k === '_updated_by' || k === '_updated_at' || k === '_styles') continue;
       if (v === null || v === undefined) continue;
       const sv = typeof v === 'string' ? v : String(v);
-      if (sv !== '') r[k] = (k === 'tac_gia') ? normalizeMlvbAuthor(sv) : sv;
+      if (sv !== '') {
+        if (k === 'tac_gia') r[k] = normalizeMlvbAuthor(sv);
+        else if (k === 'trich_yeu') r[k] = normalizeMlvbTrichYeu(sv, rawSkh);
+        else if (k === 'do_mat' || k === 'ghi_chu') r[k] = normalizeMlvbMetaCase(sv, k);
+        else r[k] = sv;
+      }
     }
     if (!String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && src.ban_chinh_sao) {
       const bcbs = String(src.ban_chinh_sao || '').trim().toUpperCase();
