@@ -9274,6 +9274,7 @@ function extractTabSortTs(tabName) {
 
 // ---- Batch Print Mục lục VB by Term & Topic (PA 3: 2-Step Word + Chunked Print Studio) ----
 const BP_PROGRESS_KEY = 'chinhly_batch_print_progress_v1';
+const bpTabDataCache = new Map(); // key: `${scriptUrl}::${sheetName}` -> { data, ts }
 
 const bpState = {
   step: 1,
@@ -9292,17 +9293,55 @@ const bpState = {
   bridgeConnected: false,
   printersData: null,
   duplexMode: 'simplex',
-  chunkSize: 20,
+  chunkSize: 5,
   chunks: [],
   fetchedTabs: [],
   tabItems: [],
   failedTabs: [],
+  selectedTabsSnapshot: [],
+  cachedMlhsSig: '',
+  cachedSelectionSig: '',
   docxBuilding: false,
   layoutDirty: false,
   mlhsMode: false,
   mlhsMatchedTabs: [],
   mlhsUnmatched: [],
 };
+
+function bpComputePageAndColsSig() {
+  const cols = (tableColumns.mlvb || []).map(c => `${c.key}:${Number(c.width_pct) || 0}`).join(',');
+  const m = getPageMarginsCm();
+  return [
+    gsState.scriptUrl || '',
+    getMoldOrientation('mlvb'),
+    getPagePaperSizeKey(),
+    `${m.top}/${m.bottom}/${m.left}/${m.right}`,
+    getMoldPageNumbers('mlvb') ? '1' : '0',
+    cols,
+  ].join('|');
+}
+
+function bpComputeMlhsSig() {
+  const rows = [...document.querySelectorAll('#mlhsBody tr')];
+  const rowSigs = rows.map(tr => {
+    const r = readMlvbRow(tr);
+    return [
+      tr.dataset.srcTab || '',
+      (r.hop || '').trim(),
+      (r.so_hoso || '').trim(),
+      (r.tieu_de || '').trim(),
+      (r.thoi_gian || '').trim(),
+      (r.so_trang || '').trim(),
+      (r.so_tailieu || '').trim(),
+    ].join('\x1f');
+  });
+  return `${bpComputePageAndColsSig()}##${rowSigs.length}##${rowSigs.join('\x1e')}`;
+}
+
+function bpComputeSelectionSig(selected, startPage, useLiveLayout) {
+  const names = (selected || []).map(s => String(s?.name || '')).join('\x1f');
+  return `${bpComputePageAndColsSig()}##${startPage}##${useLiveLayout ? '1' : '0'}##${names}`;
+}
 
 function bpSyncPageSetupUI() {
   const pKey = getPagePaperSizeKey();
@@ -10166,8 +10205,33 @@ function openBatchPrintMlvbModal() {
   bpSetBuildProgress(false);
   bpState.layoutDirty = false;
   _bpColorFilters.clear();
-  bpSetStep(1);
   bpSyncPageSetupUI();
+
+  // Nếu đã chạy "Chia lô & In" trước đó và dữ liệu Mục lục HS / cài đặt trang in bên ngoài KHÔNG đổi -> mở thẳng lại Bước 2!
+  const curMlhsSig = bpComputeMlhsSig();
+  if (
+    bpState.cachedMlhsSig
+    && curMlhsSig === bpState.cachedMlhsSig
+    && Array.isArray(bpState.fetchedTabs) && bpState.fetchedTabs.length > 0
+    && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0
+    && Array.isArray(bpState.chunks) && bpState.chunks.length > 0
+  ) {
+    bpSetStep(2);
+    bpRenderChunkList();
+    bpUpdateStep2HeaderUI();
+    bpRenderFailedTabsBanner();
+    bpSyncDownloadDocxBtn();
+    const onlineBox = document.getElementById('bpBridgeOnlineBox');
+    if (onlineBox) onlineBox.classList.remove('hidden');
+    const hint = document.getElementById('bpStep2StatusHint');
+    if (hint) {
+      hint.textContent = `⚡ Đã khôi phục bản chia lô trước đó (${bpState.chunks.length} lô · ~${bpState.totalPages} trang). Dữ liệu không đổi nên không cần tải lại.`;
+    }
+    openModal('modalBatchPrintMlvb');
+    return;
+  }
+
+  bpSetStep(1);
   const hasMlhsRows = bpApplyMlhsMode(false);
   if (!hasMlhsRows) {
     toast('Mục lục HS hiện chưa có hồ sơ nào để in Mục lục VB!');
@@ -10202,14 +10266,34 @@ function bpGetCheckedTabs() {
   return selected;
 }
 
-async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = false) {
+async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = false, forceRefresh = false) {
   const fetched = [];
   const failed = [];
+  const toFetch = [];
   const total = selected.length;
-  let nextIdx = 0;
+  const urlPrefix = `${gsState.scriptUrl || ''}::`;
   let doneCount = 0;
+
+  selected.forEach(sh => {
+    const cacheKey = `${urlPrefix}${sh.name}`;
+    if (forceRefresh) {
+      bpTabDataCache.delete(cacheKey);
+      toFetch.push(sh);
+    } else if (bpTabDataCache.has(cacheKey)) {
+      fetched.push({ sh, data: bpTabDataCache.get(cacheKey).data });
+      doneCount++;
+    } else {
+      toFetch.push(sh);
+    }
+  });
+
+  if (doneCount > 0 && typeof onProgress === 'function') {
+    onProgress(doneCount, total, fetched.length, 0, 0, 0);
+  }
+
+  let nextIdx = 0;
   let retryCount = 0;
-  let maxConcurrency = total >= 4 ? 2 : 1;
+  let maxConcurrency = toFetch.length >= 4 ? 2 : 1;
   let activeWorkers = 0;
 
   const fetchOneSmart = async (sh) => {
@@ -10221,7 +10305,10 @@ async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = f
       }
       try {
         const d = await gsCallApi({ action: 'load_sheet', sheet_name: sh.name, sheet_id: sh.sheet_id });
-        if (d && d.ok && d.payload) return { ok: true, sh, data: d };
+        if (d && d.ok && d.payload) {
+          bpTabDataCache.set(`${urlPrefix}${sh.name}`, { data: d, ts: Date.now() });
+          return { ok: true, sh, data: d };
+        }
         // Explicit server error: throttle down to 1 worker to avoid GAS queueing
         maxConcurrency = 1;
       } catch (err) {
@@ -10234,30 +10321,32 @@ async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = f
     return { ok: false, sh };
   };
 
-  await new Promise((resolve) => {
-    const launchNext = () => {
-      if (nextIdx >= total && activeWorkers === 0) {
-        resolve();
-        return;
-      }
-      while (activeWorkers < maxConcurrency && nextIdx < total) {
-        const sh = selected[nextIdx++];
-        activeWorkers++;
-        fetchOneSmart(sh).then((res) => {
-          if (res.ok) fetched.push({ sh: res.sh, data: res.data });
-          else failed.push(res.sh);
-          doneCount++;
-          if (typeof onProgress === 'function') {
-            onProgress(doneCount, total, fetched.length, failed.length, maxConcurrency, retryCount);
-          }
-        }).finally(() => {
-          activeWorkers--;
-          launchNext();
-        });
-      }
-    };
-    launchNext();
-  });
+  if (toFetch.length > 0) {
+    await new Promise((resolve) => {
+      const launchNext = () => {
+        if (nextIdx >= toFetch.length && activeWorkers === 0) {
+          resolve();
+          return;
+        }
+        while (activeWorkers < maxConcurrency && nextIdx < toFetch.length) {
+          const sh = toFetch[nextIdx++];
+          activeWorkers++;
+          fetchOneSmart(sh).then((res) => {
+            if (res.ok) fetched.push({ sh: res.sh, data: res.data });
+            else failed.push(res.sh);
+            doneCount++;
+            if (typeof onProgress === 'function') {
+              onProgress(doneCount, total, fetched.length, failed.length, maxConcurrency, retryCount);
+            }
+          }).finally(() => {
+            activeWorkers--;
+            launchNext();
+          });
+        }
+      };
+      launchNext();
+    });
+  }
 
   if (preserveOrder) {
     const orderIdx = new Map(selected.map((s, i) => [s.name, i]));
@@ -10320,20 +10409,37 @@ async function bpDownloadMergedDocx() {
     if (bpState.docxBuilding) return toast('Đang tạo file Word tổng hợp, vui lòng đợi giây lát...');
     bpState.docxBuilding = true;
     bpSyncDownloadDocxBtn();
+    const hint = document.getElementById('bpStep2StatusHint');
+    const setStatus = (msg, btnLabel) => {
+      if (hint) hint.textContent = msg;
+      [document.getElementById('btnBpDownloadDocx'), document.getElementById('btnBpPreviewDocx')].forEach(b => {
+        if (b && btnLabel) b.textContent = btnLabel;
+      });
+    };
     toast(`Đang tạo file Word tổng hợp (${bpState.fetchedTabs.length} hồ sơ theo đúng thứ tự Mục lục HS)...`);
     try {
       await bpRenderDocxFromFetched(bpState.fetchedTabs, {
         termVal: 'MLHS',
         catVal: 'TONG_HOP',
         startPage: bpState.startPage || 1,
+        preserveChunks: true,
+        onProgress: (partIdx, partTotal, phase) => {
+          if (phase === 'merge') {
+            setStatus(`Đang ghép ${partTotal} phần thành 1 file Word duy nhất...`, 'Đang ghép Word...');
+          } else {
+            setStatus(`Đang tạo Word tổng hợp phần ${partIdx}/${partTotal} (${bpState.fetchedTabs.length} hồ sơ)...`, `Tạo Word (${partIdx}/${partTotal})...`);
+          }
+        },
       });
     } catch (err) {
       bpState.docxBuilding = false;
       bpSyncDownloadDocxBtn();
+      if (hint) hint.textContent = 'Lỗi xuất Word tổng hợp: ' + (err.message || err);
       return toast('Lỗi tạo file Word tổng hợp: ' + (err.message || err));
     }
     bpState.docxBuilding = false;
     bpSyncDownloadDocxBtn();
+    if (hint) hint.textContent = `Đã tạo xong file Word tổng hợp (${bpState.fetchedTabs.length} hồ sơ).`;
   }
   if (!bpState.docxBlob) return toast('Không tạo được file Word tổng hợp!');
   const url = URL.createObjectURL(bpState.docxBlob);
@@ -10344,7 +10450,8 @@ async function bpDownloadMergedDocx() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  toast(`Đã tải file Word tổng hợp (${bpState.fetchedTabs.length} hồ sơ)!`);
+  const mb = (bpState.docxBlob.size / (1024 * 1024)).toFixed(2);
+  toast(`Đã tải file Word tổng hợp (${bpState.fetchedTabs.length} hồ sơ · ${mb} MB)!`);
 }
 
 async function bpRetryFailedTabs() {
@@ -10357,16 +10464,22 @@ async function bpRetryFailedTabs() {
   try {
     const res = await bpFetchSelectedTabsChrono(failed, (done, total, okCnt) => {
       if (hint) hint.textContent = `Đang tải lại tab lỗi ${done}/${total} (thành công ${okCnt})...`;
-    });
+    }, bpState.mlhsMode, true);
     if (res.fetched.length) {
       const merged = [...(bpState.fetchedTabs || []), ...res.fetched];
-      merged.sort((a, b) => (a._sortTs || 0) - (b._sortTs || 0));
+      if (bpState.mlhsMode && Array.isArray(bpState.selectedTabsSnapshot) && bpState.selectedTabsSnapshot.length) {
+        const orderMap = new Map(bpState.selectedTabsSnapshot.map((s, i) => [s.name, i]));
+        merged.sort((a, b) => (orderMap.get(a.sh.name) ?? 999999) - (orderMap.get(b.sh.name) ?? 999999));
+      } else {
+        merged.sort((a, b) => (a._sortTs || 0) - (b._sortTs || 0));
+      }
       bpState.fetchedTabs = merged;
       bpState.tabNames = merged.map(x => x.sh.name);
+      bpState.docxBlob = null;
       bpBuildBrowserTabItems(merged);
       bpRebuildChunks();
       bpUpdateStep2HeaderUI();
-      bpStartBackgroundDocxBuild(merged);
+      bpSyncDownloadDocxBtn();
       toast(`Đã tải bổ sung thành công ${res.fetched.length} tab!`);
     } else {
       toast('Vẫn chưa tải được tab lỗi. Hãy thử lại sau vài giây.');
@@ -10474,6 +10587,13 @@ function bpApplyColWidthsLive(widthsPct) {
   } catch (_) {}
   // Invalidate cached docx so next Xuất Word tổng hợp uses the newly tuned column widths
   bpState.docxBlob = null;
+  if (bpState.cachedMlhsSig) {
+    bpState.cachedMlhsSig = bpComputeMlhsSig();
+    if (Array.isArray(bpState.selectedTabsSnapshot) && bpState.selectedTabsSnapshot.length) {
+      const useLive = Boolean(document.getElementById('chkBatchUseCurrentLayout')?.checked ?? true);
+      bpState.cachedSelectionSig = bpComputeSelectionSig(bpState.selectedTabsSnapshot, bpState.startPage || 1, useLive);
+    }
+  }
   bpSyncDownloadDocxBtn();
 }
 
@@ -11546,7 +11666,277 @@ function bpPrintNextChunk() {
   }
 }
 
-async function bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage }) {
+// ---- Pure-JS Client-side ZIP/OOXML Merger (ghép vô hạn file .docx con vượt mọi giới hạn 4.5MB / timeout của Vercel) ----
+const _BP_CRC32_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function bpCrc32(u8) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < u8.length; i++) c = _BP_CRC32_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+async function bpStreamTransform(u8, ctor, fmt) {
+  const ds = new ctor(fmt);
+  const w = ds.writable.getWriter();
+  const writePromise = w.write(u8).then(() => w.close());
+  const reader = ds.readable.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.length;
+  }
+  await writePromise;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const ch of chunks) { out.set(ch, off); off += ch.length; }
+  return out;
+}
+
+async function bpInflateRaw(u8) {
+  return bpStreamTransform(u8, DecompressionStream, 'deflate-raw');
+}
+
+async function bpDeflateRaw(u8) {
+  return bpStreamTransform(u8, CompressionStream, 'deflate-raw');
+}
+
+function bpZipReadEntries(arrayBuf) {
+  const u8 = new Uint8Array(arrayBuf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let eocdOff = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocdOff = i; break; }
+  }
+  if (eocdOff < 0) throw new Error('File .docx không hợp lệ (thiếu EOCD)');
+  const cdCount = dv.getUint16(eocdOff + 10, true);
+  let pos = dv.getUint32(eocdOff + 16, true);
+  const dec = new TextDecoder('utf-8');
+  const entries = [];
+  for (let i = 0; i < cdCount; i++) {
+    if (dv.getUint32(pos, true) !== 0x02014b50) throw new Error('File .docx hỏng Central Directory');
+    const method = dv.getUint16(pos + 10, true);
+    const modTime = dv.getUint16(pos + 12, true);
+    const modDate = dv.getUint16(pos + 14, true);
+    const crc = dv.getUint32(pos + 16, true);
+    const compSize = dv.getUint32(pos + 20, true);
+    const uncompSize = dv.getUint32(pos + 24, true);
+    const nameLen = dv.getUint16(pos + 28, true);
+    const extraLen = dv.getUint16(pos + 30, true);
+    const commentLen = dv.getUint16(pos + 32, true);
+    const localOff = dv.getUint32(pos + 42, true);
+    const nameBytes = u8.subarray(pos + 46, pos + 46 + nameLen);
+    const name = dec.decode(nameBytes);
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    const lNameLen = dv.getUint16(localOff + 26, true);
+    const lExtraLen = dv.getUint16(localOff + 28, true);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const compData = u8.subarray(dataStart, dataStart + compSize);
+    entries.push({ name, nameBytes, method, modTime, modDate, crc, compSize, uncompSize, compData });
+  }
+  return entries;
+}
+
+function bpZipWriteEntries(entries) {
+  const localParts = [];
+  const cdParts = [];
+  let localOffset = 0;
+  let cdSize = 0;
+
+  for (const e of entries) {
+    const nb = e.nameBytes || new TextEncoder().encode(e.name);
+    const lh = new Uint8Array(30 + nb.length);
+    const ldv = new DataView(lh.buffer);
+    ldv.setUint32(0, 0x04034b50, true);
+    ldv.setUint16(4, 20, true);
+    ldv.setUint16(6, 0, true);
+    ldv.setUint16(8, e.method, true);
+    ldv.setUint16(10, e.modTime || 0, true);
+    ldv.setUint16(12, e.modDate || 0, true);
+    ldv.setUint32(14, e.crc, true);
+    ldv.setUint32(18, e.compData.length, true);
+    ldv.setUint32(22, e.uncompSize, true);
+    ldv.setUint16(26, nb.length, true);
+    ldv.setUint16(28, 0, true);
+    lh.set(nb, 30);
+
+    const cd = new Uint8Array(46 + nb.length);
+    const cdv = new DataView(cd.buffer);
+    cdv.setUint32(0, 0x02014b50, true);
+    cdv.setUint16(4, 20, true);
+    cdv.setUint16(6, 20, true);
+    cdv.setUint16(8, 0, true);
+    cdv.setUint16(10, e.method, true);
+    cdv.setUint16(12, e.modTime || 0, true);
+    cdv.setUint16(14, e.modDate || 0, true);
+    cdv.setUint32(16, e.crc, true);
+    cdv.setUint32(20, e.compData.length, true);
+    cdv.setUint32(24, e.uncompSize, true);
+    cdv.setUint16(28, nb.length, true);
+    cdv.setUint16(30, 0, true);
+    cdv.setUint16(32, 0, true);
+    cdv.setUint16(34, 0, true);
+    cdv.setUint16(36, 0, true);
+    cdv.setUint32(38, 0, true);
+    cdv.setUint32(42, localOffset, true);
+    cd.set(nb, 46);
+
+    localParts.push(lh, e.compData);
+    cdParts.push(cd);
+    localOffset += lh.length + e.compData.length;
+    cdSize += cd.length;
+  }
+
+  const eocd = new Uint8Array(22);
+  const edv = new DataView(eocd.buffer);
+  edv.setUint32(0, 0x06054b50, true);
+  edv.setUint16(4, 0, true);
+  edv.setUint16(6, 0, true);
+  edv.setUint16(8, entries.length, true);
+  edv.setUint16(10, entries.length, true);
+  edv.setUint32(12, cdSize, true);
+  edv.setUint32(16, localOffset, true);
+  edv.setUint16(20, 0, true);
+
+  return new Blob([...localParts, ...cdParts, eocd], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+}
+
+function bpExtractDocxXmlParts(xmlStr) {
+  const bOpen = xmlStr.indexOf('<w:body');
+  if (bOpen < 0) throw new Error('word/document.xml thiếu <w:body>');
+  const bStart = xmlStr.indexOf('>', bOpen) + 1;
+  const sectIdx = xmlStr.lastIndexOf('<w:sectPr');
+  if (sectIdx < 0) throw new Error('word/document.xml thiếu <w:sectPr>');
+  const head = xmlStr.slice(0, bStart);
+  const rawBody = xmlStr.slice(bStart, sectIdx);
+  const tail = xmlStr.slice(sectIdx);
+  const cleanBody = rawBody.replace(/<w:p(?:\s[^>]*)?>(?:(?!<w:t\b|<w:br\b|<\/w:p>)[\s\S])*?<\/w:p>\s*$/, '');
+  return { head, cleanBody, tail };
+}
+
+async function bpMergeDocxBuffers(buffers) {
+  if (!buffers.length) throw new Error('Không có dữ liệu Word để ghép!');
+  if (buffers.length === 1) {
+    return new Blob([buffers[0]], {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+  }
+  if (typeof DecompressionStream === 'undefined' || typeof CompressionStream === 'undefined') {
+    throw new Error('Trình duyệt quá cũ không hỗ trợ ghép file Word lớn (thiếu CompressionStream). Hãy cập nhật Chrome/Edge!');
+  }
+
+  const dec = new TextDecoder('utf-8');
+  const enc = new TextEncoder();
+  const baseEntries = bpZipReadEntries(buffers[0]);
+  const docEntry = baseEntries.find(e => e.name === 'word/document.xml');
+  if (!docEntry) throw new Error('File Word phần 1 thiếu word/document.xml');
+
+  const readDocXml = async (entry) => {
+    const raw = entry.method === 0 ? entry.compData : await bpInflateRaw(entry.compData);
+    return dec.decode(raw);
+  };
+
+  const firstParts = bpExtractDocxXmlParts(await readDocXml(docEntry));
+  const bodyChunks = [firstParts.cleanBody];
+
+  for (let i = 1; i < buffers.length; i++) {
+    const ent = bpZipReadEntries(buffers[i]).find(e => e.name === 'word/document.xml');
+    if (!ent) continue;
+    const parts = bpExtractDocxXmlParts(await readDocXml(ent));
+    if (parts.cleanBody.trim()) bodyChunks.push(parts.cleanBody);
+  }
+
+  const pageBreakXml = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  const tailEmptyP = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>';
+  const mergedXmlStr = firstParts.head + bodyChunks.join(pageBreakXml) + tailEmptyP + firstParts.tail;
+  const mergedBytes = enc.encode(mergedXmlStr);
+  const compBytes = await bpDeflateRaw(mergedBytes);
+
+  docEntry.method = 8;
+  docEntry.crc = bpCrc32(mergedBytes);
+  docEntry.uncompSize = mergedBytes.length;
+  docEntry.compSize = compBytes.length;
+  docEntry.compData = compBytes;
+
+  return bpZipWriteEntries(baseEntries);
+}
+
+function bpSplitCompactTabsForApi(compactTabs, maxBytes = 1_600_000, maxTabs = 20, maxRows = 1200) {
+  const batches = [];
+  let cur = [];
+  let curBytes = 4096;
+  let curRows = 0;
+
+  for (const tab of compactTabs) {
+    const tabJsonLen = JSON.stringify(tab).length;
+    const tabRows = Array.isArray(tab.rows) ? tab.rows.length : 0;
+    const exceeds = cur.length > 0 && (
+      cur.length >= maxTabs
+      || (curBytes + tabJsonLen > maxBytes)
+      || (curRows + tabRows > maxRows)
+    );
+    if (exceeds) {
+      batches.push(cur);
+      cur = [];
+      curBytes = 4096;
+      curRows = 0;
+    }
+    cur.push(tab);
+    curBytes += tabJsonLen;
+    curRows += tabRows;
+  }
+  if (cur.length) batches.push(cur);
+  return batches;
+}
+
+async function bpFetchSingleDocxBatchWithRetry(payloadObj, maxAttempts = 3) {
+  const jsonStr = JSON.stringify(payloadObj);
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch('/api/render/mlvb_batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonStr,
+      });
+      if (!res.ok) {
+        let errMsg = `HTTP ${res.status}`;
+        try {
+          const j = await res.json();
+          if (j && j.error) errMsg = j.error;
+        } catch (_) {}
+        if (res.status >= 500 && attempt < maxAttempts) {
+          lastErr = new Error(errMsg);
+          await new Promise(r => setTimeout(r, 900 * attempt));
+          continue;
+        }
+        throw new Error(errMsg);
+      }
+      return await res.arrayBuffer();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        await new Promise(r => setTimeout(r, 900 * attempt));
+      }
+    }
+  }
+  throw lastErr || new Error('Không gọi được API xuất Word');
+}
+
+async function bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage, preserveChunks = true, onProgress = null }) {
   const useLiveLayout = Boolean(document.getElementById('chkBatchUseCurrentLayout')?.checked ?? true);
   const liveLayout = useLiveLayout ? bpCaptureLiveMlvbLayout() : null;
   const compactTabs = fetched.map(({ sh, data }) => {
@@ -11563,8 +11953,7 @@ async function bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage }) 
   const embeddedFonts = [...fontByName.values()];
   const filename = `MucLucVB_${bpSanitizeFilenamePart(termVal)}_${bpSanitizeFilenamePart(catVal)}.docx`;
 
-  const payload = {
-    tabs: compactTabs,
+  const commonOpts = {
     orientation: getMoldOrientation('mlvb'),
     paper_size: getPagePaperSizeKey(),
     margins_cm: getPageMarginsCm(),
@@ -11572,28 +11961,30 @@ async function bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage }) 
     start_page: startPage,
     filename,
   };
-  if (embeddedFonts.length) payload._embedded_fonts = embeddedFonts;
 
-  const jsonStr = JSON.stringify(payload);
-  if (isCloudMode && jsonStr.length > 4_000_000) {
-    toast('Cảnh báo: Dữ liệu khá lớn (>4MB), nếu lỗi hãy chia bớt số Tab mỗi lần tạo.');
+  // Tự động chia nhỏ theo giới hạn an toàn (< 1.6MB / <= 20 hồ sơ / <= 1200 dòng mỗi lượt) rồi ghép tại trình duyệt
+  const batches = bpSplitCompactTabsForApi(compactTabs, 1_600_000, 20, 1200);
+  const buffers = [];
+
+  for (let i = 0; i < batches.length; i++) {
+    if (typeof onProgress === 'function') onProgress(i + 1, batches.length, 'render');
+    const batchPayload = {
+      ...commonOpts,
+      force_plain_page: compactTabs.length > 1,
+      tabs: batches[i],
+    };
+    if (i === 0 && embeddedFonts.length) {
+      batchPayload._embedded_fonts = embeddedFonts;
+    }
+    const buf = await bpFetchSingleDocxBatchWithRetry(batchPayload, 3);
+    buffers.push(buf);
   }
 
-  const res = await fetch('/api/render/mlvb_batch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: jsonStr,
-  });
-  if (!res.ok) {
-    let errMsg = `HTTP ${res.status}`;
-    try {
-      const j = await res.json();
-      if (j && j.error) errMsg = j.error;
-    } catch (_) {}
-    throw new Error(errMsg);
+  if (batches.length > 1 && typeof onProgress === 'function') {
+    onProgress(batches.length, batches.length, 'merge');
   }
 
-  const buf = await res.arrayBuffer();
+  const finalBlob = await bpMergeDocxBuffers(buffers);
   bpState.term = termVal;
   bpState.cat = catVal;
   bpState.startPage = startPage;
@@ -11601,13 +11992,16 @@ async function bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage }) 
   bpState.layoutDirty = false;
   bpState.tabNames = fetched.map(x => String(x.sh.name || ''));
   bpState.filename = filename;
-  bpState.docxBlob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-  bpState.docxBase64 = arrayBufferToBase64(buf);
-  bpState.docId = '';
-  bpState.totalPages = 0;
-  bpState.previewUrl = '';
-  bpState.chunks = [];
-  bpHideCooldownBanner();
+  bpState.docxBlob = finalBlob;
+  if (!preserveChunks) {
+    const ab = await finalBlob.arrayBuffer();
+    bpState.docxBase64 = arrayBufferToBase64(ab);
+    bpState.docId = '';
+    bpState.totalPages = 0;
+    bpState.previewUrl = '';
+    bpState.chunks = [];
+    bpHideCooldownBanner();
+  }
   bpSyncPageSetupUI();
 }
 
@@ -11624,6 +12018,7 @@ async function bpRerenderFromCachedTabs() {
       termVal: bpState.term,
       catVal: bpState.cat,
       startPage: bpState.startPage,
+      preserveChunks: false,
     });
     bpUpdateStep2HeaderUI();
     await bpInitBridgeAndCount();
@@ -11638,32 +12033,69 @@ async function bpRerenderFromCachedTabs() {
   }
 }
 
-async function executeBatchPrintBuildDocx() {
+async function executeBatchPrintBuildDocx(forceRefreshArg = false) {
   if (bpState.busy) return;
-  const selected = bpGetCheckedTabs();
+  const forceRefresh = forceRefreshArg === true;
+  const selected = (forceRefresh && bpState.step === 2 && Array.isArray(bpState.selectedTabsSnapshot) && bpState.selectedTabsSnapshot.length)
+    ? bpState.selectedTabsSnapshot
+    : bpGetCheckedTabs();
   if (!selected.length) return toast('Hãy tích chọn ít nhất 1 Tab để tạo bản in!');
 
   const btnGo = document.getElementById('btnBatchPrintGo');
   const btnFallback = document.getElementById('btnBatchPrintBrowser');
+  const btnRefresh = document.getElementById('btnBpForceRefresh');
   const hintEl = document.getElementById('batchPrintStatusHint');
+  const step2Hint = document.getElementById('bpStep2StatusHint');
   const startPage = Math.max(1, parseInt(document.getElementById('inpBatchStartPage')?.value || '1', 10) || 1);
+  const useLiveLayout = Boolean(document.getElementById('chkBatchUseCurrentLayout')?.checked ?? true);
   const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
   const catVal = 'ALL';
 
+  const curSelSig = bpComputeSelectionSig(selected, startPage, useLiveLayout);
+  if (
+    !forceRefresh
+    && bpState.cachedSelectionSig
+    && curSelSig === bpState.cachedSelectionSig
+    && Array.isArray(bpState.fetchedTabs) && bpState.fetchedTabs.length > 0
+    && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0
+    && Array.isArray(bpState.chunks) && bpState.chunks.length > 0
+  ) {
+    bpSetStep(2);
+    bpSyncPageSetupUI();
+    bpRenderChunkList();
+    bpUpdateStep2HeaderUI();
+    bpRenderFailedTabsBanner();
+    bpSyncDownloadDocxBtn();
+    const onlineBox = document.getElementById('bpBridgeOnlineBox');
+    if (onlineBox) onlineBox.classList.remove('hidden');
+    if (step2Hint) {
+      step2Hint.textContent = `⚡ Dữ liệu không đổi — đã dùng lại bản chia lô trước đó (${bpState.chunks.length} lô · ~${bpState.totalPages} trang).`;
+    }
+    toast('⚡ Đã dùng lại bản chia lô trước đó (không cần tải lại)!');
+    return;
+  }
+
   bpState.busy = true;
   const origBtnHtml = btnGo ? btnGo.innerHTML : '';
+  const origRefreshTxt = btnRefresh ? btnRefresh.textContent : '';
   if (btnGo) { btnGo.disabled = true; btnGo.textContent = `Đang tải 0/${selected.length} Tab...`; }
   if (btnFallback) btnFallback.disabled = true;
-  bpSetBuildProgress(true, 5, `Đang tải 0/${selected.length} Tab từ Google Sheets...`);
+  if (btnRefresh) { btnRefresh.disabled = true; btnRefresh.textContent = 'Đang tải lại...'; }
+  bpSetBuildProgress(true, 5, `${forceRefresh ? 'Đang tải mới' : 'Đang tải'} 0/${selected.length} Tab từ Google Sheets...`);
+  if (forceRefresh && step2Hint) step2Hint.textContent = `Đang tải lại mới 0/${selected.length} tab từ Google Sheets...`;
 
   try {
     const { fetched, failed } = await bpFetchSelectedTabsChrono(selected, (done, total, valid, failCnt, conc, retries) => {
       const pct = Math.round((done / Math.max(1, total)) * 88);
       if (btnGo) btnGo.textContent = `Đang tải ${done}/${total}...`;
-      const extra = `${conc} luồng${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`;
-      if (hintEl) hintEl.textContent = `Đã tải ${done}/${total} tab (${extra})`;
-      bpSetBuildProgress(true, pct, `Đang tải ${done}/${total} tab (${extra})`);
-    }, bpState.mlhsMode);
+      const extra = conc === 0
+        ? 'từ bộ nhớ đệm'
+        : `${conc} luồng${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`;
+      const msg = `Đã tải ${done}/${total} tab (${extra})`;
+      if (hintEl) hintEl.textContent = msg;
+      if (forceRefresh && step2Hint) step2Hint.textContent = msg;
+      bpSetBuildProgress(true, pct, msg);
+    }, bpState.mlhsMode, forceRefresh);
 
     if (!fetched.length) {
       return toast('Không tải được dữ liệu từ các Tab đã chọn! Vui lòng thử lại.');
@@ -11677,9 +12109,15 @@ async function executeBatchPrintBuildDocx() {
     bpState.startPage = startPage;
     bpState.fetchedTabs = fetched;
     bpState.failedTabs = failed;
+    bpState.selectedTabsSnapshot = selected;
     bpState.tabNames = fetched.map(x => x.sh.name);
     bpState.bridgeConnected = false;
+    bpState.docxBlob = null;
+    bpState.docxBase64 = '';
     bpBuildBrowserTabItems(fetched);
+
+    bpState.cachedMlhsSig = bpComputeMlhsSig();
+    bpState.cachedSelectionSig = curSelSig;
 
     bpSetBuildProgress(false);
     bpSetStep(2);
@@ -11688,18 +12126,16 @@ async function executeBatchPrintBuildDocx() {
     bpRebuildChunks();
     bpUpdateStep2HeaderUI();
     bpRenderFailedTabsBanner();
-
-    // Non-blocking background Word (.docx) build for optional download
-    bpStartBackgroundDocxBuild(fetched);
+    bpSyncDownloadDocxBtn();
 
     const onlineBox = document.getElementById('bpBridgeOnlineBox');
-    const hint = document.getElementById('bpStep2StatusHint');
     if (onlineBox) onlineBox.classList.remove('hidden');
-    if (hint) {
-      hint.textContent = failed.length
+    if (step2Hint) {
+      step2Hint.textContent = failed.length
         ? `Sẵn sàng ${bpState.chunks.length} lô (~${bpState.totalPages} trang). Có ${failed.length} tab lỗi cần thử lại.`
-        : `Sẵn sàng ${bpState.chunks.length} lô (~${bpState.totalPages} trang). Nhấp "In lô này" để in lần lượt.`;
+        : `Sẵn sàng ${bpState.chunks.length} lô (~${bpState.totalPages} trang). Nhấp "In lô này" hoặc "Xuất Word tổng hợp (.docx)".`;
     }
+    if (forceRefresh) toast(`Đã tải mới xong ${fetched.length} hồ sơ từ Google Sheets ✓`);
   } catch (err) {
     console.error('executeBatchPrintBuildDocx error:', err);
     toast('Lỗi tạo bản in chia lô: ' + (err.message || err));
@@ -11708,6 +12144,7 @@ async function executeBatchPrintBuildDocx() {
     bpState.busy = false;
     if (btnGo) { btnGo.disabled = false; btnGo.innerHTML = origBtnHtml || 'Chia lô &amp; In'; }
     if (btnFallback) btnFallback.disabled = false;
+    if (btnRefresh) { btnRefresh.disabled = false; btnRefresh.textContent = origRefreshTxt || '↻ Tải lại mới'; }
   }
 }
 
@@ -11866,9 +12303,10 @@ document.getElementById('btnBatchPrintUncheckAll')?.addEventListener('click', ()
   document.querySelectorAll('#batchPrintTabList .bp-tab-chk').forEach(c => { c.checked = false; });
   document.getElementById('batchPrintTabList')?.querySelector('.bp-tab-chk')?.dispatchEvent(new Event('change'));
 });
-document.getElementById('btnBatchPrintGo')?.addEventListener('click', executeBatchPrintBuildDocx);
+document.getElementById('btnBatchPrintGo')?.addEventListener('click', () => executeBatchPrintBuildDocx(false));
 document.getElementById('btnBatchPrintBrowser')?.addEventListener('click', executeBatchPrintMlvbBrowserFallback);
 document.getElementById('btnBpBackStep1')?.addEventListener('click', () => bpSetStep(1));
+document.getElementById('btnBpForceRefresh')?.addEventListener('click', () => executeBatchPrintBuildDocx(true));
 document.getElementById('btnBpRetryFailedTabs')?.addEventListener('click', bpRetryFailedTabs);
 document.getElementById('btnBpRetryBridge')?.addEventListener('click', bpInitBridgeAndCount);
 document.getElementById('btnBpDownloadDocx')?.addEventListener('click', bpDownloadMergedDocx);

@@ -1272,7 +1272,7 @@ def render_mlvb_batch(data):
     start_page = max(1, int(data.get('start_page') or 1))
     page_numbers = bool(data.get('page_numbers', True))
     if page_numbers:
-        plain_page = (len(tabs) > 1) or (start_page > 1)
+        plain_page = (len(tabs) > 1) or (start_page > 1) or bool(data.get('force_plain_page'))
         _add_page_number_footer(entries, root, plain_page=plain_page, start_page=start_page)
     elif sectPr is not None:
         for old_ref in list(sectPr.findall(f'{W}footerReference')):
