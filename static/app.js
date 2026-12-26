@@ -1424,16 +1424,16 @@ document.querySelectorAll('.mold-tab').forEach(b => {
 // ---- Smart Dynamic Column Engine (mlvb, hop, bangke) ----
 const DEFAULT_COLUMNS = {
   mlvb: [
-    { key: 'stt', label: 'STT', width_pct: 5.0, align: 'center', is_stt: true },
-    { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 13.0, align: 'center' },
-    { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 11.5, align: 'center' },
-    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 27.0, align: 'left' },
-    { key: 'tac_gia', label: 'Tác giả', width_pct: 8.5, align: 'center' },
-    { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.5, align: 'center' },
-    { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.0, align: 'center' },
-    { key: 'do_mat', label: 'Độ\nmật', width_pct: 6.0, align: 'center' },
-    { key: 'so_trang', label: 'Trang\nsố', width_pct: 8.0, align: 'center' },
-    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 7.5, align: 'center' },
+    { key: 'stt', label: 'STT', width_pct: 4.0, align: 'center', is_stt: true },
+    { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 11.5, align: 'center' },
+    { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 9.5, align: 'center' },
+    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 36.5, align: 'left' },
+    { key: 'tac_gia', label: 'Tác giả', width_pct: 9.5, align: 'center' },
+    { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.2, align: 'center' },
+    { key: 'ban_sao', label: 'Bản\nsao', width_pct: 5.0, align: 'center' },
+    { key: 'do_mat', label: 'Độ\nmật', width_pct: 4.8, align: 'center' },
+    { key: 'so_trang', label: 'Trang\nsố', width_pct: 6.0, align: 'center' },
+    { key: 'ghi_chu', label: 'Ghi\nchú', width_pct: 6.0, align: 'center' },
   ],
   mlhs: [
     { key: 'hop', label: 'Hộp/Cặp\nsố', width_pct: 8.5, align: 'center' },
@@ -3526,22 +3526,28 @@ function applyPayload(mold, data) {
         c.label = 'Bản gốc/\nBản chính';
       }
     });
-    // Auto-upgrade unmodified legacy column widths (7.0/6.5/6.5 -> 8.0/6.0/6.0) so "103/104" never clips
+    // Auto-upgrade unmodified legacy MLVB default column widths to tightened compact widths (36.5% trich_yeu, crisp 10 cols)
     const cTrang = tableColumns.mlvb.find(c => c && c.key === 'so_trang');
-    const cSao = tableColumns.mlvb.find(c => c && c.key === 'ban_sao');
-    const cMat = tableColumns.mlvb.find(c => c && c.key === 'do_mat');
-    if (cTrang && cSao && cMat && cTrang.width_pct === 7.0 && cSao.width_pct === 6.5 && cMat.width_pct === 6.5) {
-      cTrang.width_pct = 8.0;
-      cSao.width_pct = 6.0;
-      cMat.width_pct = 6.0;
+    const cTy = tableColumns.mlvb.find(c => c && c.key === 'trich_yeu');
+    const cGc = tableColumns.mlvb.find(c => c && c.key === 'ghi_chu');
+    if (cTrang && cTy && cGc && (cTy.width_pct === 27.0 || cTy.width_pct === 28.5) && (cTrang.width_pct === 8.0 || cTrang.width_pct === 7.0) && cGc.width_pct === 7.5) {
+      const defByKey = Object.fromEntries(DEFAULT_COLUMNS.mlvb.map(c => [c.key, c.width_pct]));
+      tableColumns.mlvb.forEach(c => { if (defByKey[c.key]) c.width_pct = defByKey[c.key]; });
+      rebalanceColumnWidths(tableColumns.mlvb);
     }
     renderTableHead('mlvb');
+    const isMlvbLand = getMoldOrientation('mlvb') === 'landscape';
     const defT = [
-      { text: data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
-      { text: data.title2 ?? '', bold: true, size: 14, align: 'center', placeholder: 'NHẬP TÊN LOẠI TÀI LIỆU / TIÊU ĐỀ (VD: KẾ HOẠCH CHUNG NĂM 2025)' },
-      { text: data.title3 ?? '', bold: true, size: 14, align: 'center', placeholder: 'NHẬP TÊN CƠ QUAN / NHIỆM KỲ (VD: CỦA ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH)' },
+      { text: smartWrapMlvbTitle(data.title1 ?? 'MỤC LỤC TÀI LIỆU VĂN BẢN', isMlvbLand), bold: true, size: 14, align: 'center' },
+      { text: smartWrapMlvbTitle(data.title2 ?? '', isMlvbLand), bold: true, size: 14, align: 'center', placeholder: 'NHẬP TÊN LOẠI TÀI LIỆU / TIÊU ĐỀ (VD: KẾ HOẠCH CHUNG NĂM 2025)' },
+      { text: smartWrapMlvbTitle(data.title3 ?? '', isMlvbLand), bold: true, size: 14, align: 'center', placeholder: 'NHẬP TÊN CƠ QUAN / NHIỆM KỲ (VD: CỦA ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH)' },
     ];
-    renderTitles('sheet-mlvb', data.titles, defT);
+    const normTitles = Array.isArray(data.titles) && data.titles.length
+      ? data.titles.map(t => (typeof t === 'string'
+        ? { text: smartWrapMlvbTitle(t, isMlvbLand), bold: true, size: 14, align: 'center' }
+        : { ...t, text: smartWrapMlvbTitle(t.text || '', isMlvbLand) }))
+      : null;
+    renderTitles('sheet-mlvb', normTitles, defT);
     const tbody = document.getElementById('mlvbBody');
     tbody.innerHTML = '';
     const frag = document.createDocumentFragment();
@@ -9641,6 +9647,163 @@ function bpCompactRowStyles(rawStyles) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+const _MLVB_TITLE_NO_BREAK_RE = [
+  /ĐẢNG ỦY KHỐI DOANH NGHIỆP(?:\s+TỈNH)?/g,
+  /ĐẢNG BỘ KHỐI DOANH NGHIỆP(?:\s+TỈNH)?/g,
+  /ĐẠI HỘI ĐẠI BIỂU/g,
+  /BAN CHẤP HÀNH/g,
+  /BAN THƯỜNG VỤ/g,
+  /BAN THƯỜNG TRỰC/g,
+  /TIỂU BAN NHÂN SỰ/g,
+  /PHÓ BÍ THƯ/g,
+  /CHỦ NHIỆM/g,
+  /LẦN THỨ\s+[IVX\d]+/g,
+  /KHÓA\s+[IVX\d]+/g,
+  /NHIỆM KỲ\s+\d{4}\s*[–\-]\s*\d{4}/g,
+  /\d{4}\s*[–\-]\s*\d{4}/g,
+  /TỪ\s+(?:THÁNG|NGÀY|NĂM)\s+[\d/]+/g,
+  /ĐẾN\s+(?:THÁNG|NGÀY|NĂM)\s+[\d/]+/g,
+  /THÁNG,\s*QUÝ,\s*6\s*THÁNG(?:,\s*9\s*THÁNG)?(?:,\s*NĂM)?/g,
+  /TIÊU CHUẨN CHÍNH TRỊ/g,
+  /CÔNG TÁC CÁN BỘ/g,
+  /XÂY DỰNG ĐẢNG/g,
+  /CHƯƠNG TRÌNH HÀNH ĐỘNG/g,
+  /BÁO CÁO CHÍNH TRỊ/g,
+  /BÁO CÁO KIỂM ĐIỂM/g,
+  /HƯỚNG DẪN/g,
+  /CHUẨN BỊ/g,
+];
+
+const _MLVB_TITLE_PREFER_BEFORE = [
+  [/^(?:TRÌNH|CHUẨN BỊ|DỰ)\s+ĐẠI HỘI\b/, -650],
+  [/^LẦN THỨ\s+[IVX\d]+,\s*NHIỆM KỲ\b/, -620],
+  [/^KHÓA\s+[IVX\d]+,\s*NHIỆM KỲ\b/, -580],
+  [/^NHIỆM KỲ\s+\d{4}\b/, -420],
+  [/^TỪ\s+(?:THÁNG|NGÀY|NĂM)\s+\d/, -550],
+  [/^VÀ\s+TIỂU BAN\b/, -520],
+  [/^VÀ\s+CÁC\b/, -320],
+  [/^HƯỚNG DẪN\b/, -380],
+  [/^VỀ\s+(?:VIỆC|CÔNG TÁC|TIÊU CHUẨN|THÀNH LẬP|KẾT LUẬN|KIỂM TRA|SƠ KẾT|CHUYÊN ĐỀ|CHẾ ĐỘ|BIÊN SOẠN|NHẬN XÉT|BAN HÀNH)\b/, -340],
+  [/^VỀ\s+/, -220],
+];
+
+function smartWrapMlvbTitle(rawText, isLandscape = true) {
+  const s = String(rawText || '').trim().toLocaleUpperCase('vi-VN');
+  if (!s) return '';
+  const maxChars = isLandscape ? 92 : 60;
+  const outLines = [];
+
+  for (const rawPara of s.split('\n')) {
+    const para = rawPara.replace(/\s+/g, ' ').trim();
+    if (!para) continue;
+    if (para.length <= maxChars) {
+      outLines.push(para);
+      continue;
+    }
+
+    const words = para.split(' ');
+    const n = words.length;
+    const starts = [];
+    const ends = [];
+    let pos = 0;
+    for (let i = 0; i < n; i++) {
+      starts.push(pos);
+      pos += words[i].length;
+      ends.push(pos);
+      pos += 1;
+    }
+
+    const protectedBreaks = new Set();
+    for (const rePat of _MLVB_TITLE_NO_BREAK_RE) {
+      rePat.lastIndex = 0;
+      let m;
+      while ((m = rePat.exec(para)) !== null) {
+        const ms = m.index;
+        const me = ms + m[0].length;
+        for (let wi = 1; wi < n; wi++) {
+          if (ms < starts[wi] && starts[wi] < me) protectedBreaks.add(wi);
+        }
+      }
+    }
+
+    const breakBonus = new Array(n + 1).fill(0);
+    for (let wi = 1; wi < n; wi++) {
+      const prevW = words[wi - 1];
+      const tailStr = para.slice(starts[wi]);
+      let b = 0;
+      if (prevW.endsWith(';')) b -= 950;
+      else if (prevW.endsWith(',')) b -= 380;
+      else if (prevW.endsWith(':')) b -= 300;
+      for (const [rePat, bonus] of _MLVB_TITLE_PREFER_BEFORE) {
+        if (rePat.test(tailStr)) {
+          b = b < 0 ? Math.min(b, bonus) : (b + bonus);
+          break;
+        }
+      }
+      if (protectedBreaks.has(wi) && !prevW.endsWith(';') && !prevW.endsWith(',')) {
+        b += 900;
+      }
+      breakBonus[wi] = b;
+    }
+
+    const solveK = (kLines) => {
+      const INF = 1e18;
+      const dp = Array.from({ length: kLines + 1 }, () => new Array(n + 1).fill(INF));
+      const parent = Array.from({ length: kLines + 1 }, () => new Array(n + 1).fill(-1));
+      dp[0][0] = 0;
+      const target = para.length / kLines;
+      for (let l = 1; l <= kLines; l++) {
+        for (let j = l; j <= n; j++) {
+          for (let i = l - 1; i < j; i++) {
+            if (dp[l - 1][i] >= INF) continue;
+            const lineLen = ends[j - 1] - starts[i];
+            if (lineLen > maxChars) continue;
+            const diff = lineLen - target;
+            let cost = dp[l - 1][i] + diff * diff * 0.22;
+            if (lineLen < 22 && l === kLines && !/^(?:LẦN THỨ|KHÓA|NHIỆM KỲ|TỪ\s+THÁNG)/.test(para.slice(starts[i]))) {
+              cost += 1200;
+            } else if (lineLen < 28) {
+              cost += 450;
+            }
+            if (j < n) cost += breakBonus[j];
+            if (cost < dp[l][j]) {
+              dp[l][j] = cost;
+              parent[l][j] = i;
+            }
+          }
+        }
+      }
+      if (dp[kLines][n] >= INF) return { lines: null, cost: INF };
+      const lines = [];
+      let cur = n;
+      for (let l = kLines; l >= 1; l--) {
+        const prev = parent[l][cur];
+        lines.push(words.slice(prev, cur).join(' '));
+        cur = prev;
+      }
+      lines.reverse();
+      return { lines, cost: dp[kLines][n] };
+    };
+
+    const minK = Math.max(2, Math.ceil(para.length / maxChars));
+    let bestLines = null;
+    for (let kTry = minK; kTry < minK + 4; kTry++) {
+      const r1 = solveK(kTry);
+      if (r1.lines) {
+        bestLines = r1.lines;
+        if (kTry < 4 && para.length >= maxChars * (kTry - 0.15)) {
+          const r2 = solveK(kTry + 1);
+          if (r2.lines && r2.cost + 250 < r1.cost) bestLines = r2.lines;
+        }
+        break;
+      }
+    }
+    if (bestLines) outLines.push(...bestLines);
+    else outLines.push(para);
+  }
+  return outLines.join('\n');
+}
+
 function bpBuildCompactTabPayload(tabName, rawData) {
   const data = (rawData && typeof rawData === 'object') ? rawData : {};
   const incomingCols = (Array.isArray(data.columns) && data.columns.length)
@@ -9653,18 +9816,22 @@ function bpBuildCompactTabPayload(tabName, rawData) {
     ? incomingCols
     : JSON.parse(JSON.stringify(DEFAULT_COLUMNS.mlvb));
 
+  const isLand = getMoldOrientation('mlvb') === 'landscape';
   let titles;
   if (Array.isArray(data.titles) && data.titles.length) {
-    titles = data.titles.map(t => (typeof t === 'string' ? { text: t, bold: true, size: 14, align: 'center' } : { ...t }));
+    titles = data.titles
+      .map(t => (typeof t === 'string' ? { text: t, bold: true, size: 14, align: 'center' } : { ...t }))
+      .filter(t => String(t.text || '').trim())
+      .map(t => ({ ...t, text: smartWrapMlvbTitle(t.text, isLand) }));
   } else {
     const rawSheetTitle = String(data.sheet_title || '').trim();
     const t2 = String(data.title2 || '').trim()
       || ((rawSheetTitle && !/^\d+$/.test(rawSheetTitle) && rawSheetTitle.length >= 4) ? rawSheetTitle : String(tabName || '').trim());
     titles = [
-      { text: String(data.title1 || 'MỤC LỤC TÀI LIỆU VĂN BẢN'), bold: true, size: 14, align: 'center' },
-      { text: t2, bold: true, size: 14, align: 'center' },
-      { text: String(data.title3 || ''), bold: true, size: 14, align: 'center' },
-    ];
+      { text: smartWrapMlvbTitle(String(data.title1 || 'MỤC LỤC TÀI LIỆU VĂN BẢN'), isLand), bold: true, size: 14, align: 'center' },
+      { text: smartWrapMlvbTitle(t2, isLand), bold: true, size: 14, align: 'center' },
+      { text: smartWrapMlvbTitle(String(data.title3 || ''), isLand), bold: true, size: 14, align: 'center' },
+    ].filter(t => t.text);
   }
 
   const rawRows = (Array.isArray(data.rows) ? data.rows : []).filter(r => r && !bpIsColIdxRow(r));

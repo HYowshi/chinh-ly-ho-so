@@ -552,6 +552,178 @@ def _set_para_text(p_elem, text, strip_numpr=False):
             t.text = line
 
 
+_MLVB_NO_BREAK_PHRASES = [
+    r'ĐẢNG ỦY KHỐI DOANH NGHIỆP(?:\s+TỈNH)?',
+    r'ĐẢNG BỘ KHỐI DOANH NGHIỆP(?:\s+TỈNH)?',
+    r'ĐẠI HỘI ĐẠI BIỂU',
+    r'BAN CHẤP HÀNH',
+    r'BAN THƯỜNG VỤ',
+    r'BAN THƯỜNG TRỰC',
+    r'TIỂU BAN NHÂN SỰ',
+    r'PHÓ BÍ THƯ',
+    r'CHỦ NHIỆM',
+    r'LẦN THỨ\s+[IVX\d]+',
+    r'KHÓA\s+[IVX\d]+',
+    r'NHIỆM KỲ\s+\d{4}\s*[–\-]\s*\d{4}',
+    r'\d{4}\s*[–\-]\s*\d{4}',
+    r'TỪ\s+(?:THÁNG|NGÀY|NĂM)\s+[\d/]+',
+    r'ĐẾN\s+(?:THÁNG|NGÀY|NĂM)\s+[\d/]+',
+    r'THÁNG,\s*QUÝ,\s*6\s*THÁNG(?:,\s*9\s*THÁNG)?(?:,\s*NĂM)?',
+    r'TIÊU CHUẨN CHÍNH TRỊ',
+    r'CÔNG TÁC CÁN BỘ',
+    r'XÂY DỰNG ĐẢNG',
+    r'CHƯƠNG TRÌNH HÀNH ĐỘNG',
+    r'BÁO CÁO CHÍNH TRỊ',
+    r'BÁO CÁO KIỂM ĐIỂM',
+    r'HƯỚNG DẪN',
+    r'CHUẨN BỊ',
+]
+
+_MLVB_PREFER_BEFORE = [
+    (r'^(?:TRÌNH|CHUẨN BỊ|DỰ)\s+ĐẠI HỘI\b', -650.0),
+    (r'^LẦN THỨ\s+[IVX\d]+,\s*NHIỆM KỲ\b', -620.0),
+    (r'^KHÓA\s+[IVX\d]+,\s*NHIỆM KỲ\b', -580.0),
+    (r'^NHIỆM KỲ\s+\d{4}\b', -420.0),
+    (r'^TỪ\s+(?:THÁNG|NGÀY|NĂM)\s+\d', -550.0),
+    (r'^VÀ\s+TIỂU BAN\b', -520.0),
+    (r'^VÀ\s+CÁC\b', -320.0),
+    (r'^HƯỚNG DẪN\b', -380.0),
+    (r'^VỀ\s+(?:VIỆC|CÔNG TÁC|TIÊU CHUẨN|THÀNH LẬP|KẾT LUẬN|KIỂM TRA|SƠ KẾT|CHUYÊN ĐỀ|CHẾ ĐỘ|BIÊN SOẠN|NHẬN XÉT|BAN HÀNH)\b', -340.0),
+    (r'^VỀ\s+', -220.0),
+]
+
+
+def _smart_wrap_mlvb_title(raw_text, is_landscape=True):
+    """Force UPPERCASE and apply balanced semantic Vietnamese line-wrapping for MLVB headings."""
+    s = str(raw_text or '').strip().upper()
+    if not s:
+        return ''
+    max_chars = 92 if is_landscape else 60
+    out_lines = []
+    for raw_para in s.split('\n'):
+        para = re.sub(r'\s+', ' ', raw_para).strip()
+        if not para:
+            continue
+        if len(para) <= max_chars:
+            out_lines.append(para)
+            continue
+
+        words = para.split(' ')
+        n = len(words)
+        starts, ends = [], []
+        pos = 0
+        for w in words:
+            starts.append(pos)
+            pos += len(w)
+            ends.append(pos)
+            pos += 1
+
+        protected = set()
+        for pat in _MLVB_NO_BREAK_PHRASES:
+            for m in re.finditer(pat, para):
+                ms, me = m.start(), m.end()
+                for wi in range(1, n):
+                    if ms < starts[wi] < me:
+                        protected.add(wi)
+
+        break_bonus = [0.0] * (n + 1)
+        for wi in range(1, n):
+            prev_w = words[wi - 1]
+            tail_str = para[starts[wi]:]
+            b = 0.0
+            if prev_w.endswith(';'):
+                b -= 950.0
+            elif prev_w.endswith(','):
+                b -= 380.0
+            elif prev_w.endswith(':'):
+                b -= 300.0
+            for pat, bonus in _MLVB_PREFER_BEFORE:
+                if re.match(pat, tail_str):
+                    b = min(b, bonus) if b < 0 else (b + bonus)
+                    break
+            if wi in protected and not prev_w.endswith(';') and not prev_w.endswith(','):
+                b += 900.0
+            break_bonus[wi] = b
+
+        def _solve_k(k_lines):
+            INF = 1e18
+            dp = [[INF] * (n + 1) for _ in range(k_lines + 1)]
+            parent = [[-1] * (n + 1) for _ in range(k_lines + 1)]
+            dp[0][0] = 0.0
+            target = len(para) / float(k_lines)
+            for l in range(1, k_lines + 1):
+                for j in range(l, n + 1):
+                    for i in range(l - 1, j):
+                        if dp[l - 1][i] >= INF:
+                            continue
+                        line_len = ends[j - 1] - starts[i]
+                        if line_len > max_chars:
+                            continue
+                        diff = line_len - target
+                        cost = dp[l - 1][i] + (diff * diff) * 0.22
+                        if line_len < 22 and l == k_lines and not re.match(r'^(?:LẦN THỨ|KHÓA|NHIỆM KỲ|TỪ\s+THÁNG)', para[starts[i]:]):
+                            cost += 1200.0
+                        elif line_len < 28:
+                            cost += 450.0
+                        if j < n:
+                            cost += break_bonus[j]
+                        if cost < dp[l][j]:
+                            dp[l][j] = cost
+                            parent[l][j] = i
+            if dp[k_lines][n] >= INF:
+                return None, INF
+            lines = []
+            cur = n
+            for l in range(k_lines, 0, -1):
+                prev = parent[l][cur]
+                lines.append(' '.join(words[prev:cur]))
+                cur = prev
+            lines.reverse()
+            return lines, dp[k_lines][n]
+
+        min_k = max(2, (len(para) + max_chars - 1) // max_chars)
+        best_lines = None
+        for k_try in range(min_k, min_k + 4):
+            cand, c_val = _solve_k(k_try)
+            if cand is not None:
+                best_lines = cand
+                if k_try < 4 and len(para) >= max_chars * (k_try - 0.15):
+                    cand2, c_val2 = _solve_k(k_try + 1)
+                    if cand2 is not None and c_val2 + 250.0 < c_val:
+                        best_lines = cand2
+                break
+        if best_lines:
+            out_lines.extend(best_lines)
+        else:
+            out_lines.append(para)
+    # Keep year ranges (2015 – 2020, 2015-2020) glued on one line inside Word
+    joined = '\n'.join(out_lines)
+    joined = re.sub(r'(\b\d{4})\s*([–\-])\s*(\d{4}\b)', lambda m: f'{m.group(1)}\u00A0{m.group(2)}\u00A0{m.group(3)}' if ' ' in m.group(0) else f'{m.group(1)}\u2011{m.group(3)}', joined)
+    return joined
+
+
+def _normalize_mlvb_titles(titles_list, is_landscape=True):
+    """Normalize MLVB title objects: force UPPERCASE + semantic line-wrap + crisp compact spacing."""
+    out = []
+    for item in (titles_list or []):
+        if isinstance(item, str):
+            it = {'text': item, 'bold': True, 'size': 14, 'align': 'center'}
+        elif isinstance(item, dict):
+            it = dict(item)
+        else:
+            continue
+        raw = str(it.get('text', '') or '').strip()
+        if not raw:
+            continue
+        it['text'] = _smart_wrap_mlvb_title(raw, is_landscape=is_landscape)
+        if 'bold' not in it:
+            it['bold'] = True
+        if not it.get('size'):
+            it['size'] = 14
+        out.append(it)
+    return out
+
+
 def _build_styled_title_para(proto_p, item):
     """Build a single styled title paragraph cloned from proto_p."""
     txt = str(item.get('text', '')).strip()
@@ -567,6 +739,13 @@ def _build_styled_title_para(proto_p, item):
     if jc is None:
         jc = ET.SubElement(pPr, f'{W}jc')
     jc.set(f'{W}val', _norm_w_jc(item.get('align'), 'center'))
+    sp = pPr.find(f'{W}spacing')
+    if sp is None:
+        sp = ET.SubElement(pPr, f'{W}spacing')
+    sp.set(f'{W}before', '0')
+    sp.set(f'{W}after', '40')
+    sp.set(f'{W}line', '264')
+    sp.set(f'{W}lineRule', 'auto')
 
     sz_val = str(int(round(float(item.get('size', 14)) * 2)))
     for r_el in p_el.findall(f'{W}r'):
@@ -693,7 +872,7 @@ def _set_tc_align(tc_elem, align):
 
 def _compute_twip_widths(columns, total_twips):
     """Distribute total_twips proportionally across columns based on width_pct."""
-    pcts = [max(4.0, float(c.get('width_pct') or 12.0)) for c in columns]
+    pcts = [max(3.5, float(c.get('width_pct') or 10.0)) for c in columns]
     s = sum(pcts) or 100.0
     widths = [int(round(total_twips * p / s)) for p in pcts]
     if widths:
@@ -701,7 +880,7 @@ def _compute_twip_widths(columns, total_twips):
     return widths
 
 
-def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True):
+def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True, tight_cell_mar=True):
     total_w = sum(col_widths)
     tblPr = tbl.find(f'{W}tblPr')
     if tblPr is not None:
@@ -724,6 +903,15 @@ def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True):
         if layout is None:
             layout = ET.SubElement(tblPr, f'{W}tblLayout')
         layout.set(f'{W}type', 'fixed')
+        if tight_cell_mar:
+            # Tighten cell padding (45 twips ~0.8mm L/R instead of Word default 108 twips ~1.9mm) -> reclaims >2.2cm across 10 cols!
+            for old_cm in list(tblPr.findall(f'{W}tblCellMar')):
+                tblPr.remove(old_cm)
+            cm = ET.SubElement(tblPr, f'{W}tblCellMar')
+            for side, val in (('top', '40'), ('left', '45'), ('bottom', '40'), ('right', '45')):
+                s_el = ET.SubElement(cm, f'{W}{side}')
+                s_el.set(f'{W}w', val)
+                s_el.set(f'{W}type', 'dxa')
     tblGrid = tbl.find(f'{W}tblGrid')
     if tblGrid is not None:
         for ch in list(tblGrid):
@@ -733,8 +921,19 @@ def _rebuild_tbl_grid(tbl, col_widths, tbl_ind=0, center_tbl=True):
             gc.set(f'{W}w', str(w))
 
 
+_COMPACT_HDR_LABELS = {
+    'so_ky_hieu': ('Số, ký hiệu', 'Số,\nký hiệu'),
+    'ngay_thang': ('Ngày tháng', 'Ngày\ntháng'),
+    'ban_goc_chinh': ('Bản gốc/Bản chính', 'Bản gốc/\nBản chính'),
+    'ban_sao': ('Bản sao', 'Bản\nsao'),
+    'do_mat': ('Độ mật', 'Độ\nmật'),
+    'so_trang': ('Trang số', 'Trang\nsố'),
+    'ghi_chu': ('Ghi chú', 'Ghi\nchú'),
+}
+
+
 def _build_dynamic_header_row(orig_hdr_tr, columns, col_widths, force_sz_val=None):
-    """Rebuild header row with exact column count, custom titles, and widths."""
+    """Rebuild header row with exact column count, custom titles, crisp multi-line narrow headers, and widths."""
     tcs = orig_hdr_tr.findall(f'{W}tc')
     proto_tc = copy.deepcopy(tcs[1] if len(tcs) > 1 else tcs[0])
     for old_tc in tcs:
@@ -742,8 +941,16 @@ def _build_dynamic_header_row(orig_hdr_tr, columns, col_widths, force_sz_val=Non
     for col, w in zip(columns, col_widths):
         tc = copy.deepcopy(proto_tc)
         _set_tc_width(tc, w)
-        _set_cell_text(tc, col.get('label', ''), strip_numpr=True)
+        raw_lbl = str(col.get('label', '') or '')
+        if '\n' not in raw_lbl:
+            ck = str(col.get('key', '') or '')
+            if ck in _COMPACT_HDR_LABELS and re.sub(r'\s+', ' ', raw_lbl.strip()).lower() == _COMPACT_HDR_LABELS[ck][0].lower():
+                raw_lbl = _COMPACT_HDR_LABELS[ck][1]
+            elif ck == 'ban_goc_chinh' and '/' in raw_lbl:
+                raw_lbl = re.sub(r'\s*/\s*', '/\n', raw_lbl.strip(), count=1)
+        _set_cell_text(tc, raw_lbl, strip_numpr=True)
         _set_tc_align(tc, 'center')
+        _set_tc_valign(tc, 'center')
         if force_sz_val:
             for r_el in tc.findall(f'.//{W}r'):
                 rPr = r_el.find(f'{W}rPr')
@@ -849,7 +1056,7 @@ def _set_tc_valign(tc, valign):
     va.set(f'{W}val', wval)
 
 
-MIDDLE_VALIGN_KEYS = {'so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ban_goc_chinh', 'ban_sao', 'do_mat'}
+TOP_VALIGN_KEYS = {'trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung'}
 
 
 def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt_numpr=True, cell_styles=None):
@@ -868,15 +1075,20 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
         _set_tc_width(tc, w)
         if is_stt and keep_stt_numpr:
             _set_cell_text(tc, '', strip_numpr=False)
+            _set_tc_valign(tc, 'center')
         else:
-            disp_val = protect_vi_text_breaks(val) if col.get('key') in PROTECT_BREAK_KEYS else val
+            k_col = col.get('key')
+            disp_val = protect_vi_text_breaks(val) if k_col in PROTECT_BREAK_KEYS else val
+            if k_col in ('so_ky_hieu', 'tac_gia') and disp_val:
+                # Keep hyphens inside short doc codes / acronyms non-breaking so Word wraps cleanly after "/"
+                disp_val = re.sub(r'(\d+)\-([A-Za-zÀ-ỹ]+)', r'\1' + '\u2011' + r'\2', disp_val)
             _set_cell_text(tc, disp_val, strip_numpr=True)
-            _set_tc_align(tc, col.get('align') or ('left' if col.get('key') in ('trich_yeu', 'noi_dung', 'ten_dvbq') else 'center'))
-            default_va = 'middle' if col.get('key') in MIDDLE_VALIGN_KEYS else 'top'
-            custom_va = (cell_styles.get(col['key']) or {}).get('valign')
+            _set_tc_align(tc, col.get('align') or ('left' if k_col in TOP_VALIGN_KEYS else 'center'))
+            default_va = 'top' if k_col in TOP_VALIGN_KEYS else 'middle'
+            custom_va = (cell_styles.get(k_col) or {}).get('valign')
             _set_tc_valign(tc, custom_va or default_va)
-            if col['key'] in cell_styles:
-                _apply_cell_style_docx(tc, cell_styles[col['key']])
+            if k_col in cell_styles:
+                _apply_cell_style_docx(tc, cell_styles[k_col])
         row_el.append(tc)
     return row_el
 
@@ -887,16 +1099,16 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
 # Dynamic columns supported (add/delete/rename) | Auto STT (<w:numPr>) + Footer
 # ==============================================================================
 DEFAULT_MLVB_COLS = [
-    {'key': 'stt', 'label': 'STT', 'width_pct': 5.0, 'align': 'center', 'is_stt': True},
+    {'key': 'stt', 'label': 'STT', 'width_pct': 4.0, 'align': 'center', 'is_stt': True},
     {'key': 'so_ky_hieu', 'label': 'Số,\nký hiệu', 'width_pct': 11.5, 'align': 'center'},
-    {'key': 'ngay_thang', 'label': 'Ngày\ntháng', 'width_pct': 11.5, 'align': 'center'},
-    {'key': 'trich_yeu', 'label': 'Tên loại và trích yếu', 'width_pct': 28.5, 'align': 'left'},
-    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 8.5, 'align': 'center'},
-    {'key': 'ban_goc_chinh', 'label': 'Bản gốc/\nBản chính', 'width_pct': 7.5, 'align': 'center'},
-    {'key': 'ban_sao', 'label': 'Bản\nsao', 'width_pct': 6.0, 'align': 'center'},
-    {'key': 'do_mat', 'label': 'Độ\nmật', 'width_pct': 6.0, 'align': 'center'},
-    {'key': 'so_trang', 'label': 'Trang\nsố', 'width_pct': 8.0, 'align': 'center'},
-    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 7.5, 'align': 'center'},
+    {'key': 'ngay_thang', 'label': 'Ngày\ntháng', 'width_pct': 9.5, 'align': 'center'},
+    {'key': 'trich_yeu', 'label': 'Tên loại và trích yếu', 'width_pct': 36.5, 'align': 'left'},
+    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 9.5, 'align': 'center'},
+    {'key': 'ban_goc_chinh', 'label': 'Bản gốc/\nBản chính', 'width_pct': 7.2, 'align': 'center'},
+    {'key': 'ban_sao', 'label': 'Bản\nsao', 'width_pct': 5.0, 'align': 'center'},
+    {'key': 'do_mat', 'label': 'Độ\nmật', 'width_pct': 4.8, 'align': 'center'},
+    {'key': 'so_trang', 'label': 'Trang\nsố', 'width_pct': 6.0, 'align': 'center'},
+    {'key': 'ghi_chu', 'label': 'Ghi\nchú', 'width_pct': 6.0, 'align': 'center'},
 ]
 
 
@@ -1137,22 +1349,14 @@ def render_mlvb(data):
 
     body = root.find(f'{W}body')
     if data.get('titles'):
-        _apply_styled_titles(body, data['titles'])
+        _apply_styled_titles(body, _normalize_mlvb_titles(data['titles'], is_landscape=is_land))
     else:
-        title_paras = []
-        for ch in body:
-            if ch.tag == f'{W}tbl':
-                break
-            if ch.tag == f'{W}p':
-                txt = ''.join(x.text or '' for x in ch.findall(f'.//{W}t')).strip()
-                if txt:
-                    title_paras.append(ch)
-        if len(title_paras) >= 1:
-            _set_para_text(title_paras[0], data.get('title1', 'MỤC LỤC TÀI LIỆU VĂN BẢN'))
-        if len(title_paras) >= 2:
-            _set_para_text(title_paras[1], data.get('title2', ''))
-        if len(title_paras) >= 3:
-            _set_para_text(title_paras[2], data.get('title3', ''))
+        raw_fallback = [
+            {'text': data.get('title1', 'MỤC LỤC TÀI LIỆU VĂN BẢN'), 'bold': True, 'size': 14, 'align': 'center'},
+            {'text': data.get('title2', ''), 'bold': True, 'size': 14, 'align': 'center'},
+            {'text': data.get('title3', ''), 'bold': True, 'size': 14, 'align': 'center'},
+        ]
+        _apply_styled_titles(body, _normalize_mlvb_titles(raw_fallback, is_landscape=is_land))
 
     page_w, _ = _paper_dims_twips(paper_size, landscape=is_land)
     total_w = max(5000, page_w - m_left - m_right)
@@ -1245,6 +1449,7 @@ def render_mlvb_batch(data):
                 {'text': t, 'bold': True, 'size': 14, 'align': 'center'}
                 for t in fallback_titles if str(t).strip()
             ]
+        titles_list = _normalize_mlvb_titles(titles_list, is_landscape=is_land)
         for item in titles_list:
             if not isinstance(item, dict):
                 continue
