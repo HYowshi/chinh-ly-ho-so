@@ -3733,18 +3733,29 @@ function applyPayload(mold, data) {
     checkDuplicates('bangke');
   } else if (mold === 'bia') {
     const defTop = [
-      { text: data.line1 ?? 'ĐẢNG BỘ TỈNH BÌNH PHƯỚC', bold: false, size: 18, align: 'center' },
-      { text: data.line2 ?? 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: true, size: 18, align: 'center' },
+      { text: data.line1 ?? 'ĐẢNG BỘ THÀNH PHỐ ĐỒNG NAI', bold: false, size: 18, align: 'center' },
+      { text: data.line2 ?? 'ĐẢNG ỦY KHỐI DOANH NGHIỆP', bold: true, size: 18, align: 'center' },
       { text: data.line3 ?? '***********************', bold: true, size: 18, align: 'center' },
     ];
     const defMid = [
       { text: data.line4 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 36, align: 'center' },
-      { text: data.line5 ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: false, size: 24, align: 'center' },
+      { text: data.line5 ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY KHỐI DOANH NGHIỆP', bold: false, size: 24, align: 'center' },
       { text: data.line6 ?? '(NHIỆM KỲ 2020-2025)', bold: false, size: 24, align: 'center' },
     ];
-    // Migrate legacy saved default mid sizes (24/26, 20, 20) -> new standard (36, 24, 24)
+    // Migrate legacy Bình Phước default text -> Đồng Nai default text if untouched
+    let topData = Array.isArray(data.top_lines) && data.top_lines.length ? data.top_lines.map(x => ({ ...x })) : null;
+    if (topData && topData.length >= 2 && String(topData[0]?.text || '').trim() === 'ĐẢNG BỘ TỈNH BÌNH PHƯỚC') {
+      topData[0].text = 'ĐẢNG BỘ THÀNH PHỐ ĐỒNG NAI';
+      if (String(topData[1]?.text || '').trim() === 'ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH') {
+        topData[1].text = 'ĐẢNG ỦY KHỐI DOANH NGHIỆP';
+      }
+    }
+    // Migrate legacy saved default mid sizes (24/26, 20, 20) -> new standard (36, 24, 24) & legacy Bình Phước text
     let midData = Array.isArray(data.mid_lines) && data.mid_lines.length ? data.mid_lines.map(x => ({ ...x })) : null;
     if (midData && midData.length >= 2) {
+      if (String(midData[1]?.text || '').trim() === 'PHÔNG LƯU TRỮ ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH') {
+        midData[1].text = 'PHÔNG LƯU TRỮ ĐẢNG ỦY KHỐI DOANH NGHIỆP';
+      }
       const s0 = Number(midData[0]?.size || 0);
       const restLegacy = midData.slice(1).every(x => !x?.size || Number(x.size) === 20);
       if ((s0 === 24 || s0 === 26 || !s0) && restLegacy) {
@@ -3767,7 +3778,7 @@ function applyPayload(mold, data) {
         bindTitleElement(ta);
       });
     };
-    fillBiaBlock('#sheet-bia .bia-top', data.top_lines, defTop, false);
+    fillBiaBlock('#sheet-bia .bia-top', topData, defTop, false);
     fillBiaBlock('#sheet-bia .bia-mid', midData, defMid, true);
     document.getElementById('bia_phong').value = (data.phong_so && String(data.phong_so).trim() && String(data.phong_so).trim() !== '01') ? data.phong_so : '24';
     if (data.mlhs !== undefined) document.getElementById('bia_mlhs').value = data.mlhs;
