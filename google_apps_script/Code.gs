@@ -1,8 +1,14 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.14 — TOOL CHỈNH LÝ HỒ SƠ (ZERO-SPREADSHEETAPP SIÊU TỐC 375+ TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.17 — TOOL CHỈNH LÝ HỒ SƠ (ZERO-SPREADSHEETAPP SIÊU TỐC 375+ TAB)
  * ============================================================================
- * CẢI TIẾN BẢN v3.14:
+ * CẢI TIẾN BẢN v3.17:
+ * - Giữ nguyên tên Tab gốc (không `.trim()` làm mất dấu cách thừa đầu/cuối khiến `batchGet` báo `Unable to parse range`).
+ * - `fetchRangesBatchSafe`: khi 1 Tab lỗi `batchGet` (ví dụ tên có dấu phẩy `,`), tự thử lại bằng `Sheets.Spreadsheets.Values.get` (0 SpreadsheetApp).
+ * - `handleGetTabsSummaryBatch`: nhận kèm `sheet_ids` và tự fallback sang `SpreadsheetApp` + `findSheetSmart(ss, name, sheet_id)` + `readSheetMatrixBounded`
+ *   chỉ cho đúng các Tab bị Google Sheets API từ chối (tên có dấu phẩy/dấu cách ẩn/Unicode NFD/đổi tên/ít hơn 12 cột), đảm bảo 0 Tab rớt oan!
+ * - Sửa lỗi gõ thường `Sheets.Spreadsheets.values.batchGet` trong `handleCloneAllToMaster` sang `fetchRangesBatchSafe`.
+ * CẢI TIẾN BẢN v3.14–v3.16:
  * - Đường chạy nhanh KHÔNG GỌI `SpreadsheetApp` (0 RPC nặng) cho `list_sheets`, `ping`, `get_tab_summary`, `get_tabs_summary_batch` (tối đa 40 Tab/lượt)
  *   khi bật dịch vụ `Google Sheets API`: lưu sẵn `CACHED_SS_ID`/`CACHED_SS_TZ` trong `ScriptProperties`, dùng `ScriptCache.getAll/putAll` (1 RPC),
  *   và `fetchRangesBatchSafe` tự chia đôi nhị phân khi có 1 Tab bị đổi tên để không bao giờ rớt cả lô!
@@ -11,7 +17,7 @@
  * - Kế thừa trọn vẹn v3.13 (`readSheetData` 1 RPC + `mlhs` 8 cột), v3.12 (tự đọc tiêu đề Sheet), v3.11 (lọc trùng thông minh), v3.10 (gộp 200+ Tab siêu tốc), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
-var GAS_VERSION = '3.16';
+var GAS_VERSION = '3.17';
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
 var DUP_SIMILARITY_THRESHOLD = 0.9;
@@ -1293,23 +1299,37 @@ function fetchRangesBatchSafe(ssId, names, colRange) {
       var right = fetchRangesBatchSafe(ssId, names.slice(mid), rngSuffix);
       return left.concat(right);
     }
+    // Single-tab retry via Values.get (passes range in URL path rather than repeated query param,
+    // avoiding batchGet parser quirks on commas or special characters while still using 0 SpreadsheetApp calls)
+    try {
+      if (Sheets && Sheets.Spreadsheets && Sheets.Spreadsheets.Values && typeof Sheets.Spreadsheets.Values.get === 'function') {
+        var singleResp = Sheets.Spreadsheets.Values.get(
+          ssId,
+          "'" + escapeSheetNameA1(names[0]) + "'!" + rngSuffix,
+          { valueRenderOption: 'FORMATTED_VALUE' }
+        );
+        return [{ name: names[0], ok: true, values: (singleResp && singleResp.values) || [] }];
+      }
+    } catch (_) {
+      // Fall through and let caller handle SpreadsheetApp / findSheetSmart fallback
+    }
     var errMsg = (err && err.message) ? err.message : String(err);
     return [{ name: names[0], ok: false, error: 'Không đọc được tab "' + names[0] + '" (' + errMsg + ')' }];
   }
 }
 
 function handleGetTabSummary(body) {
-  var sheetNameRaw = String((body && (body.sheet_name || body.sheet)) || '').trim();
+  var sheetNameRaw = String((body && (body.sheet_name || body.sheet)) || '');
   var sheetId = body ? body.sheet_id : null;
   var forceRefresh = Boolean(body && body.refresh);
   var apiEnabled = hasSheetsAdvancedApi();
-  if (!sheetNameRaw && !sheetId) {
+  if (!sheetNameRaw.trim() && (sheetId === undefined || sheetId === null || String(sheetId) === '')) {
     return { ok: false, gas_version: GAS_VERSION, sheets_api_enabled: apiEnabled, used_sheets_api: false, error: 'Thiếu tên Tab' };
   }
 
   var ssId = getCachedSpreadsheetId(body);
   var cache = getSummaryCache();
-  var cKey = (ssId && sheetNameRaw) ? summaryCacheKey(ssId, sheetNameRaw) : '';
+  var cKey = (ssId && sheetNameRaw.trim()) ? summaryCacheKey(ssId, sheetNameRaw) : '';
   try {
     if (!forceRefresh && cache && cKey) {
       var cachedStr = cache.get(cKey);
@@ -1317,6 +1337,7 @@ function handleGetTabSummary(body) {
         var cachedObj = JSON.parse(cachedStr);
         if (cachedObj && cachedObj.ok) {
           cachedObj.cached = true;
+          cachedObj.requested_name = sheetNameRaw;
           cachedObj.gas_version = GAS_VERSION;
           cachedObj.sheets_api_enabled = apiEnabled;
           cachedObj.spreadsheet_id = ssId;
@@ -1329,8 +1350,8 @@ function handleGetTabSummary(body) {
   var tz = getCachedTimeZone();
   var resolvedName = sheetNameRaw;
 
-  // v3.14 Fast Path: Zero SpreadsheetApp calls!
-  if (apiEnabled && resolvedName) {
+  // v3.14 Fast Path: Zero SpreadsheetApp calls! (Preserves exact leading/trailing spaces in resolvedName)
+  if (apiEnabled && resolvedName.trim()) {
     try {
       var resp = Sheets.Spreadsheets.Values.get(
         ssId,
@@ -1338,6 +1359,7 @@ function handleGetTabSummary(body) {
         { valueRenderOption: 'FORMATTED_VALUE' }
       );
       var sumApi = extractTabSummaryFromMatrix((resp && resp.values) || [], resolvedName, tz);
+      sumApi.requested_name = sheetNameRaw;
       sumApi.gas_version = GAS_VERSION;
       sumApi.sheets_api_enabled = true;
       sumApi.used_sheets_api = true;
@@ -1351,7 +1373,7 @@ function handleGetTabSummary(body) {
       } catch (_) {}
       return sumApi;
     } catch (_) {
-      // Fall through to SpreadsheetApp / findSheetSmart if tab name changed or range failed
+      // Fall through to SpreadsheetApp / findSheetSmart if tab name changed, has comma/NFD, or range failed
     }
   }
 
@@ -1362,16 +1384,19 @@ function handleGetTabSummary(body) {
   if (!sh) {
     return {
       ok: false,
+      requested_name: sheetNameRaw,
+      sheet_name: sheetNameRaw,
       gas_version: GAS_VERSION,
       sheets_api_enabled: apiEnabled,
       used_sheets_api: false,
       spreadsheet_id: realSsId,
-      error: 'Không tìm thấy Tab "' + resolvedName + '" (hãy bấm ↻ Làm mới danh sách Tab)'
+      error: 'Không tìm thấy Tab "' + resolvedName.trim() + '" (hãy bấm ↻ Làm mới danh sách Tab)'
     };
   }
 
   var matrix = readSheetMatrixBounded(sh);
   var sumFallback = extractTabSummaryFromMatrix(matrix, sh.getName(), tz);
+  sumFallback.requested_name = sheetNameRaw;
   sumFallback.gas_version = GAS_VERSION;
   sumFallback.sheets_api_enabled = apiEnabled;
   sumFallback.used_sheets_api = false;
@@ -1391,16 +1416,35 @@ function handleGetTabSummary(body) {
 }
 
 function handleGetTabsSummaryBatch(body) {
+  var rawTabs = (body && Array.isArray(body.tabs)) ? body.tabs : null;
   var rawNames = (body && Array.isArray(body.sheet_names)) ? body.sheet_names : [];
+  var rawIds = (body && Array.isArray(body.sheet_ids)) ? body.sheet_ids : [];
   var forceRefresh = Boolean(body && body.refresh);
   var apiEnabled = hasSheetsAdvancedApi();
-  var names = [];
-  for (var i = 0; i < rawNames.length && names.length < 40; i++) {
-    var nm = String(rawNames[i] || '').trim();
-    if (nm) names.push(nm);
+
+  // v3.17: Preserve exact tab names (do NOT .trim() leading/trailing spaces) and keep sheet_id for fallback
+  var entries = [];
+  if (rawTabs && rawTabs.length) {
+    for (var ti = 0; ti < rawTabs.length && entries.length < 40; ti++) {
+      var tabRec = rawTabs[ti];
+      if (typeof tabRec === 'string') {
+        if (tabRec.trim()) entries.push({ name: tabRec, sheet_id: null });
+      } else if (tabRec && typeof tabRec === 'object') {
+        var tName = String(tabRec.name !== undefined ? tabRec.name : (tabRec.sheet_name || ''));
+        var tId = (tabRec.sheet_id !== undefined && tabRec.sheet_id !== null && String(tabRec.sheet_id) !== '') ? tabRec.sheet_id : null;
+        if (tName.trim() || tId !== null) entries.push({ name: tName, sheet_id: tId });
+      }
+    }
+  } else {
+    for (var i = 0; i < rawNames.length && entries.length < 40; i++) {
+      var nm = String(rawNames[i] || '');
+      var sid = (i < rawIds.length && rawIds[i] !== undefined && rawIds[i] !== null && String(rawIds[i]) !== '') ? rawIds[i] : null;
+      if (nm.trim() || sid !== null) entries.push({ name: nm, sheet_id: sid });
+    }
   }
+
   var ssId = getCachedSpreadsheetId(body);
-  if (!names.length) {
+  if (!entries.length) {
     return {
       ok: true,
       gas_version: GAS_VERSION,
@@ -1413,8 +1457,8 @@ function handleGetTabsSummaryBatch(body) {
 
   var cache = getSummaryCache();
   var keyByIdx = [];
-  for (var ki = 0; ki < names.length; ki++) {
-    keyByIdx.push(summaryCacheKey(ssId, names[ki]));
+  for (var ki = 0; ki < entries.length; ki++) {
+    keyByIdx.push(summaryCacheKey(ssId, entries[ki].name || ('id_' + entries[ki].sheet_id)));
   }
 
   // 1 single cache.getAll RPC for all requested tabs
@@ -1429,7 +1473,7 @@ function handleGetTabsSummaryBatch(body) {
 
   var resultsByIdx = {};
   var uncached = [];
-  for (var idx = 0; idx < names.length; idx++) {
+  for (var idx = 0; idx < entries.length; idx++) {
     var raw = cachedMap[keyByIdx[idx]];
     var hit = null;
     if (raw) {
@@ -1437,6 +1481,7 @@ function handleGetTabsSummaryBatch(body) {
         var parsed = JSON.parse(raw);
         if (parsed && parsed.ok) {
           parsed.cached = true;
+          parsed.requested_name = entries[idx].name;
           hit = parsed;
         }
       } catch (_) {}
@@ -1444,7 +1489,7 @@ function handleGetTabsSummaryBatch(body) {
     if (hit) {
       resultsByIdx[idx] = hit;
     } else {
-      uncached.push({ idx: idx, name: names[idx], key: keyByIdx[idx] });
+      uncached.push({ idx: idx, name: entries[idx].name, sheet_id: entries[idx].sheet_id, key: keyByIdx[idx] });
     }
   }
 
@@ -1463,47 +1508,78 @@ function handleGetTabsSummaryBatch(body) {
       } catch (_) {}
     };
 
+    var fallbackNeeded = [];
     if (apiEnabled) {
-      var uncachedNames = uncached.map(function(u) { return u.name; });
-      var fetched = fetchRangesBatchSafe(ssId, uncachedNames);
-      for (var bi = 0; bi < uncached.length; bi++) {
-        var uRec = uncached[bi];
-        var fRec = fetched[bi];
-        if (fRec && fRec.ok) {
-          var item = extractTabSummaryFromMatrix(fRec.values || [], uRec.name, tz);
-          item.used_sheets_api = true;
-          item.cached = false;
-          resultsByIdx[uRec.idx] = item;
-          stageForCache(uRec.key, item);
-        } else {
-          resultsByIdx[uRec.idx] = {
-            ok: false,
-            sheet_name: uRec.name,
-            error: (fRec && fRec.error) ? fRec.error : ('Không đọc được tab "' + uRec.name + '"')
-          };
+      var apiCandidates = [];
+      for (var ac = 0; ac < uncached.length; ac++) {
+        if (uncached[ac].name && uncached[ac].name.trim()) apiCandidates.push(uncached[ac]);
+        else fallbackNeeded.push({ rec: uncached[ac], apiError: '' });
+      }
+      if (apiCandidates.length > 0) {
+        var uncachedNames = apiCandidates.map(function(u) { return u.name; });
+        var fetched = fetchRangesBatchSafe(ssId, uncachedNames);
+        for (var bi = 0; bi < apiCandidates.length; bi++) {
+          var uRec = apiCandidates[bi];
+          var fRec = fetched[bi];
+          if (fRec && fRec.ok) {
+            var item = extractTabSummaryFromMatrix(fRec.values || [], uRec.name, tz);
+            item.requested_name = uRec.name;
+            item.used_sheets_api = true;
+            item.cached = false;
+            resultsByIdx[uRec.idx] = item;
+            stageForCache(uRec.key, item);
+          } else {
+            fallbackNeeded.push({
+              rec: uRec,
+              apiError: (fRec && fRec.error) ? fRec.error : ('Không đọc được tab "' + uRec.name + '"')
+            });
+          }
         }
       }
       usedApi = true;
     } else {
-      // Fallback: call SpreadsheetApp.getActiveSpreadsheet() ONCE before the loop, bounded range per tab
-      var ss = SpreadsheetApp.getActiveSpreadsheet();
       usedApi = false;
       for (var fi = 0; fi < uncached.length; fi++) {
-        var uItem = uncached[fi];
+        fallbackNeeded.push({ rec: uncached[fi], apiError: '' });
+      }
+    }
+
+    // Fallback: call SpreadsheetApp.getActiveSpreadsheet() ONCE only for tabs that failed Sheets API
+    // (handles commas, trailing/leading spaces, NFD/NFC mismatch, <12 cols, or renamed tabs via sheet_id)
+    if (fallbackNeeded.length > 0) {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      var realSsId = ss.getId();
+      for (var fbIdx = 0; fbIdx < fallbackNeeded.length; fbIdx++) {
+        var uItem = fallbackNeeded[fbIdx].rec;
+        var prevApiErr = fallbackNeeded[fbIdx].apiError;
         try {
-          var sh = ss.getSheetByName(uItem.name) || findSheetSmart(ss, uItem.name, null);
+          var sh = (uItem.name ? ss.getSheetByName(uItem.name) : null) || findSheetSmart(ss, uItem.name, uItem.sheet_id);
           if (!sh) {
-            resultsByIdx[uItem.idx] = { ok: false, sheet_name: uItem.name, error: 'Không tìm thấy Tab "' + uItem.name + '"' };
+            resultsByIdx[uItem.idx] = {
+              ok: false,
+              requested_name: uItem.name,
+              sheet_name: uItem.name,
+              error: prevApiErr || ('Không tìm thấy Tab "' + uItem.name + '" (hãy bấm ↻ Làm mới danh sách Tab)')
+            };
             continue;
           }
           var mat = readSheetMatrixBounded(sh);
           var fbItem = extractTabSummaryFromMatrix(mat, sh.getName(), tz);
+          fbItem.requested_name = uItem.name;
           fbItem.used_sheets_api = false;
           fbItem.cached = false;
+          if (apiEnabled) fbItem.fallback_recovered = true;
           resultsByIdx[uItem.idx] = fbItem;
           stageForCache(uItem.key, fbItem);
+          var realKey = summaryCacheKey(realSsId, sh.getName());
+          if (realKey && realKey !== uItem.key) stageForCache(realKey, fbItem);
         } catch (err) {
-          resultsByIdx[uItem.idx] = { ok: false, sheet_name: uItem.name, error: String(err) };
+          resultsByIdx[uItem.idx] = {
+            ok: false,
+            requested_name: uItem.name,
+            sheet_name: uItem.name,
+            error: String(err)
+          };
         }
       }
     }
@@ -1515,8 +1591,8 @@ function handleGetTabsSummaryBatch(body) {
   }
 
   var items = [];
-  for (var outI = 0; outI < names.length; outI++) {
-    items.push(resultsByIdx[outI] || { ok: false, sheet_name: names[outI], error: 'Không đọc được Tab' });
+  for (var outI = 0; outI < entries.length; outI++) {
+    items.push(resultsByIdx[outI] || { ok: false, requested_name: entries[outI].name, sheet_name: entries[outI].name, error: 'Không đọc được Tab' });
   }
   return {
     ok: true,
@@ -2043,8 +2119,8 @@ function handleLoadSheetsBatch(body) {
   var cap = Math.min(30, rawTabs.length);
   for (var i = 0; i < cap; i++) {
     var it = rawTabs[i];
-    if (typeof it === 'string') tabs.push({ name: it.trim(), sheet_id: null });
-    else if (it && typeof it === 'object') tabs.push({ name: String(it.name || it.sheet_name || '').trim(), sheet_id: it.sheet_id });
+    if (typeof it === 'string') tabs.push({ name: it, sheet_id: null });
+    else if (it && typeof it === 'object') tabs.push({ name: String(it.name !== undefined ? it.name : (it.sheet_name || '')), sheet_id: it.sheet_id });
   }
 
   var ssId = getCachedSpreadsheetId(body);
@@ -2068,7 +2144,7 @@ function handleLoadSheetsBatch(body) {
     var names = [];
     var tabByPos = [];
     for (var k = 0; k < tabs.length; k++) {
-      if (tabs[k].name) {
+      if (tabs[k].name && tabs[k].name.trim()) {
         names.push(tabs[k].name);
         tabByPos.push(tabs[k]);
       } else {
@@ -2566,23 +2642,21 @@ function handleCloneAllToMaster(body) {
         if (aMetaRaw) { try { aMeta = JSON.parse(aMetaRaw); } catch (_) {} }
         var aMold = (aMeta.mold && MOLD_SCHEMAS[aMeta.mold]) ? aMeta.mold : 'mlvb';
         if (aMold === 'bia' || aMold === 'dangay' || aMold === 'nhanhop' || aMold === 'nhanhop2') continue;
-        candSheets.push({ name: aName, mold: aMold });
+        candSheets.push({ name: aName, sheet_id: ap.sheetId, mold: aMold });
       }
       var BATCH_READ = 40;
       for (var bi = 0; bi < candSheets.length; bi += BATCH_READ) {
         var slice = candSheets.slice(bi, bi + BATCH_READ);
-        var ranges = [];
-        for (var si = 0; si < slice.length; si++) {
-          ranges.push("'" + escapeSheetNameA1(slice[si].name) + "'!A1:O");
-        }
-        var batchResp = Sheets.Spreadsheets.values.batchGet(ssId, {
-          ranges: ranges,
-          valueRenderOption: 'FORMATTED_VALUE'
-        });
-        var valueRanges = (batchResp && Array.isArray(batchResp.valueRanges)) ? batchResp.valueRanges : [];
+        var sliceNames = slice.map(function(x) { return x.name; });
+        var batchRes = fetchRangesBatchSafe(ssId, sliceNames, 'A1:O');
         for (var vr = 0; vr < slice.length; vr++) {
-          var g = (valueRanges[vr] && Array.isArray(valueRanges[vr].values)) ? valueRanges[vr].values : [];
-          if (g.length >= 2) {
+          var br = batchRes[vr];
+          var g = (br && br.ok && Array.isArray(br.values)) ? br.values : null;
+          if (g === null) {
+            var shFb = ss.getSheetByName(slice[vr].name) || findSheetSmart(ss, slice[vr].name, slice[vr].sheet_id);
+            g = shFb ? shFb.getDataRange().getValues() : [];
+          }
+          if (g && g.length >= 2) {
             tabGrids.push({ name: slice[vr].name, mold: slice[vr].mold, grid: g });
           }
         }

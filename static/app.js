@@ -6293,7 +6293,8 @@ document.getElementById('btnPickDateFromSheet')?.addEventListener('click', async
 });
 
 function dsBuildImportRowItem(sh, summary, mold) {
-  const tabName = String(sh.name || '').trim();
+  const rawTabName = String(sh.name || '');
+  const tabName = rawTabName.trim();
   const minLabel = String(summary.min_date || '').trim();
   const maxLabel = String(summary.max_date || '').trim();
   const startLabel = formatViAdminDateStr(minLabel || maxLabel);
@@ -6318,6 +6319,7 @@ function dsBuildImportRowItem(sh, summary, mold) {
   const rawHop = String(summary.so_hop || '').trim();
   const rawDvbq = String(summary.so_dvbq || '').trim();
   return {
+    rawTabName,
     tabName,
     rawTitle,
     so_hop: rawHop ? padTwoDigit(rawHop) : '',
@@ -6565,7 +6567,16 @@ async function importSelectedTabsFromModal() {
   }
 
   const sheetMap = new Map((gsState.sheets || []).map(s => [String(s.name || ''), s]));
-  const tabsToFetch = toImportNames.map(nm => sheetMap.get(nm) || { name: nm, sheet_id: gsGetSheetId(nm) });
+  const sheetNormMap = new Map((gsState.sheets || []).map(s => [
+    String(s.name || '').replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase(),
+    s
+  ]));
+  const tabsToFetch = toImportNames.map(nm => {
+    const exact = sheetMap.get(nm);
+    if (exact) return exact;
+    const norm = String(nm || '').replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase();
+    return sheetNormMap.get(norm) || { name: nm, sheet_id: gsGetSheetId(nm) };
+  });
   const mold = currentMold;
 
   _dsPickBusy = true;
@@ -6594,7 +6605,10 @@ async function importSelectedTabsFromModal() {
           tookStartSnapshot = true;
         }
         dsAppendBatchItemsToSheet(validItems, mold, newlyInsertedRows);
-        validItems.forEach(it => _dsSelectedTabs.delete(it.tabName));
+        validItems.forEach(it => {
+          if (it.rawTabName) _dsSelectedTabs.delete(it.rawTabName);
+          _dsSelectedTabs.delete(it.tabName);
+        });
         insertedCount += validItems.length;
         saveLocal(true);
       },
@@ -6766,8 +6780,8 @@ document.getElementById('btnDateSheetSearchClear')?.addEventListener('click', ()
 document.getElementById('btnDsSelectFiltered')?.addEventListener('click', () => {
   const importedTracker = getAlreadyImportedTabSet(currentMold);
   _dsLastFilteredSheets.forEach(s => {
-    const nm = String(s.name || '').trim();
-    if (nm && !importedTracker.isImported(nm)) _dsSelectedTabs.add(nm);
+    const nm = String(s.name || '');
+    if (nm.trim() && !importedTracker.isImported(nm)) _dsSelectedTabs.add(nm);
   });
   renderDateSheetPickerList();
 });
@@ -15090,7 +15104,7 @@ function gsClearTabSummaryCache() {
 }
 
 function gsSummaryCacheKey(sheetName) {
-  return `${gsState.url || ''}||${String(sheetName || '').trim()}`;
+  return `${gsState.url || ''}||${String(sheetName || '').trim().normalize('NFC')}`;
 }
 
 function isGasUnknownActionError(err) {
@@ -15197,7 +15211,7 @@ async function gsFetchTabsSummaryBatch(tabs, optsOrOnProgress = null, legacyOpts
 
   const normalized = (tabs || []).map(t => (typeof t === 'string'
     ? { name: t, sheet_id: gsGetSheetId(t) }
-    : { name: String(t.name || '').trim(), sheet_id: t.sheet_id ?? gsGetSheetId(t.name) }));
+    : { name: String(t.name || ''), sheet_id: t.sheet_id ?? gsGetSheetId(t.name) }));
   const total = normalized.length;
   const resultMap = new Map();
   const errorMap = new Map();
@@ -15243,6 +15257,7 @@ async function gsFetchTabsSummaryBatch(tabs, optsOrOnProgress = null, legacyOpts
         const res = await gsCallApi({
           action: 'get_tabs_summary_batch',
           sheet_names: slice.map(x => x.name),
+          sheet_ids: slice.map(x => x.sheet_id ?? null),
           spreadsheet_id: gsState.spreadsheetId || '',
           refresh: Boolean(opts.refresh),
         });
@@ -15252,23 +15267,85 @@ async function gsFetchTabsSummaryBatch(tabs, optsOrOnProgress = null, legacyOpts
           currentBatchSize = 6;
         }
         const items = Array.isArray(res.items) ? res.items : [];
-        const byName = new Map(items.filter(it => it && it.sheet_name).map(it => [it.sheet_name, it]));
+        const normKey = (s) => String(s || '').replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase();
+        const byReqName = new Map();
+        const bySheetName = new Map();
+        const byNormName = new Map();
+        items.forEach(it => {
+          if (!it) return;
+          if (it.requested_name && !byReqName.has(it.requested_name)) byReqName.set(it.requested_name, it);
+          if (it.sheet_name && !bySheetName.has(it.sheet_name)) bySheetName.set(it.sheet_name, it);
+          const nk = normKey(it.requested_name || it.sheet_name);
+          if (nk && !byNormName.has(nk)) byNormName.set(nk, it);
+        });
         const chunkSucceeded = [];
+        const rescueQueue = [];
 
-        slice.forEach(t => {
-          const item = byName.get(t.name);
+        slice.forEach((t, pos) => {
+          const item = byReqName.get(t.name)
+            || bySheetName.get(t.name)
+            || byNormName.get(normKey(t.name))
+            || (items.length === slice.length ? items[pos] : null);
           if (item && item.ok) {
             resultMap.set(t.name, item);
             gsTabSummaryCache.set(gsSummaryCacheKey(t.name), item);
             chunkSucceeded.push({ tab: t, summary: item, error: null });
             succeededCount++;
+            doneCount++;
           } else {
             const errText = (item && item.error) ? String(item.error) : 'Không nhận được dữ liệu từ Google Sheets';
-            errorMap.set(t.name, errText);
-            failed.push({ tab: t, error: errText });
+            rescueQueue.push({ tab: t, batchErr: errText });
           }
-          doneCount++;
         });
+
+        // Auto-rescue failed batch tabs individually via get_tab_summary (passes sheet_id + triggers
+        // SpreadsheetApp/findSheetSmart fallback even on older v3.14-v3.16 GAS deployments!)
+        if (rescueQueue.length > 0) {
+          if (onProgress && !isCancelled()) {
+            onProgress(
+              Math.min(total, doneCount),
+              total,
+              succeededCount,
+              failed.length,
+              `Đang đọc dự phòng ${rescueQueue.length} tab có ký tự/khoảng trắng đặc biệt...`
+            );
+          }
+          for (let ri = 0; ri < rescueQueue.length; ri++) {
+            const { tab: rt, batchErr } = rescueQueue[ri];
+            if (isCancelled()) {
+              cancelled = true;
+              errorMap.set(rt.name, batchErr);
+              failed.push({ tab: rt, error: batchErr });
+              doneCount++;
+              continue;
+            }
+            try {
+              const singleRes = await gsCallApi({
+                action: 'get_tab_summary',
+                sheet_name: rt.name,
+                sheet_id: rt.sheet_id ?? gsGetSheetId(rt.name),
+                spreadsheet_id: gsState.spreadsheetId || '',
+                refresh: Boolean(opts.refresh),
+              });
+              if (singleRes && singleRes.ok) {
+                resultMap.set(rt.name, singleRes);
+                gsTabSummaryCache.set(gsSummaryCacheKey(rt.name), singleRes);
+                chunkSucceeded.push({ tab: rt, summary: singleRes, error: null });
+                succeededCount++;
+              } else {
+                const finalErr = (singleRes && singleRes.error) ? String(singleRes.error) : batchErr;
+                errorMap.set(rt.name, finalErr);
+                failed.push({ tab: rt, error: finalErr });
+              }
+            } catch (rescueErr) {
+              const finalErr = String(rescueErr?.message || batchErr);
+              errorMap.set(rt.name, finalErr);
+              failed.push({ tab: rt, error: finalErr });
+            }
+            doneCount++;
+          }
+        }
+
         gsPersistSummaryCache();
         if (chunkSucceeded.length && onChunkDone) onChunkDone(chunkSucceeded, doneCount, total);
         if (onProgress) onProgress(Math.min(total, doneCount), total, succeededCount, failed.length);
@@ -15586,7 +15663,13 @@ function gsCloseColorPopover() {
 }
 
 function gsGetSheetId(name) {
-  const s = (gsState.sheets || []).find(x => x.name === name);
+  const raw = String(name || '');
+  const list = gsState.sheets || [];
+  let s = list.find(x => x.name === raw);
+  if (!s && raw) {
+    const norm = raw.replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase();
+    s = list.find(x => String(x.name || '').replace(/\u00A0/g, ' ').trim().normalize('NFC').toLowerCase() === norm);
+  }
   return (s && s.sheet_id !== undefined && s.sheet_id !== null) ? s.sheet_id : null;
 }
 
