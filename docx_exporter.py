@@ -1526,9 +1526,9 @@ def render_bia(data):
     body = root.find(f'{W}body')
     sectPr = body.find(f'{W}sectPr')
 
-    # Lock TRUE A4 Landscape (297mm x 210mm = 16838 x 11906 twips) with balanced tight inner padding
+    # Lock TRUE A4 Landscape (297mm x 210mm = 16838 x 11906 twips) with balanced inner padding matching Web .bia-frame
     pg_w, pg_h = 16838, 11906
-    mar_top, mar_bot, mar_lr = 760, 720, 1000
+    mar_top, mar_bot, mar_lr = 1120, 1080, 1360
     if sectPr is not None:
         pgSz = sectPr.find(f'{W}pgSz')
         if pgSz is None:
@@ -1547,26 +1547,31 @@ def render_bia(data):
         docGrid = sectPr.find(f'{W}docGrid')
         if docGrid is not None:
             sectPr.remove(docGrid)
-        if data.get('compound_type'):
-            cmp_map = {
-                'thinThick': ('thinThickSmallGap', '18'),
-                'thickThin': ('thickThinSmallGap', '18'),
-                'double': ('double', '12'),
-                'triple': ('triple', '12'),
-                'cornerFrame': ('basicThinLines', '18'),
-                'single': ('single', '12'),
-            }
-            bv, bsz = cmp_map.get(str(data.get('compound_type')), ('double', '12'))
-            pgBdr = sectPr.find(f'{W}pgBorders')
-            if pgBdr is not None:
-                for side in ('top', 'left', 'bottom', 'right'):
-                    el = pgBdr.find(f'{W}{side}')
-                    if el is not None:
-                        el.set(f'{W}val', bv)
-                        el.set(f'{W}sz', bsz)
+        cmp_map = {
+            'thinThick': ('thinThickSmallGap', '24'),
+            'thickThin': ('thickThinSmallGap', '24'),
+            'double': ('double', '18'),
+            'triple': ('triple', '18'),
+            'cornerFrame': ('thinThickMediumGap', '24'),
+            'single': ('single', '18'),
+        }
+        ctype = str(data.get('compound_type') or 'cornerFrame')
+        bv, bsz = cmp_map.get(ctype, ('thinThickMediumGap', '24'))
+        pgBdr = sectPr.find(f'{W}pgBorders')
+        if pgBdr is None:
+            pgBdr = ET.SubElement(sectPr, f'{W}pgBorders')
+        pgBdr.set(f'{W}offsetFrom', 'page')
+        for side in ('top', 'left', 'bottom', 'right'):
+            el = pgBdr.find(f'{W}{side}')
+            if el is None:
+                el = ET.SubElement(pgBdr, f'{W}{side}')
+            el.set(f'{W}val', bv)
+            el.set(f'{W}sz', bsz)
+            el.set(f'{W}space', '24')
+            el.set(f'{W}color', '000000')
 
-    usable_w = pg_w - mar_lr * 2          # 13440 twips
-    usable_h = pg_h - mar_top - mar_bot   # 10040 twips
+    usable_w = pg_w - mar_lr * 2          # 14118 twips
+    usable_h = pg_h - mar_top - mar_bot   # 9706 twips
 
     # Remove all body children except sectPr
     for ch in list(body):
@@ -1586,7 +1591,7 @@ def render_bia(data):
             if t:
                 mid_lines.append({'text': t, 'size': sz, 'bold': bld, 'align': 'center'})
 
-    def _build_bia_para(text, size_pt=18, bold=False, italic=False, underline=False, align='center', color='', sp_after=80):
+    def _build_bia_para(text, size_pt=18, bold=False, italic=False, underline=False, align='center', color='', font='Times New Roman', line_height=1.25, sp_after=80):
         p = ET.Element(f'{W}p')
         pPr = ET.SubElement(p, f'{W}pPr')
         jc = ET.SubElement(pPr, f'{W}jc')
@@ -1594,20 +1599,30 @@ def render_bia(data):
         sp = ET.SubElement(pPr, f'{W}spacing')
         sp.set(f'{W}before', '0')
         sp.set(f'{W}after', str(sp_after))
-        sp.set(f'{W}line', '276')
+        try:
+            lh_f = float(line_height or 1.25)
+            if not (0.8 <= lh_f <= 3.0):
+                lh_f = 1.25
+        except Exception:
+            lh_f = 1.25
+        sp.set(f'{W}line', str(int(round(lh_f * 240))))
         sp.set(f'{W}lineRule', 'auto')
 
         r = ET.SubElement(p, f'{W}r')
         rPr = ET.SubElement(r, f'{W}rPr')
+        font_name = str(font or 'Times New Roman').strip() or 'Times New Roman'
         rFonts = ET.SubElement(rPr, f'{W}rFonts')
         for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
-            rFonts.set(f'{W}{a}', 'Times New Roman')
-        if bold:
-            ET.SubElement(rPr, f'{W}b')
-            ET.SubElement(rPr, f'{W}bCs')
-        if italic:
-            ET.SubElement(rPr, f'{W}i')
-            ET.SubElement(rPr, f'{W}iCs')
+            rFonts.set(f'{W}{a}', font_name)
+        # Explicitly set w:val="1" or "0" so tpl_bia.docx docDefaults (<w:b/>) NEVER forces regular text to bold!
+        b_el = ET.SubElement(rPr, f'{W}b')
+        b_el.set(f'{W}val', '1' if bold else '0')
+        bcs_el = ET.SubElement(rPr, f'{W}bCs')
+        bcs_el.set(f'{W}val', '1' if bold else '0')
+        i_el = ET.SubElement(rPr, f'{W}i')
+        i_el.set(f'{W}val', '1' if italic else '0')
+        ics_el = ET.SubElement(rPr, f'{W}iCs')
+        ics_el.set(f'{W}val', '1' if italic else '0')
         if underline:
             u = ET.SubElement(rPr, f'{W}u')
             u.set(f'{W}val', 'single')
@@ -1616,9 +1631,8 @@ def render_bia(data):
             s_el = ET.SubElement(rPr, s_tag)
             s_el.set(f'{W}val', sz_val)
         col_hex = str(color or '').lstrip('#').upper()
-        if len(col_hex) == 6:
-            c_el = ET.SubElement(rPr, f'{W}color')
-            c_el.set(f'{W}val', col_hex)
+        c_el = ET.SubElement(rPr, f'{W}color')
+        c_el.set(f'{W}val', col_hex if len(col_hex) == 6 else '000000')
 
         lines = str(text or '').split('\n')
         for idx_l, part in enumerate(lines):
@@ -1630,11 +1644,11 @@ def render_bia(data):
         return p
 
     # Build a full-page borderless 3-row layout table (Top | Center | Bottom) so Word ALWAYS matches Web 1:1 on 1 page!
-    left_w = int(usable_w * 0.56)
+    left_w = int(usable_w * 0.68)
     right_w = usable_w - left_w
-    row1_h = int(usable_h * 0.24)   # Top org titles
-    row2_h = int(usable_h * 0.50)   # Center main title
-    row3_h = usable_h - row1_h - row2_h - 180  # Bottom metadata (compact buffer so Word NEVER spills to page 2)
+    row1_h = int(usable_h * 0.22)   # Top org titles
+    row2_h = int(usable_h * 0.52)   # Center main title (36pt + 24pt + 24pt)
+    row3_h = usable_h - row1_h - row2_h - 240  # Bottom metadata (compact buffer so Word NEVER spills to page 2)
 
     tbl = ET.Element(f'{W}tbl')
     tblPr = ET.SubElement(tbl, f'{W}tblPr')
@@ -1676,7 +1690,7 @@ def render_bia(data):
         if not items:
             tc.append(_build_bia_para('', size_pt=14))
         else:
-            for it in items:
+            for idx_it, it in enumerate(items):
                 tc.append(_build_bia_para(
                     it.get('text', ''),
                     size_pt=it.get('size', 18),
@@ -1685,7 +1699,9 @@ def render_bia(data):
                     underline=bool(it.get('underline', False)),
                     align=it.get('align', 'center'),
                     color=it.get('color', ''),
-                    sp_after=80,
+                    font=it.get('font', 'Times New Roman'),
+                    line_height=it.get('lineHeight', 1.25),
+                    sp_after=100 if idx_it < len(items) - 1 else 0,
                 ))
 
     _add_full_row(row1_h, 'top', top_lines)

@@ -3738,26 +3738,37 @@ function applyPayload(mold, data) {
       { text: data.line3 ?? '***********************', bold: true, size: 18, align: 'center' },
     ];
     const defMid = [
-      { text: data.line4 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 24, align: 'center' },
-      { text: data.line5 ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: false, size: 20, align: 'center' },
-      { text: data.line6 ?? '(NHIỆM KỲ 2020-2025)', bold: false, size: 20, align: 'center' },
+      { text: data.line4 ?? 'MỤC LỤC HỒ SƠ', bold: true, size: 36, align: 'center' },
+      { text: data.line5 ?? 'PHÔNG LƯU TRỮ ĐẢNG ỦY CÁC CƠ QUAN ĐẢNG TỈNH', bold: false, size: 24, align: 'center' },
+      { text: data.line6 ?? '(NHIỆM KỲ 2020-2025)', bold: false, size: 24, align: 'center' },
     ];
-    const fillBiaBlock = (sel, arr, defs) => {
+    // Migrate legacy saved default mid sizes (24/26, 20, 20) -> new standard (36, 24, 24)
+    let midData = Array.isArray(data.mid_lines) && data.mid_lines.length ? data.mid_lines.map(x => ({ ...x })) : null;
+    if (midData && midData.length >= 2) {
+      const s0 = Number(midData[0]?.size || 0);
+      const restLegacy = midData.slice(1).every(x => !x?.size || Number(x.size) === 20);
+      if ((s0 === 24 || s0 === 26 || !s0) && restLegacy) {
+        midData[0].size = 36;
+        for (let i = 1; i < midData.length; i++) midData[i].size = 24;
+      }
+    }
+    const fillBiaBlock = (sel, arr, defs, isMidBlock) => {
       const cont = document.querySelector(sel);
       if (!cont) return;
       cont.innerHTML = '';
-      (arr && arr.length ? arr : defs).forEach(item => {
+      (arr && arr.length ? arr : defs).forEach((item, idx) => {
         const ta = document.createElement('textarea');
         ta.rows = 1;
-        ta.className = 'bia-input';
+        const sizeCls = isMidBlock ? (idx === 0 ? 'bia-26' : 'bia-20') : 'bia-18';
+        ta.className = `bia-input ${sizeCls}`;
         ta.value = item.text ?? '';
         cont.appendChild(ta);
         applyElStyle(ta, item);
         bindTitleElement(ta);
       });
     };
-    fillBiaBlock('#sheet-bia .bia-top', data.top_lines, defTop);
-    fillBiaBlock('#sheet-bia .bia-mid', data.mid_lines, defMid);
+    fillBiaBlock('#sheet-bia .bia-top', data.top_lines, defTop, false);
+    fillBiaBlock('#sheet-bia .bia-mid', midData, defMid, true);
     document.getElementById('bia_phong').value = (data.phong_so && String(data.phong_so).trim() && String(data.phong_so).trim() !== '01') ? data.phong_so : '24';
     if (data.mlhs !== undefined) document.getElementById('bia_mlhs').value = data.mlhs;
     if (data.so_trang !== undefined) document.getElementById('bia_trang').value = data.so_trang;
