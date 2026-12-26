@@ -2368,6 +2368,71 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
         _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=2)
 
 
+def _set_para_ppr_flag(p_el, tag_name):
+    """Insert a schema-ordered <w:pPr> boolean flag (e.g. 'keepNext', 'pageBreakBefore')."""
+    pPr = p_el.find(f'{W}pPr')
+    if pPr is None:
+        pPr = ET.Element(f'{W}pPr')
+        p_el.insert(0, pPr)
+    if pPr.find(f'{W}{tag_name}') is not None:
+        return
+    order = ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore']
+    target_rank = order.index(tag_name) if tag_name in order else len(order)
+    insert_at = 0
+    for idx_c, ch in enumerate(list(pPr)):
+        local = ch.tag.split('}')[-1]
+        if local in order and order.index(local) < target_rank:
+            insert_at = idx_c + 1
+    pPr.insert(insert_at, ET.Element(f'{W}{tag_name}'))
+
+
+def _make_hidden_tiny_para(page_break_before=False):
+    """Create a 1pt vanished trailing/separator paragraph so Word NEVER spills onto a blank page."""
+    p = ET.Element(f'{W}p')
+    pPr = ET.SubElement(p, f'{W}pPr')
+    if page_break_before:
+        ET.SubElement(pPr, f'{W}pageBreakBefore')
+    sp = ET.SubElement(pPr, f'{W}spacing')
+    sp.set(f'{W}before', '0')
+    sp.set(f'{W}after', '0')
+    sp.set(f'{W}line', '20')
+    sp.set(f'{W}lineRule', 'exact')
+    rPr = ET.SubElement(pPr, f'{W}rPr')
+    ET.SubElement(rPr, f'{W}vanish')
+    for s_tag in (f'{W}sz', f'{W}szCs'):
+        s_el = ET.SubElement(rPr, s_tag)
+        s_el.set(f'{W}val', '2')
+    return p
+
+
+def _collapse_trailing_empty_paras(body):
+    """Replace empty trailing paragraphs after the last table with one hidden 1pt paragraph."""
+    children = list(body)
+    tbl_idxs = [i for i, ch in enumerate(children) if ch.tag == f'{W}tbl']
+    if not tbl_idxs:
+        return
+    sectPr = body.find(f'{W}sectPr')
+    for ch in children[tbl_idxs[-1] + 1:]:
+        if ch is sectPr:
+            continue
+        if ch.tag == f'{W}p':
+            txt = ''.join(t.text or '' for t in ch.findall(f'.//{W}t')).strip()
+            has_media = (ch.find(f'.//{W}pict') is not None) or (ch.find(f'.//{W}drawing') is not None)
+            if not txt and not has_media:
+                body.remove(ch)
+    last_non_sect = None
+    for ch in reversed(list(body)):
+        if ch is not sectPr:
+            last_non_sect = ch
+            break
+    if last_non_sect is not None and last_non_sect.tag == f'{W}tbl':
+        tail_p = _make_hidden_tiny_para(page_break_before=False)
+        if sectPr is not None:
+            body.insert(list(body).index(sectPr), tail_p)
+        else:
+            body.append(tail_p)
+
+
 def render_mlvb(data):
     entries, root = _load_template('tpl_mlvb.docx')
     is_land = (data.get('orientation') == 'landscape')
@@ -2395,6 +2460,7 @@ def render_mlvb(data):
     proto_hdr_tr = copy.deepcopy(trs[0])
     proto_row = copy.deepcopy(trs[2])
     _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, DEFAULT_MLVB_COLS, total_w)
+    _collapse_trailing_empty_paras(body)
 
     return _save_cloned_docx(entries, root)
 
@@ -2460,12 +2526,7 @@ def render_mlvb_batch(data):
     for idx, tab in enumerate(tabs):
         if not isinstance(tab, dict):
             continue
-        if idx > 0:
-            pb_p = ET.Element(f'{W}p')
-            pb_r = ET.SubElement(pb_p, f'{W}r')
-            pb_br = ET.SubElement(pb_r, f'{W}br')
-            pb_br.set(f'{W}type', 'page')
-            _append_before_sect(pb_p)
+        need_page_break = (idx > 0)
 
         titles_list = tab.get('titles')
         if not titles_list:
@@ -2479,29 +2540,37 @@ def render_mlvb_batch(data):
                 for t in fallback_titles if str(t).strip()
             ]
         titles_list = _normalize_mlvb_titles(titles_list, is_landscape=is_land)
+        tab_title_added = False
         for item in titles_list:
             if not isinstance(item, dict):
                 continue
             p_el = _build_styled_title_para(proto_title_p, item)
             if p_el is not None:
+                if need_page_break and not tab_title_added:
+                    # Use <w:pageBreakBefore/> on the next tab's first heading instead of an
+                    # intermediate <w:br w:type="page"/> paragraph so a table ending at the bottom
+                    # of a page NEVER produces a blank extra page in Word!
+                    _set_para_ppr_flag(p_el, 'pageBreakBefore')
+                    need_page_break = False
+                _set_para_ppr_flag(p_el, 'keepNext')
                 _append_before_sect(p_el)
+                tab_title_added = True
 
-        if proto_spacer_p is not None:
-            _append_before_sect(copy.deepcopy(proto_spacer_p))
+        if need_page_break:
+            _append_before_sect(_make_hidden_tiny_para(page_break_before=True))
+            need_page_break = False
+
+        if proto_spacer_p is not None and tab_title_added:
+            sp_p = copy.deepcopy(proto_spacer_p)
+            _set_para_ppr_flag(sp_p, 'keepNext')
+            _append_before_sect(sp_p)
 
         tab_tbl = copy.deepcopy(proto_tbl_shell)
         _populate_mlvb_table(tab_tbl, proto_hdr_tr, proto_row, tab, shared_default_cols, total_w)
         _append_before_sect(tab_tbl)
 
-    # Trailing paragraph required by Word after a table at end of body
-    tail_p = ET.Element(f'{W}p')
-    tail_pPr = ET.SubElement(tail_p, f'{W}pPr')
-    tail_sp = ET.SubElement(tail_pPr, f'{W}spacing')
-    tail_sp.set(f'{W}before', '0')
-    tail_sp.set(f'{W}after', '0')
-    tail_sp.set(f'{W}line', '20')
-    tail_sp.set(f'{W}lineRule', 'exact')
-    _append_before_sect(tail_p)
+    # Trailing hidden 1pt paragraph required by Word after a table at end of body
+    _collapse_trailing_empty_paras(body)
 
     start_page = max(1, int(data.get('start_page') or 1))
     page_numbers = bool(data.get('page_numbers', True))
@@ -2600,6 +2669,7 @@ def render_mlhs(data):
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
     _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=2)
+    _collapse_trailing_empty_paras(body)
     return _save_cloned_docx(entries, root)
 
 
@@ -2657,6 +2727,7 @@ def render_hop(data):
         tbl.append(_build_dynamic_data_row(proto_row, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
     _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=1)
+    _collapse_trailing_empty_paras(body)
     return _save_cloned_docx(entries, root)
 
 
@@ -2748,6 +2819,7 @@ def render_bangke(data):
             tbl.append(_build_dynamic_data_row(proto_data, columns, col_widths, vals, keep_stt_numpr=False, cell_styles=r.get('_styles')))
 
     _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx=2)
+    _collapse_trailing_empty_paras(body)
     return _save_cloned_docx(entries, root)
 
 
@@ -3137,6 +3209,7 @@ def render_dangay(data):
 
     _enforce_a4_margins(root, landscape=False, top=680, bottom=680, left=680, right=680)
     _rebuild_tbl_grid(tbl, [5273, 5273], tbl_ind=0, center_tbl=True)
+    _collapse_trailing_empty_paras(body)
 
     return _save_cloned_docx(entries, root)
 
@@ -3196,6 +3269,7 @@ def render_nhanhop(data):
 
     _enforce_a4_margins(root, landscape=False, top=680, bottom=680, left=680, right=680)
     _rebuild_tbl_grid(tbl, [5273, 5273], tbl_ind=0, center_tbl=True)
+    _collapse_trailing_empty_paras(body)
 
     return _save_cloned_docx(entries, root)
 
@@ -3718,17 +3792,7 @@ def render_nhanhop2(data):
 
     for page_idx, p_start in enumerate(range(0, len(raw_labels), per_page)):
         if page_idx > 0:
-            pb_p = ET.Element(f'{W}p')
-            pb_pPr = ET.SubElement(pb_p, f'{W}pPr')
-            pb_sp = ET.SubElement(pb_pPr, f'{W}spacing')
-            pb_sp.set(f'{W}before', '0')
-            pb_sp.set(f'{W}after', '0')
-            pb_sp.set(f'{W}line', '20')
-            pb_sp.set(f'{W}lineRule', 'exact')
-            pb_r = ET.SubElement(pb_p, f'{W}r')
-            pb_br = ET.SubElement(pb_r, f'{W}br')
-            pb_br.set(f'{W}type', 'page')
-            _append_before_sect(pb_p)
+            _append_before_sect(_make_hidden_tiny_para(page_break_before=True))
 
         page_items = raw_labels[p_start:p_start + per_page]
         while len(page_items) % cols_per_row != 0:
@@ -3759,7 +3823,7 @@ def render_nhanhop2(data):
 
         _append_before_sect(tbl)
 
-    _append_before_sect(_tiny_p())
+    _collapse_trailing_empty_paras(body)
     return _save_cloned_docx(entries, root)
 
 
