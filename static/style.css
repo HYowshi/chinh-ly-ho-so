@@ -1247,6 +1247,12 @@ body {
 .word-table th, .word-table td {
   border: 1px solid #000;
   padding: 4px 5px;
+  vertical-align: middle;
+}
+.word-table tbody td:has([data-k="trich_yeu"]),
+.word-table tbody td:has([data-k="tieu_de"]),
+.word-table tbody td:has([data-k="ten_dvbq"]),
+.word-table tbody td:has([data-k="noi_dung"]) {
   vertical-align: top;
 }
 .word-table tbody td { cursor: text; }

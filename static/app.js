@@ -223,7 +223,7 @@ document.addEventListener('focusout', (e) => {
   }
 });
 
-const MIDDLE_VALIGN_KEYS = new Set(['so_trang', 'ban_chinh_sao', 'so_ban', 'tong_trang', 'ban_goc_chinh', 'ban_sao', 'do_mat']);
+const TOP_VALIGN_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
 
 function rgbToHexColor(rgb) {
   const s = String(rgb || '').trim();
@@ -281,7 +281,7 @@ function getElStyle(el) {
   }
 
   const defaultColor = cs && cs.color ? rgbToHexColor(cs.color) : '#000000';
-  const defaultValign = (el.dataset?.k && MIDDLE_VALIGN_KEYS.has(el.dataset.k)) ? 'middle' : 'top';
+  const defaultValign = (el.dataset?.k && TOP_VALIGN_KEYS.has(el.dataset.k)) ? 'top' : 'middle';
   const textVal = isAutoUpperTitle(el) ? (el.value || '').toLocaleUpperCase('vi-VN') : el.value;
   return {
     text: textVal,
