@@ -9804,6 +9804,122 @@ function smartWrapMlvbTitle(rawText, isLandscape = true) {
   return outLines.join('\n');
 }
 
+const _MLVB_AUTHOR_EXACT_MAP = {
+  'đukdn': 'ĐUKDN',
+  'đukdn tỉnh': 'ĐUKDN Tỉnh',
+  'đukdn tinh': 'ĐUKDN Tỉnh',
+  'đnkdn tỉnh': 'ĐUKDN Tỉnh',
+  'đnkdn tinh': 'ĐUKDN Tỉnh',
+  'đukdn tỉnh đồng nai': 'ĐUKDN Tỉnh Đồng Nai',
+  'đảng bộ tỉnh đồng nai-đukdn': 'ĐUKDN Tỉnh Đồng Nai',
+  'đukdn-tu': 'ĐUKDN-TU',
+  'đbkdn': 'ĐBKDN',
+  'đukkt': 'ĐUKKT',
+  'đbkkt': 'ĐBKKT',
+  'btc': 'Ban Tổ chức',
+  'ban tổ chức': 'Ban Tổ chức',
+  'btc-đukdn': 'BTC-ĐUKDN',
+  'btc/đukdn': 'BTC-ĐUKDN',
+  'btc?đukdn': 'BTC-ĐUKDN',
+  'đukdn-btc': 'BTC-ĐUKDN',
+  'btcđukdn': 'BTC-ĐUKDN',
+  'btc-đukdn tỉnh': 'BTC-ĐUKDN Tỉnh',
+  'btc-đukdn tinh': 'BTC-ĐUKDN Tỉnh',
+  'btcđukdn tỉnh': 'BTC-ĐUKDN Tỉnh',
+  'đukdn tỉnh-btc': 'BTC-ĐUKDN Tỉnh',
+  'btc-đukkt': 'BTC-ĐUKKT',
+  'btcđukkt': 'BTC-ĐUKKT',
+  'btc-tu': 'BTC-TU',
+  'btctu': 'BTC-TU',
+  'btc-bchtu': 'BTC-TU',
+  'ban tổ chức-tỉnh ủy': 'Ban Tổ chức-Tỉnh Ủy',
+  'ban tổ chức-tỉnh uỷ': 'Ban Tổ chức-Tỉnh Ủy',
+  'btc-đcsvn': 'BTC-ĐCSVN',
+  'btg': 'Ban Tuyên giáo',
+  'ban tuyên giáo': 'Ban Tuyên giáo',
+  'btg-đukdn': 'BTG-ĐUKDN',
+  'btg-tu': 'BTG-TU',
+  'btgtu': 'BTG-TU',
+  'ban tuyên giáo-tỉnh ủy': 'Ban Tuyên giáo-Tỉnh Ủy',
+  'ban tuyên giáo-tỉnh uỷ': 'Ban Tuyên giáo-Tỉnh Ủy',
+  'ubkt': 'UBKT',
+  'ubkt-đukdn': 'UBKT-ĐUKDN',
+  'ubkt-tu': 'UBKT-TU',
+  'ubkttu': 'UBKT-TU',
+  'tỉnh ủy đồng nai-ubkt': 'UBKT-TU',
+  'tỉnh uỷ đồng nai-ubkt': 'UBKT-TU',
+  'vp': 'Văn phòng',
+  'văn phòng': 'Văn phòng',
+  'vp-đukdn': 'VP-ĐUKDN',
+  'vpđukdn': 'VP-ĐUKDN',
+  'vp-đukdn tỉnh': 'VP-ĐUKDN Tỉnh',
+  'vp-đukdn tinh': 'VP-ĐUKDN Tỉnh',
+  'vpđukdn tỉnh': 'VP-ĐUKDN Tỉnh',
+  'vp-tu': 'VP-TU',
+  'vptu': 'VP-TU',
+  'vp-tỉnh ủy': 'Văn phòng-Tỉnh Ủy',
+  'vp-tỉnh uỷ': 'Văn phòng-Tỉnh Ủy',
+  'văn phòng-tỉnh ủy': 'Văn phòng-Tỉnh Ủy',
+  'văn phòng-tỉnh uỷ': 'Văn phòng-Tỉnh Ủy',
+  'cqvpđukkt': 'VP-ĐUKKT',
+  'btc-btg-ubkt-đukdn': 'BTC-BTG-UBKT-ĐUKDN',
+  'ban tc-ban tg-ubkt': 'BTC-BTG-UBKT-ĐUKDN',
+  'bcđ 07': 'BCĐ-07',
+  'bcđ07': 'BCĐ-07',
+  'bcđ-07': 'BCĐ-07',
+  'bcđ 35': 'BCĐ-35',
+  'bcđ35': 'BCĐ-35',
+  'bcđ-35': 'BCĐ-35',
+  'bcđ36': 'BCĐ-35',
+  'ban chỉ đạo thực hiện qcdc': 'BCĐ Thực hiện QCDC',
+  'bcđ thực hiện qcdc': 'BCĐ Thực hiện QCDC',
+  'đhđb-đbkdn': 'ĐHĐB-ĐBKDN',
+  'đhđb-đbkdn tỉnh': 'ĐHĐB-ĐBKDN Tỉnh',
+  'tbns-đukdn': 'TBNS-ĐUKDN',
+  'tiểu ban nhân sự': 'TBNS-ĐUKDN',
+  'tbds-đukdn': 'TBDS-ĐUKDN',
+  'tbvk-đukdn': 'TBVK-ĐUKDN',
+  'ttđ-đukdn': 'TTĐ-ĐUKDN',
+  'bch-đukdn': 'BCH-ĐUKDN',
+  'bch-tw': 'BCH-TW',
+  'cbcq-đukdn': 'CBCQ-ĐUKDN',
+  'cbcqđuk': 'CBCQ-ĐUKDN',
+  'chi bộ cơ quan đảng ủy khối': 'CBCQ-ĐUKDN',
+  'chi bộ cơ quan đảng uỷ khối': 'CBCQ-ĐUKDN',
+  'chi bộ cơ quan': 'CBCQ-ĐUKDN',
+  'cqđuk': 'CQ-ĐUKDN',
+  'cqđukdn': 'CQ-ĐUKDN',
+  'tu': 'Tỉnh Ủy',
+  'tỉnh ủy': 'Tỉnh Ủy',
+  'tỉnh uỷ': 'Tỉnh Ủy',
+  'tỉnh ủy đồng nai': 'Tỉnh Ủy Đồng Nai',
+  'tỉnh uỷ đồng nai': 'Tỉnh Ủy Đồng Nai',
+  'tỉnh ủy đn': 'Tỉnh Ủy Đồng Nai',
+  'tổ giúp việc-tỉnh ủy': 'Tổ Giúp việc-Tỉnh Ủy',
+  'tổ giúp việc-tỉnh uỷ': 'Tổ Giúp việc-Tỉnh Ủy',
+};
+
+function normalizeMlvbAuthor(rawVal) {
+  let s = String(rawVal || '').normalize('NFC').trim();
+  if (!s || s === '//') return s;
+  s = s.replace(/\s+/g, ' ').replace(/\s*[\-–—_]\s*/g, '-').replace(/\s*\?\s*/g, '-');
+  const key = s.toLocaleLowerCase('vi-VN');
+  if (_MLVB_AUTHOR_EXACT_MAP[key]) return _MLVB_AUTHOR_EXACT_MAP[key];
+  let out = s
+    .replace(/(?<![A-Za-zÀ-ỹ])tỉnh\s+[uủ][yỷ](?![A-Za-zÀ-ỹ])/gi, 'Tỉnh Ủy')
+    .replace(/(?<![A-Za-zÀ-ỹ])ban\s+tuyên\s+giáo(?![A-Za-zÀ-ỹ])/gi, 'Ban Tuyên giáo')
+    .replace(/(?<![A-Za-zÀ-ỹ])ban\s+tổ\s+chức(?![A-Za-zÀ-ỹ])/gi, 'Ban Tổ chức')
+    .replace(/(?<![A-Za-zÀ-ỹ])văn\s+phòng(?=-|\s+Tỉnh Ủy(?![A-Za-zÀ-ỹ]))/gi, 'Văn phòng')
+    .replace(/(?<![A-Za-zÀ-ỹ])tổ\s+giúp\s+việc(?![A-Za-zÀ-ỹ])/gi, 'Tổ Giúp việc')
+    .replace(/(?<![A-Za-zÀ-ỹ])ban\s+chỉ\s+đạo(?![A-Za-zÀ-ỹ])/gi, 'Ban Chỉ đạo')
+    .replace(/(?<![A-Za-zÀ-ỹ])tiểu\s+ban\s+nhân\s+sự(?![A-Za-zÀ-ỹ])/gi, 'Tiểu ban Nhân sự')
+    .replace(/Tỉnh Ủy\s+ĐỒNG\s+NAI/gi, 'Tỉnh Ủy Đồng Nai')
+    .replace(/(?<![A-Za-zÀ-ỹ])(ĐUKDN|ĐBKDN|ĐUKKT)\s+t[iỉ]nh(?![A-Za-zÀ-ỹ])/gi, (_, g1) => `${g1.toUpperCase()} Tỉnh`)
+    .replace(/\s*-\s*/g, '-')
+    .trim();
+  return out;
+}
+
 function bpBuildCompactTabPayload(tabName, rawData) {
   const data = (rawData && typeof rawData === 'object') ? rawData : {};
   const incomingCols = (Array.isArray(data.columns) && data.columns.length)
@@ -9842,7 +9958,7 @@ function bpBuildCompactTabPayload(tabName, rawData) {
       if (k === '_row_id' || k === '_updated_by' || k === '_updated_at' || k === '_styles') continue;
       if (v === null || v === undefined) continue;
       const sv = typeof v === 'string' ? v : String(v);
-      if (sv !== '') r[k] = sv;
+      if (sv !== '') r[k] = (k === 'tac_gia') ? normalizeMlvbAuthor(sv) : sv;
     }
     if (!String(r.ban_goc_chinh || '').trim() && !String(r.ban_sao || '').trim() && src.ban_chinh_sao) {
       const bcbs = String(src.ban_chinh_sao || '').trim().toUpperCase();

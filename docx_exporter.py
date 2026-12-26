@@ -1080,8 +1080,12 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
             k_col = col.get('key')
             disp_val = protect_vi_text_breaks(val) if k_col in PROTECT_BREAK_KEYS else val
             if k_col in ('so_ky_hieu', 'tac_gia') and disp_val:
-                # Keep hyphens inside short doc codes / acronyms non-breaking so Word wraps cleanly after "/"
-                disp_val = re.sub(r'(\d+)\-([A-Za-zÀ-ỹ]+)', r'\1' + '\u2011' + r'\2', disp_val)
+                if k_col == 'tac_gia' and len(disp_val) <= 13 and '-' in disp_val:
+                    # Keep short hyphenated author codes (BTC-TU, UBKT-TU, BCĐ-07, BTC-ĐUKDN, TBNS-ĐUKDN) intact on 1 line!
+                    disp_val = disp_val.replace('-', '\u2011')
+                else:
+                    # Keep hyphens inside short doc codes / acronyms non-breaking so Word wraps cleanly after "/"
+                    disp_val = re.sub(r'(\d+)\-([A-Za-zÀ-ỹ]+)', r'\1' + '\u2011' + r'\2', disp_val)
             _set_cell_text(tc, disp_val, strip_numpr=True)
             _set_tc_align(tc, col.get('align') or ('left' if k_col in TOP_VALIGN_KEYS else 'center'))
             default_va = 'top' if k_col in TOP_VALIGN_KEYS else 'middle'
@@ -1260,6 +1264,143 @@ def _apply_table_merges_docx(tbl, kept_rows, columns, data_start_row_idx):
                 tr_elem.remove(tc_el)
 
 
+# Exact canonical map for common MLVB authors (key = normalized lowercase with stripped spaces around dashes)
+_AUTHOR_EXACT_MAP = {
+    # ĐUKDN & ĐUKKT
+    'đukdn': 'ĐUKDN',
+    'đukdn tỉnh': 'ĐUKDN Tỉnh',
+    'đukdn tinh': 'ĐUKDN Tỉnh',
+    'đnkdn tỉnh': 'ĐUKDN Tỉnh',
+    'đnkdn tinh': 'ĐUKDN Tỉnh',
+    'đukdn tỉnh đồng nai': 'ĐUKDN Tỉnh Đồng Nai',
+    'đảng bộ tỉnh đồng nai-đukdn': 'ĐUKDN Tỉnh Đồng Nai',
+    'đukdn-tu': 'ĐUKDN-TU',
+    'đbkdn': 'ĐBKDN',
+    'đukkt': 'ĐUKKT',
+    'đbkkt': 'ĐBKKT',
+    # Ban Tổ chức
+    'btc': 'Ban Tổ chức',
+    'ban tổ chức': 'Ban Tổ chức',
+    'btc-đukdn': 'BTC-ĐUKDN',
+    'btc/đukdn': 'BTC-ĐUKDN',
+    'btc?đukdn': 'BTC-ĐUKDN',
+    'đukdn-btc': 'BTC-ĐUKDN',
+    'btcđukdn': 'BTC-ĐUKDN',
+    'btc-đukdn tỉnh': 'BTC-ĐUKDN Tỉnh',
+    'btc-đukdn tinh': 'BTC-ĐUKDN Tỉnh',
+    'btcđukdn tỉnh': 'BTC-ĐUKDN Tỉnh',
+    'đukdn tỉnh-btc': 'BTC-ĐUKDN Tỉnh',
+    'btc-đukkt': 'BTC-ĐUKKT',
+    'btcđukkt': 'BTC-ĐUKKT',
+    'btc-tu': 'BTC-TU',
+    'btctu': 'BTC-TU',
+    'btc-bchtu': 'BTC-TU',
+    'ban tổ chức-tỉnh ủy': 'Ban Tổ chức-Tỉnh Ủy',
+    'ban tổ chức-tỉnh uỷ': 'Ban Tổ chức-Tỉnh Ủy',
+    'btc-đcsvn': 'BTC-ĐCSVN',
+    # Ban Tuyên giáo
+    'btg': 'Ban Tuyên giáo',
+    'ban tuyên giáo': 'Ban Tuyên giáo',
+    'btg-đukdn': 'BTG-ĐUKDN',
+    'btg-tu': 'BTG-TU',
+    'btgtu': 'BTG-TU',
+    'ban tuyên giáo-tỉnh ủy': 'Ban Tuyên giáo-Tỉnh Ủy',
+    'ban tuyên giáo-tỉnh uỷ': 'Ban Tuyên giáo-Tỉnh Ủy',
+    # UBKT
+    'ubkt': 'UBKT',
+    'ubkt-đukdn': 'UBKT-ĐUKDN',
+    'ubkt-tu': 'UBKT-TU',
+    'ubkttu': 'UBKT-TU',
+    'tỉnh ủy đồng nai-ubkt': 'UBKT-TU',
+    'tỉnh uỷ đồng nai-ubkt': 'UBKT-TU',
+    # Văn phòng
+    'vp': 'Văn phòng',
+    'văn phòng': 'Văn phòng',
+    'vp-đukdn': 'VP-ĐUKDN',
+    'vpđukdn': 'VP-ĐUKDN',
+    'vp-đukdn tỉnh': 'VP-ĐUKDN Tỉnh',
+    'vp-đukdn tinh': 'VP-ĐUKDN Tỉnh',
+    'vpđukdn tỉnh': 'VP-ĐUKDN Tỉnh',
+    'vp-tu': 'VP-TU',
+    'vptu': 'VP-TU',
+    'vp-tỉnh ủy': 'Văn phòng-Tỉnh Ủy',
+    'vp-tỉnh uỷ': 'Văn phòng-Tỉnh Ủy',
+    'văn phòng-tỉnh ủy': 'Văn phòng-Tỉnh Ủy',
+    'văn phòng-tỉnh uỷ': 'Văn phòng-Tỉnh Ủy',
+    'cqvpđukkt': 'VP-ĐUKKT',
+    # Liên ban
+    'btc-btg-ubkt-đukdn': 'BTC-BTG-UBKT-ĐUKDN',
+    'ban tc-ban tg-ubkt': 'BTC-BTG-UBKT-ĐUKDN',
+    # Ban Chỉ đạo
+    'bcđ 07': 'BCĐ-07',
+    'bcđ07': 'BCĐ-07',
+    'bcđ-07': 'BCĐ-07',
+    'bcđ 35': 'BCĐ-35',
+    'bcđ35': 'BCĐ-35',
+    'bcđ-35': 'BCĐ-35',
+    'bcđ36': 'BCĐ-35',
+    'ban chỉ đạo thực hiện qcdc': 'BCĐ Thực hiện QCDC',
+    'bcđ thực hiện qcdc': 'BCĐ Thực hiện QCDC',
+    # Đại hội & Tiểu ban & BCH
+    'đhđb-đbkdn': 'ĐHĐB-ĐBKDN',
+    'đhđb-đbkdn tỉnh': 'ĐHĐB-ĐBKDN Tỉnh',
+    'tbns-đukdn': 'TBNS-ĐUKDN',
+    'tiểu ban nhân sự': 'TBNS-ĐUKDN',
+    'tbds-đukdn': 'TBDS-ĐUKDN',
+    'tbvk-đukdn': 'TBVK-ĐUKDN',
+    'ttđ-đukdn': 'TTĐ-ĐUKDN',
+    'bch-đukdn': 'BCH-ĐUKDN',
+    'bch-tw': 'BCH-TW',
+    # Chi bộ cơ quan & Cơ quan ĐUK
+    'cbcq-đukdn': 'CBCQ-ĐUKDN',
+    'cbcqđuk': 'CBCQ-ĐUKDN',
+    'chi bộ cơ quan đảng ủy khối': 'CBCQ-ĐUKDN',
+    'chi bộ cơ quan đảng uỷ khối': 'CBCQ-ĐUKDN',
+    'chi bộ cơ quan': 'CBCQ-ĐUKDN',
+    'cqđuk': 'CQ-ĐUKDN',
+    'cqđukdn': 'CQ-ĐUKDN',
+    # Tỉnh Ủy & Tổ giúp việc
+    'tu': 'Tỉnh Ủy',
+    'tỉnh ủy': 'Tỉnh Ủy',
+    'tỉnh uỷ': 'Tỉnh Ủy',
+    'tỉnh ủy đồng nai': 'Tỉnh Ủy Đồng Nai',
+    'tỉnh uỷ đồng nai': 'Tỉnh Ủy Đồng Nai',
+    'tỉnh ủy đn': 'Tỉnh Ủy Đồng Nai',
+    'tổ giúp việc-tỉnh ủy': 'Tổ Giúp việc-Tỉnh Ủy',
+    'tổ giúp việc-tỉnh uỷ': 'Tổ Giúp việc-Tỉnh Ủy',
+}
+
+
+def _normalize_mlvb_author(raw_val):
+    """Standardize MLVB Author names: compact dashes (no spaces around '-'), unified casing & abbreviations."""
+    s = unicodedata.normalize('NFC', str(raw_val or '')).strip()
+    if not s or s == '//':
+        return s
+    # Collapse whitespace & remove spaces around hyphens / underscores used as joiners
+    s = re.sub(r'\s+', ' ', s)
+    s = re.sub(r'\s*[\-–—_]\s*', '-', s)
+    s = re.sub(r'\s*\?\s*', '-', s)
+    key = s.lower()
+    if key in _AUTHOR_EXACT_MAP:
+        return _AUTHOR_EXACT_MAP[key]
+
+    # General rule-based normalization for all other author strings
+    out = s
+    # Standardize recurring organizational phrases to Title/Sentence style
+    out = re.sub(r'(?i)\btỉnh\s+[uủ][yỷ]\b', 'Tỉnh Ủy', out)
+    out = re.sub(r'(?i)\bban\s+tuyên\s+giáo\b', 'Ban Tuyên giáo', out)
+    out = re.sub(r'(?i)\bban\s+tổ\s+chức\b', 'Ban Tổ chức', out)
+    out = re.sub(r'(?i)\bvăn\s+phòng(?=-|\s+Tỉnh Ủy\b)', 'Văn phòng', out)
+    out = re.sub(r'(?i)\btổ\s+giúp\s+việc\b', 'Tổ Giúp việc', out)
+    out = re.sub(r'(?i)\bban\s+chỉ\s+đạo\b', 'Ban Chỉ đạo', out)
+    out = re.sub(r'(?i)\btiểu\s+ban\s+nhân\s+sự\b', 'Tiểu ban Nhân sự', out)
+    out = re.sub(r'(?i)\bTỉnh Ủy\s+ĐỒNG\s+NAI\b', 'Tỉnh Ủy Đồng Nai', out)
+    out = re.sub(r'(?i)\b(ĐUKDN|ĐBKDN|ĐUKKT)\s+t[iỉ]nh\b', lambda m: f'{m.group(1).upper()} Tỉnh', out)
+    # Remove any spaces introduced around '-'
+    out = re.sub(r'\s*-\s*', '-', out).strip()
+    return out
+
+
 def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, total_w):
     """Populate a cloned MLVB <w:tbl> with header, (1..N) index subheader, and normalized rows."""
     columns = data.get('columns') or default_columns
@@ -1321,9 +1462,10 @@ def _populate_mlvb_table(tbl, proto_hdr_tr, proto_row, data, default_columns, to
             elif k == 'so_trang' and v.isdigit() and int(v) > 0:
                 v = f'{int(v):02d}'
             elif k == 'tac_gia':
-                disp = '//' if (use_ditto and prev_tg and v and v == prev_tg) else v
-                if v and v != '//':
-                    prev_tg = v
+                norm_tg = _normalize_mlvb_author(v)
+                disp = '//' if (use_ditto and prev_tg and norm_tg and norm_tg == prev_tg) else norm_tg
+                if norm_tg and norm_tg != '//':
+                    prev_tg = norm_tg
                 v = disp
             elif k == 'ban_chinh_sao':
                 disp = '//' if (use_ditto and prev_ban and v and v == prev_ban) else v
