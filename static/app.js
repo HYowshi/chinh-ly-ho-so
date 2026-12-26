@@ -1385,9 +1385,9 @@ function switchMold(mold) {
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnBatchPrint) {
-    btnBatchPrint.style.display = (mold === 'mlvb' || mold === 'mlhs') ? 'inline-flex' : 'none';
+    btnBatchPrint.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
     const sp = btnBatchPrint.querySelector('span');
-    if (sp) sp.textContent = mold === 'mlhs' ? 'In Mục lục VB' : 'In theo lô';
+    if (sp) sp.textContent = 'In Mục lục VB';
   }
   if (nh2CmpWrap) nh2CmpWrap.style.display = isFramedMold ? 'inline-flex' : 'none';
   if (nh2SizeCtrl) nh2SizeCtrl.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
@@ -9818,19 +9818,23 @@ function getBatchPrintFilteredTabs() {
 }
 
 function renderBatchPrintTabList() {
-  renderBatchPrintColorBar();
   bpRenderMlhsUnmatchedBox();
   const listEl = document.getElementById('batchPrintTabList');
   const badge = document.getElementById('batchPrintCountBadge');
   const hintEl = document.getElementById('batchPrintStatusHint');
   if (!listEl) return;
   const tabs = getBatchPrintFilteredTabs();
-  if (badge) badge.textContent = `${tabs.length} Tab`;
+  if (badge) badge.textContent = `${tabs.length} hồ sơ`;
+  const rFrom = document.getElementById('inpBpRangeFrom');
+  const rTo = document.getElementById('inpBpRangeTo');
+  if (rFrom) rFrom.max = String(Math.max(1, tabs.length));
+  if (rTo) {
+    rTo.max = String(Math.max(1, tabs.length));
+    if (tabs.length && Number(rTo.value) > tabs.length) rTo.value = String(tabs.length);
+  }
   if (!tabs.length) {
-    listEl.innerHTML = bpState.mlhsMode
-      ? '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Không khớp được Tab nào từ Mục lục HS.</div>'
-      : '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Không tìm thấy Tab nào khớp bộ lọc này.</div>';
-    if (hintEl) hintEl.textContent = bpState.mlhsMode ? 'Kiểm tra lại tiêu đề hồ sơ trong Mục lục HS' : 'Thử đổi Nhiệm kỳ hoặc Chủ đề khác';
+    listEl.innerHTML = '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Chưa khớp được hồ sơ nào từ Mục lục HS. Hãy bấm "Quét tiêu đề Sheets" ở trên hoặc kiểm tra lại bảng Mục lục HS.</div>';
+    if (hintEl) hintEl.textContent = 'Chưa có hồ sơ khớp với tab trên Google Sheets';
     return;
   }
   listEl.innerHTML = tabs.map((sh, i) => {
@@ -9838,15 +9842,13 @@ function renderBatchPrintTabList() {
     return `<label class="bp-tab-row">
       <input type="checkbox" class="bp-tab-chk" data-idx="${i}" checked />
       <span class="bp-tab-dot" style="background:${esc(col)}"></span>
-      <span class="bp-tab-name">${esc(sh.name)}</span>
+      <span class="bp-tab-name"><b>#${i + 1}</b> · ${esc(sh.name)}</span>
     </label>`;
   }).join('');
   const syncCnt = () => {
     const checked = listEl.querySelectorAll('.bp-tab-chk:checked').length;
     if (hintEl) {
-      hintEl.textContent = bpState.mlhsMode
-        ? `Đã chọn ${checked}/${tabs.length} Tab theo đúng thứ tự Mục lục HS`
-        : `Đã chọn ${checked}/${tabs.length} Tab để tạo bản in Word`;
+      hintEl.textContent = `Đã chọn ${checked}/${tabs.length} hồ sơ theo đúng thứ tự Mục lục HS`;
     }
   };
   listEl.querySelectorAll('.bp-tab-chk').forEach(c => c.addEventListener('change', syncCnt));
@@ -9854,6 +9856,7 @@ function renderBatchPrintTabList() {
 }
 
 function openBatchPrintMlvbModal() {
+  if (currentMold !== 'mlhs') return;
   if (!gsState.connected) {
     toast('Vui lòng kết nối Google Sheets trước!');
     openModal('modalGSheets');
@@ -9864,10 +9867,10 @@ function openBatchPrintMlvbModal() {
   _bpColorFilters.clear();
   bpSetStep(1);
   bpSyncPageSetupUI();
-  const hasMlhsRows = currentMold === 'mlhs' && bpApplyMlhsMode(false);
+  const hasMlhsRows = bpApplyMlhsMode(false);
   if (!hasMlhsRows) {
-    bpClearMlhsMode();
-    renderBatchPrintTabList();
+    toast('Mục lục HS hiện chưa có hồ sơ nào để in Mục lục VB!');
+    return;
   }
   openModal('modalBatchPrintMlvb');
 }
@@ -10262,45 +10265,43 @@ function bpAdjustChunkStartPage(chunkIdx, newStartVal) {
 function bpEnforceChunkSizeInput(showToast = false) {
   const inp = document.getElementById('inpBpChunkSize');
   const note = document.getElementById('bpEvenNote');
-  const isTwoSided = bpState.duplexMode === 'auto_duplex' || bpState.duplexMode === 'manual_duplex';
-  let val = parseInt(inp?.value || '20', 10);
-  if (!Number.isFinite(val)) val = 20;
-  val = Math.max(2, Math.min(100, val));
-  let snapped = false;
-  if (isTwoSided && val % 2 !== 0) {
-    val = Math.min(100, val + 1);
-    snapped = true;
-  }
+  let val = parseInt(inp?.value || '5', 10);
+  if (!Number.isFinite(val)) val = 5;
+  val = Math.max(1, Math.min(50, val));
   bpState.chunkSize = val;
   if (inp) {
     inp.value = String(val);
-    inp.step = isTwoSided ? '2' : '1';
+    inp.step = '1';
   }
-  if (note) note.classList.toggle('hidden', !isTwoSided);
-  if (snapped && showToast) {
-    toast(`Chế độ in 2 mặt đã tự làm tròn số trang/lô thành ${val} (số chẵn)`);
-  }
+  if (note) note.classList.add('hidden');
 }
 
 function bpRebuildChunks() {
-  const size = Math.max(2, Number(bpState.chunkSize) || 20);
+  const size = Math.max(1, Number(bpState.chunkSize) || 5);
   const startPg = Math.max(1, Number(bpState.startPage) || 1);
   const chunks = [];
 
   if (!bpState.bridgeConnected && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0) {
-    // Browser print mode: group complete tabs into batches <= chunkSize pages
-    let curTabs = [];
-    let curNames = [];
-    let curPages = 0;
+    // Chia lô theo số hồ sơ / lô (vd: 5 -> Lô 1: HS 1-5, Lô 2: HS 6-10...) và nối tiếp số trang tự động
     let cursorPage = 1;
     let idx = 0;
-
-    const flush = () => {
-      if (!curTabs.length) return;
+    for (let startIdx = 0; startIdx < bpState.tabItems.length; startIdx += size) {
+      const endIdx = Math.min(bpState.tabItems.length, startIdx + size);
+      const curTabs = [];
+      const curNames = [];
+      let curPages = 0;
+      for (let tIdx = startIdx; tIdx < endIdx; tIdx++) {
+        const item = bpState.tabItems[tIdx];
+        curTabs.push(tIdx);
+        curNames.push(item.name);
+        curPages += Math.max(1, Number(item.pageCount) || 1);
+      }
       const from = cursorPage;
       const to = cursorPage + curPages - 1;
       chunks.push({
         idx,
+        hsFrom: startIdx + 1,
+        hsTo: endIdx,
         from,
         to,
         printedFrom: startPg + from - 1,
@@ -10313,22 +10314,7 @@ function bpRebuildChunks() {
       });
       cursorPage = to + 1;
       idx++;
-      curTabs = [];
-      curNames = [];
-      curPages = 0;
-    };
-
-    bpState.tabItems.forEach((item, tIdx) => {
-      const pc = Math.max(1, Number(item.pageCount) || 1);
-      if (curTabs.length > 0 && curPages + pc > size) {
-        flush();
-      }
-      curTabs.push(tIdx);
-      curNames.push(item.name);
-      curPages += pc;
-      if (pc >= size) flush();
-    });
-    flush();
+    }
   } else {
     const total = Math.max(0, Number(bpState.totalPages) || 0);
     if (total > 0) {
@@ -10419,9 +10405,10 @@ function bpRenderChunkList() {
     const isSinglePage = c.from === c.to;
     const pFrom = Math.max(1, Number(c.printedFrom) || c.from);
     const pTo = Math.max(pFrom, Number(c.printedTo) || c.to);
+    const hsRangeTxt = (c.hsFrom && c.hsTo) ? `HS ${c.hsFrom}–${c.hsTo} · ` : '';
     const mainLabel = bpState.bridgeConnected && bpState.startPage > 1
       ? `Lô ${c.idx + 1}: Tờ Word ${c.from} – ${c.to} · Trang in ${pFrom} – ${pTo}`
-      : `Lô ${c.idx + 1}: Trang ${pFrom} – ${pTo}`;
+      : `Lô ${c.idx + 1}: ${hsRangeTxt}Trang ${pFrom} – ${pTo}`;
     const pageCount = c.pageCount || (c.to - c.from + 1);
     const tabCntTxt = (Array.isArray(c.tabIndices) && c.tabIndices.length) ? ` · ${c.tabIndices.length} hồ sơ` : '';
     const subText = c.status === 'error' && c.errorMsg
@@ -11004,7 +10991,20 @@ async function executeBatchPrintMlvbBrowserFallback() {
 }
 
 document.getElementById('btnBatchPrintMlvb')?.addEventListener('click', openBatchPrintMlvbModal);
-document.getElementById('btnBpFromMlhs')?.addEventListener('click', () => bpApplyMlhsMode(true));
+document.getElementById('btnBpApplyRange')?.addEventListener('click', () => {
+  const fromVal = Math.max(1, parseInt(document.getElementById('inpBpRangeFrom')?.value || '1', 10) || 1);
+  const toVal = Math.max(fromVal, parseInt(document.getElementById('inpBpRangeTo')?.value || String(fromVal), 10) || fromVal);
+  const chks = document.querySelectorAll('#batchPrintTabList .bp-tab-chk');
+  let cnt = 0;
+  chks.forEach((chk, i) => {
+    const num = i + 1;
+    const hit = num >= fromVal && num <= toVal;
+    chk.checked = hit;
+    if (hit) cnt++;
+  });
+  const hintEl = document.getElementById('batchPrintStatusHint');
+  if (hintEl) hintEl.textContent = `Đã chọn ${cnt}/${chks.length} hồ sơ (từ #${fromVal} đến #${Math.min(toVal, chks.length)})`;
+});
 document.getElementById('selBatchPrintTerm')?.addEventListener('change', () => {
   bpClearMlhsMode();
   renderBatchPrintTabList();

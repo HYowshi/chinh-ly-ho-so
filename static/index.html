@@ -412,9 +412,9 @@
           <span>Tìm kiếm</span>
         </button>
         <span class="strip-div" aria-hidden="true"></span>
-        <button class="strip-btn strip-batch" id="btnBatchPrintMlvb" style="display:none" title="Chọn các Tab cần in, chia lô theo số trang và in lần lượt">
+        <button class="strip-btn strip-batch" id="btnBatchPrintMlvb" style="display:none" title="In Mục lục VB theo đúng thứ tự các hồ sơ trong Mục lục HS (chia lô & đánh số trang nối tiếp)">
           <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          <span>In theo lô</span>
+          <span>In Mục lục VB</span>
         </button>
       </div>
     </div>
@@ -1715,11 +1715,11 @@
           </span>
           <div>
             <div class="ds-title-row">
-              <h3 class="modal-title" style="margin:0;font-size:15px">In theo lô — Mục lục VB</h3>
-              <span id="batchPrintCountBadge" class="ds-count-badge">0 Tab</span>
+              <h3 class="modal-title" style="margin:0;font-size:15px">In Mục lục VB theo Mục lục HS</h3>
+              <span id="batchPrintCountBadge" class="ds-count-badge">0 hồ sơ</span>
             </div>
             <div class="ds-subtitle" id="batchPrintSubTitle">
-              Chia lô theo số trang để in lần lượt, chống nóng máy in
+              Tự động nhận diện hồ sơ từ bảng Mục lục HS · Chia lô (1–5, 6–10...) · Đánh số trang nối tiếp
             </div>
           </div>
         </div>
@@ -1741,43 +1741,33 @@
         </div>
       </div>
 
-      <!-- STEP 1: CHỌN TAB -->
+      <!-- STEP 1: DANH SÁCH HỒ SƠ TỪ MỤC LỤC HS -->
       <div id="bpStep1" class="bp-step-pane">
         <div class="bp-filter-grid">
           <div class="bp-field">
-            <label for="selBatchPrintTerm">Nhiệm kỳ</label>
-            <select id="selBatchPrintTerm" class="bp-select">
-              <option value="2020-2025">2020 - 2025</option>
-              <option value="2015-2020">2015 - 2020</option>
-              <option value="2010-2015">2010 - 2015</option>
-              <option value="2005-2010">2005 - 2010</option>
-              <option value="2000-2005">2000 - 2005</option>
-              <option value="1995-2000">1995 - 2000</option>
-              <option value="ALL">Tất cả nhiệm kỳ</option>
-            </select>
+            <label for="inpBpRangeFrom" title="Chọn nhanh dải hồ sơ cần in theo thứ tự Mục lục HS (vd: 1 đến 5, 6 đến 10)">Chọn nhanh phạm vi hồ sơ (Từ – Đến)</label>
+            <div style="display:flex;align-items:center;gap:6px">
+              <input type="number" id="inpBpRangeFrom" class="bp-select bp-num-inp" value="1" min="1" step="1" style="width:74px" />
+              <span style="color:#64748b;font-weight:600">–</span>
+              <input type="number" id="inpBpRangeTo" class="bp-select bp-num-inp" value="5" min="1" step="1" style="width:74px" />
+              <button type="button" class="btn btn-outline btn-xs" id="btnBpApplyRange">Chọn dải</button>
+            </div>
           </div>
           <div class="bp-field">
-            <label for="inpBatchStartPage" title="Đánh số trang bắt đầu từ số này">Trang bắt đầu</label>
+            <label for="inpBatchStartPage" title="Đánh số trang bắt đầu từ số này (nối tiếp qua từng hồ sơ & lô)">Trang bắt đầu</label>
             <input type="number" id="inpBatchStartPage" class="bp-select bp-num-inp" value="1" min="1" max="9999" step="1" />
           </div>
         </div>
 
-        <div id="bpColorBar" class="ds-color-bar bp-color-bar hidden"></div>
-
         <div class="bulk-cat-toolbar bp-toolbar-clean">
           <div class="bp-toolbar-row1">
             <div class="bp-toolbar-chks">
-              <label class="bulk-cat-chk">
-                <input type="checkbox" id="chkBatchPrintGreenOnly" checked />
-                <span>Chỉ Tab <b>Xanh lá</b></span>
-              </label>
               <label class="bulk-cat-chk" title="Dùng độ rộng cột, phông chữ và cỡ chữ hiện tại của Mục lục VB">
                 <input type="checkbox" id="chkBatchUseCurrentLayout" checked />
-                <span>Áp dụng bố cục hiện tại</span>
+                <span>Áp dụng bố cục Mục lục VB hiện tại</span>
               </label>
             </div>
             <div class="bp-toolbar-btns">
-              <button type="button" class="btn btn-outline btn-xs" id="btnBpFromMlhs" title="Tự động khớp đúng các Tab Mục lục VB theo thứ tự hồ sơ đang có trong Mục lục HS">Theo Mục lục HS</button>
               <button type="button" class="btn btn-outline btn-xs" id="btnBatchPrintCheckAll">Chọn tất cả</button>
               <button type="button" class="btn btn-outline btn-xs" id="btnBatchPrintUncheckAll">Bỏ chọn</button>
             </div>
@@ -1837,8 +1827,8 @@
         <div id="bpBridgeOnlineBox" class="bp-online-box">
           <div class="bp-controls-grid bp-controls-grid-2">
             <div class="bp-field">
-              <label for="inpBpChunkSize">Số trang tối đa / lô</label>
-              <input type="number" id="inpBpChunkSize" class="bp-select bp-num-inp" value="20" min="2" max="100" step="2" />
+              <label for="inpBpChunkSize" title="Ví dụ nhập 5 sẽ tự chia thành Lô 1 (HS 1–5), Lô 2 (HS 6–10), Lô 3 (HS 11–15)... và nối tiếp số trang">Số hồ sơ / lô</label>
+              <input type="number" id="inpBpChunkSize" class="bp-select bp-num-inp" value="5" min="1" max="50" step="1" />
             </div>
             <div class="bp-field">
               <label for="selBpDuplexMode">Gợi ý kiểu in</label>
@@ -2091,6 +2081,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261226a"></script>
+  <script src="/static/app.js?v=20261226b"></script>
 </body>
 </html>
