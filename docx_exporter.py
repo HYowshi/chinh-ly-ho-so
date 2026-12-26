@@ -2211,11 +2211,9 @@ def render_nhanhop2(data):
     except Exception:
         h_cm = 11.0
     avail_w_cm = 27.7 if is_land else 19.0
-    max_fit_cols = max(1, int((avail_w_cm + 0.8) // (w_cm + 0.8)))
+    max_fit_cols = max(1, int((avail_w_cm + 0.7) // (w_cm + 0.7)))
     cols_per_row = min(3 if is_land else 2, max_fit_cols)
 
-    # Exact 8cm x 10cm physical label size in BOTH Portrait (2x2=4) and Landscape (3x2=6):
-    # 8cm = 4535 twips, 10cm = 5669 twips.
     if sectPr is not None:
         pgSz = sectPr.find(f'{W}pgSz')
         if pgSz is None:
@@ -2232,8 +2230,7 @@ def render_nhanhop2(data):
         pgMar = sectPr.find(f'{W}pgMar')
         if pgMar is None:
             pgMar = ET.SubElement(sectPr, f'{W}pgMar')
-        # Identical balanced margins for both Portrait (4/page = 2x2) and Landscape (3/page = 3x1)
-        pgMar.set(f'{W}top', '680')
+        pgMar.set(f'{W}top', '740')
         pgMar.set(f'{W}bottom', '680')
         pgMar.set(f'{W}left', '567')
         pgMar.set(f'{W}right', '567')
@@ -2241,35 +2238,19 @@ def render_nhanhop2(data):
         docGrid = sectPr.find(f'{W}docGrid')
         if docGrid is not None:
             sectPr.remove(docGrid)
-        if data.get('compound_type'):
-            cmp_map = {
-                'thinThick': ('thinThickSmallGap', '18'),
-                'thickThin': ('thickThinSmallGap', '18'),
-                'double': ('double', '12'),
-                'triple': ('triple', '12'),
-                'cornerFrame': ('basicThinLines', '18'),
-                'single': ('single', '12'),
-            }
-            bv, bsz = cmp_map.get(str(data.get('compound_type')), ('double', '12'))
-            pgBdr = sectPr.find(f'{W}pgBorders')
-            if pgBdr is not None:
-                for side in ('top', 'left', 'bottom', 'right'):
-                    el = pgBdr.find(f'{W}{side}')
-                    if el is not None:
-                        el.set(f'{W}val', bv)
-                        el.set(f'{W}sz', bsz)
+        pgBdr = sectPr.find(f'{W}pgBorders')
+        if pgBdr is not None:
+            sectPr.remove(pgBdr)
 
     for ch in list(body):
         if ch is not sectPr:
             body.remove(ch)
 
-    labels = list(data.get('labels') or [])
-    if not labels:
-        labels = [{}]
-    while len(labels) % cols_per_row != 0:
-        labels.append(None)
+    raw_labels = list(data.get('labels') or [])
+    if not raw_labels:
+        raw_labels = [{}]
 
-    def _p_runs(runs, align='center', sp_before=0, sp_after=60, line_mult=260):
+    def _p_runs(runs, align='center', sp_before=0, sp_after=40, line_mult=260):
         p = ET.Element(f'{W}p')
         pPr = ET.SubElement(p, f'{W}pPr')
         jc = ET.SubElement(pPr, f'{W}jc')
@@ -2281,11 +2262,13 @@ def render_nhanhop2(data):
         for _rs in runs:
             if len(_rs) > 3 and isinstance(_rs[3], dict) and _rs[3].get('lineHeight'):
                 try:
-                    eff_line = int(round(float(_rs[3]['lineHeight']) * 240))
+                    # Clamp >= 1.05x (252) so Word NEVER clips Vietnamese diacritics (Ô, Ỗ, Ử, Ệ)!
+                    lh_val = max(1.05, min(3.0, float(_rs[3]['lineHeight'])))
+                    eff_line = int(round(lh_val * 240))
                 except Exception:
                     pass
                 break
-        sp.set(f'{W}line', str(eff_line))
+        sp.set(f'{W}line', str(max(252, eff_line)))
         sp.set(f'{W}lineRule', 'auto')
         for run_spec in runs:
             txt, sz_pt, bold = run_spec[0], run_spec[1], run_spec[2]
@@ -2296,13 +2279,16 @@ def render_nhanhop2(data):
             rFonts = ET.SubElement(rPr, f'{W}rFonts')
             for a in ('ascii', 'hAnsi', 'cs', 'eastAsia'):
                 rFonts.set(f'{W}{a}', font_nm)
-            use_bold = st_ovr['bold'] if 'bold' in st_ovr else bold
-            if use_bold:
-                ET.SubElement(rPr, f'{W}b')
-                ET.SubElement(rPr, f'{W}bCs')
-            if st_ovr.get('italic'):
-                ET.SubElement(rPr, f'{W}i')
-                ET.SubElement(rPr, f'{W}iCs')
+            use_bold = bool(st_ovr['bold']) if 'bold' in st_ovr else bool(bold)
+            b_el = ET.SubElement(rPr, f'{W}b')
+            b_el.set(f'{W}val', '1' if use_bold else '0')
+            bcs_el = ET.SubElement(rPr, f'{W}bCs')
+            bcs_el.set(f'{W}val', '1' if use_bold else '0')
+            use_italic = bool(st_ovr.get('italic'))
+            i_el = ET.SubElement(rPr, f'{W}i')
+            i_el.set(f'{W}val', '1' if use_italic else '0')
+            ics_el = ET.SubElement(rPr, f'{W}iCs')
+            ics_el.set(f'{W}val', '1' if use_italic else '0')
             if st_ovr.get('underline'):
                 u_el = ET.SubElement(rPr, f'{W}u')
                 u_el.set(f'{W}val', 'single')
@@ -2312,9 +2298,8 @@ def render_nhanhop2(data):
                 s_el = ET.SubElement(rPr, s_tag)
                 s_el.set(f'{W}val', sz_val)
             col_hex = str(st_ovr.get('color') or '').lstrip('#').upper()
-            if len(col_hex) == 6:
-                c_el = ET.SubElement(rPr, f'{W}color')
-                c_el.set(f'{W}val', col_hex)
+            c_el = ET.SubElement(rPr, f'{W}color')
+            c_el.set(f'{W}val', col_hex if len(col_hex) == 6 else '000000')
             parts = str(txt or '').split('\n')
             for idx_p, part in enumerate(parts):
                 if idx_p > 0:
@@ -2324,45 +2309,49 @@ def render_nhanhop2(data):
                 t_el.text = _clean_xml_text(part)
         return p
 
-    # Dynamic exact cm -> twips (1 cm = 566.929 twips) matching user's custom Rộng x Cao
+    # Exact cm -> twips (1 cm = 566.929 twips) matching Web .nh2-card & gap 7mm
     card_w = int(round(w_cm * 566.929))
     card_h = int(round(h_cm * 566.929))
-    gap_w = 454  # ~0.8 cm gap
+    gap_w = 397   # 7mm horizontal gap matching CSS gap: 7mm 7mm
+    gap_h = 397   # 7mm vertical gap matching CSS gap: 7mm 7mm
     grid_widths = []
     for c_idx in range(cols_per_row):
         if c_idx > 0:
             grid_widths.append(gap_w)
         grid_widths.append(card_w)
 
-    tbl = ET.Element(f'{W}tbl')
-    tblPr = ET.SubElement(tbl, f'{W}tblPr')
-    tblW = ET.SubElement(tblPr, f'{W}tblW')
-    tblW.set(f'{W}w', str(sum(grid_widths)))
-    tblW.set(f'{W}type', 'dxa')
-    tblJc = ET.SubElement(tblPr, f'{W}jc')
-    tblJc.set(f'{W}val', 'center')
-    tblLayout = ET.SubElement(tblPr, f'{W}tblLayout')
-    tblLayout.set(f'{W}type', 'fixed')
-    tblBorders = ET.SubElement(tblPr, f'{W}tblBorders')
-    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
-        b = ET.SubElement(tblBorders, f'{W}{side}')
-        b.set(f'{W}val', 'none')
-
-    tblGrid = ET.SubElement(tbl, f'{W}tblGrid')
-    for cw in grid_widths:
-        gc = ET.SubElement(tblGrid, f'{W}gridCol')
-        gc.set(f'{W}w', str(cw))
-
     compound_type = str(data.get('compound_type') or 'thinThick').strip()
     compound_map = {
-        'thinThick': ('thinThickSmallGap', '18'),
-        'thickThin': ('thickThinSmallGap', '18'),
-        'double': ('double', '6'),
-        'triple': ('triple', '12'),
-        'cornerFrame': ('thinThickSmallGap', '18'),
-        'single': ('single', '12'),
+        'thinThick': ('thinThickSmallGap', '24'),
+        'thickThin': ('thickThinSmallGap', '24'),
+        'double': ('double', '12'),
+        'triple': ('triple', '18'),
+        'cornerFrame': ('thinThickMediumGap', '24'),
+        'single': ('single', '16'),
     }
-    bdr_val, bdr_sz = compound_map.get(compound_type, ('thinThickSmallGap', '18'))
+    bdr_val, bdr_sz = compound_map.get(compound_type, ('thinThickSmallGap', '24'))
+
+    pad_tb = 190
+    pad_lr = 210
+    inner_w = max(2000, card_w - pad_lr * 2)
+    inner_h = max(2400, card_h - pad_tb * 2 - 40)
+    h_top = int(inner_h * 0.25)
+    h_mid = int(inner_h * 0.42)
+    h_bot = max(1000, inner_h - h_top - h_mid)
+
+    def _tiny_p():
+        p = ET.Element(f'{W}p')
+        pPr = ET.SubElement(p, f'{W}pPr')
+        sp = ET.SubElement(pPr, f'{W}spacing')
+        sp.set(f'{W}before', '0')
+        sp.set(f'{W}after', '0')
+        sp.set(f'{W}line', '20')
+        sp.set(f'{W}lineRule', 'exact')
+        rPr = ET.SubElement(pPr, f'{W}rPr')
+        for s_tag in (f'{W}sz', f'{W}szCs'):
+            s_el = ET.SubElement(rPr, s_tag)
+            s_el.set(f'{W}val', '2')
+        return p
 
     def _build_card_cell(item):
         tc = ET.Element(f'{W}tc')
@@ -2371,7 +2360,7 @@ def render_nhanhop2(data):
         tcW.set(f'{W}w', str(card_w))
         tcW.set(f'{W}type', 'dxa')
         if not item:
-            tc.append(_p_runs([('', 10, False)], sp_after=0))
+            tc.append(_tiny_p())
             return tc
         tcBorders = ET.SubElement(tcPr, f'{W}tcBorders')
         for side in ('top', 'left', 'bottom', 'right'):
@@ -2381,25 +2370,75 @@ def render_nhanhop2(data):
             b.set(f'{W}space', '0')
             b.set(f'{W}color', '000000')
         tcMar = ET.SubElement(tcPr, f'{W}tcMar')
-        for side, val in (('top', '150'), ('bottom', '140'), ('left', '170'), ('right', '170')):
+        for side, val in (('top', str(pad_tb)), ('bottom', str(pad_tb)), ('left', str(pad_lr)), ('right', str(pad_lr))):
             m = ET.SubElement(tcMar, f'{W}{side}')
             m.set(f'{W}w', val)
             m.set(f'{W}type', 'dxa')
         va = ET.SubElement(tcPr, f'{W}vAlign')
-        va.set(f'{W}val', 'center')
+        va.set(f'{W}val', 'top')
 
-        # Identical typography & spacing across BOTH Portrait and Landscape (honors custom _styles per field!)
+        # 3-row borderless nested layout table (Top | Center | Bottom) matching CSS justify-content: space-between 1:1!
+        in_tbl = ET.SubElement(tc, f'{W}tbl')
+        in_tblPr = ET.SubElement(in_tbl, f'{W}tblPr')
+        in_tblW = ET.SubElement(in_tblPr, f'{W}tblW')
+        in_tblW.set(f'{W}w', str(inner_w))
+        in_tblW.set(f'{W}type', 'dxa')
+        in_layout = ET.SubElement(in_tblPr, f'{W}tblLayout')
+        in_layout.set(f'{W}type', 'fixed')
+        in_bdr = ET.SubElement(in_tblPr, f'{W}tblBorders')
+        for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+            sb = ET.SubElement(in_bdr, f'{W}{side}')
+            sb.set(f'{W}val', 'none')
+            sb.set(f'{W}sz', '0')
+            sb.set(f'{W}space', '0')
+            sb.set(f'{W}color', 'auto')
+        in_mar = ET.SubElement(in_tblPr, f'{W}tblCellMar')
+        for side in ('top', 'bottom', 'left', 'right'):
+            sm = ET.SubElement(in_mar, f'{W}{side}')
+            sm.set(f'{W}w', '0')
+            sm.set(f'{W}type', 'dxa')
+        in_grid = ET.SubElement(in_tbl, f'{W}tblGrid')
+        in_gc = ET.SubElement(in_grid, f'{W}gridCol')
+        in_gc.set(f'{W}w', str(inner_w))
+
+        def _inner_zone(zone_h, valign_str):
+            itr = ET.SubElement(in_tbl, f'{W}tr')
+            itrPr = ET.SubElement(itr, f'{W}trPr')
+            itrH = ET.SubElement(itrPr, f'{W}trHeight')
+            itrH.set(f'{W}val', str(zone_h))
+            itrH.set(f'{W}hRule', 'atLeast')
+            itc = ET.SubElement(itr, f'{W}tc')
+            itcPr = ET.SubElement(itc, f'{W}tcPr')
+            itcW = ET.SubElement(itcPr, f'{W}tcW')
+            itcW.set(f'{W}w', str(inner_w))
+            itcW.set(f'{W}type', 'dxa')
+            iva = ET.SubElement(itcPr, f'{W}vAlign')
+            iva.set(f'{W}val', valign_str)
+            return itc
+
         st_m = item.get('_styles') or {}
         dvbq_lbl = str(item.get('dvbq_lbl') if item.get('dvbq_lbl') is not None else 'Đơn vị bảo quản:').rstrip() + ' '
         cap_lbl = str(item.get('cap_so_lbl') if item.get('cap_so_lbl') is not None else 'Cặp (hộp) số:').rstrip() + ' '
-        tc.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 14, True, st_m.get('phong'))], st_m.get('phong', {}).get('align', 'center'), sp_after=25, line_mult=192))
-        tc.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 14, True, st_m.get('sub_phong'))], st_m.get('sub_phong', {}).get('align', 'center'), sp_after=50, line_mult=192))
-        tc.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 14, True, st_m.get('co_quan'))], st_m.get('co_quan', {}).get('align', 'center'), sp_after=25))
-        tc.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True, st_m.get('khoa'))], st_m.get('khoa', {}).get('align', 'center'), sp_after=100, line_mult=192))
-        tc.append(_p_runs([(item.get('noi_dung', ''), 20, False, st_m.get('noi_dung'))], st_m.get('noi_dung', {}).get('align', 'center'), sp_before=25, sp_after=120, line_mult=255))
-        tc.append(_p_runs([(dvbq_lbl, 14, False, st_m.get('dvbq_lbl')), (item.get('dvbq', ''), 20, True, st_m.get('dvbq'))], 'left', sp_after=70))
-        tc.append(_p_runs([(cap_lbl, 14, False, st_m.get('cap_so_lbl')), (item.get('cap_so', ''), 36, True, st_m.get('cap_so'))], 'left', sp_after=100))
-        tc.append(_p_runs([(item.get('thbq', ''), 14, False, st_m.get('thbq'))], st_m.get('thbq', {}).get('align', 'center'), sp_after=0))
+
+        # Zone 1 (Top): 4 org header lines (14pt Bold, crisp Vietnamese diacritics!)
+        z_top = _inner_zone(h_top, 'top')
+        z_top.append(_p_runs([(item.get('phong', 'PHÔNG 24'), 14, True, st_m.get('phong'))], st_m.get('phong', {}).get('align', 'center'), sp_after=15, line_mult=252))
+        z_top.append(_p_runs([(item.get('sub_phong', 'PHÔNG LƯU TRỮ'), 14, True, st_m.get('sub_phong'))], st_m.get('sub_phong', {}).get('align', 'center'), sp_after=20, line_mult=252))
+        z_top.append(_p_runs([(item.get('co_quan', 'ĐẢNG ỦY KHỐI DOANH NGHIỆP'), 14, True, st_m.get('co_quan'))], st_m.get('co_quan', {}).get('align', 'center'), sp_after=15, line_mult=252))
+        z_top.append(_p_runs([(item.get('khoa', 'Khóa III: từ năm 2010 đến năm 2015'), 14, True, st_m.get('khoa'))], st_m.get('khoa', {}).get('align', 'center'), sp_after=0, line_mult=252))
+
+        # Zone 2 (Center): Nội dung (20pt Regular by default, spaciously centered)
+        z_mid = _inner_zone(h_mid, 'center')
+        z_mid.append(_p_runs([(item.get('noi_dung', ''), 20, False, st_m.get('noi_dung'))], st_m.get('noi_dung', {}).get('align', 'center'), sp_before=0, sp_after=0, line_mult=300))
+
+        # Zone 3 (Bottom): Đơn vị bảo quản, Cặp (hộp) số, THBQ pinned cleanly at bottom
+        z_bot = _inner_zone(h_bot, 'bottom')
+        z_bot.append(_p_runs([(dvbq_lbl, 14, False, st_m.get('dvbq_lbl')), (item.get('dvbq', ''), 20, True, st_m.get('dvbq'))], 'left', sp_after=50, line_mult=264))
+        z_bot.append(_p_runs([(cap_lbl, 14, False, st_m.get('cap_so_lbl')), (item.get('cap_so', ''), 36, True, st_m.get('cap_so'))], 'left', sp_after=90, line_mult=252))
+        z_bot.append(_p_runs([(item.get('thbq', ''), 14, False, st_m.get('thbq'))], st_m.get('thbq', {}).get('align', 'center'), sp_after=0, line_mult=252))
+
+        # OOXML requires a paragraph after a nested table inside <w:tc>
+        tc.append(_tiny_p())
         return tc
 
     def _build_spacer_cell(w):
@@ -2408,53 +2447,85 @@ def render_nhanhop2(data):
         tcW = ET.SubElement(tcPr, f'{W}tcW')
         tcW.set(f'{W}w', str(w))
         tcW.set(f'{W}type', 'dxa')
-        tc.append(_p_runs([('', 6, False)], sp_after=0))
+        tc.append(_tiny_p())
         return tc
 
-    rows_per_page = 1 if (is_land or h_cm > 13.5) else 2
-    for row_idx, i in enumerate(range(0, len(labels), cols_per_row)):
-        tr = ET.SubElement(tbl, f'{W}tr')
-        trPr = ET.SubElement(tr, f'{W}trPr')
-        ET.SubElement(trPr, f'{W}cantSplit')
-        trH = ET.SubElement(trPr, f'{W}trHeight')
-        trH.set(f'{W}val', str(card_h))
-        trH.set(f'{W}hRule', 'atLeast')
-        for c in range(cols_per_row):
-            if c > 0:
-                tr.append(_build_spacer_cell(gap_w))
-            tc = _build_card_cell(labels[i + c])
-            # Start a fresh page after every 4 labels (Portrait) or 3 labels (Landscape)
-            if c == 0 and row_idx > 0 and (row_idx % rows_per_page == 0):
-                first_p = tc.find(f'{W}p')
-                if first_p is not None:
-                    pPr = first_p.find(f'{W}pPr')
-                    if pPr is None:
-                        pPr = ET.Element(f'{W}pPr')
-                        first_p.insert(0, pPr)
-                    ET.SubElement(pPr, f'{W}pageBreakBefore')
-            tr.append(tc)
-        tbl.append(tr)
+    def _new_page_table():
+        tbl = ET.Element(f'{W}tbl')
+        tblPr = ET.SubElement(tbl, f'{W}tblPr')
+        tblW = ET.SubElement(tblPr, f'{W}tblW')
+        tblW.set(f'{W}w', str(sum(grid_widths)))
+        tblW.set(f'{W}type', 'dxa')
+        tblJc = ET.SubElement(tblPr, f'{W}jc')
+        tblJc.set(f'{W}val', 'center')
+        tblLayout = ET.SubElement(tblPr, f'{W}tblLayout')
+        tblLayout.set(f'{W}type', 'fixed')
+        tblBorders = ET.SubElement(tblPr, f'{W}tblBorders')
+        for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+            b = ET.SubElement(tblBorders, f'{W}{side}')
+            b.set(f'{W}val', 'none')
+            b.set(f'{W}sz', '0')
+            b.set(f'{W}space', '0')
+            b.set(f'{W}color', 'auto')
+        tblGrid = ET.SubElement(tbl, f'{W}tblGrid')
+        for cw in grid_widths:
+            gc = ET.SubElement(tblGrid, f'{W}gridCol')
+            gc.set(f'{W}w', str(cw))
+        return tbl
 
-        if not is_land and i + cols_per_row < len(labels) and (row_idx % 2 == 0):
-            gap_tr = ET.SubElement(tbl, f'{W}tr')
-            gap_trPr = ET.SubElement(gap_tr, f'{W}trPr')
-            gap_h = ET.SubElement(gap_trPr, f'{W}trHeight')
-            gap_h.set(f'{W}val', '450')
-            gap_h.set(f'{W}hRule', 'exact')
-            for cw in grid_widths:
-                gap_tr.append(_build_spacer_cell(cw))
-            tbl.append(gap_tr)
+    def _append_before_sect(el):
+        if sectPr is not None:
+            body.insert(list(body).index(sectPr), el)
+        else:
+            body.append(el)
 
-    body.insert(0, tbl)
-    tail_p = ET.Element(f'{W}p')
-    tail_pPr = ET.SubElement(tail_p, f'{W}pPr')
-    tail_sp = ET.SubElement(tail_pPr, f'{W}spacing')
-    tail_sp.set(f'{W}before', '0')
-    tail_sp.set(f'{W}after', '0')
-    tail_sp.set(f'{W}line', '20')
-    tail_sp.set(f'{W}lineRule', 'exact')
-    body.insert(1, tail_p)
+    rows_per_page = 1 if (is_land or h_cm > 13.0) else 2
+    per_page = cols_per_row * rows_per_page
 
+    for page_idx, p_start in enumerate(range(0, len(raw_labels), per_page)):
+        if page_idx > 0:
+            pb_p = ET.Element(f'{W}p')
+            pb_pPr = ET.SubElement(pb_p, f'{W}pPr')
+            pb_sp = ET.SubElement(pb_pPr, f'{W}spacing')
+            pb_sp.set(f'{W}before', '0')
+            pb_sp.set(f'{W}after', '0')
+            pb_sp.set(f'{W}line', '20')
+            pb_sp.set(f'{W}lineRule', 'exact')
+            pb_r = ET.SubElement(pb_p, f'{W}r')
+            pb_br = ET.SubElement(pb_r, f'{W}br')
+            pb_br.set(f'{W}type', 'page')
+            _append_before_sect(pb_p)
+
+        page_items = raw_labels[p_start:p_start + per_page]
+        while len(page_items) % cols_per_row != 0:
+            page_items.append(None)
+
+        tbl = _new_page_table()
+        num_rows = len(page_items) // cols_per_row
+        for r_idx in range(num_rows):
+            if r_idx > 0:
+                gap_tr = ET.SubElement(tbl, f'{W}tr')
+                gap_trPr = ET.SubElement(gap_tr, f'{W}trPr')
+                gap_h_el = ET.SubElement(gap_trPr, f'{W}trHeight')
+                gap_h_el.set(f'{W}val', str(gap_h))
+                gap_h_el.set(f'{W}hRule', 'exact')
+                for cw in grid_widths:
+                    gap_tr.append(_build_spacer_cell(cw))
+
+            tr = ET.SubElement(tbl, f'{W}tr')
+            trPr = ET.SubElement(tr, f'{W}trPr')
+            ET.SubElement(trPr, f'{W}cantSplit')
+            trH = ET.SubElement(trPr, f'{W}trHeight')
+            trH.set(f'{W}val', str(card_h))
+            trH.set(f'{W}hRule', 'atLeast')
+            for c_idx in range(cols_per_row):
+                if c_idx > 0:
+                    tr.append(_build_spacer_cell(gap_w))
+                tr.append(_build_card_cell(page_items[r_idx * cols_per_row + c_idx]))
+
+        _append_before_sect(tbl)
+
+    _append_before_sect(_tiny_p())
     return _save_cloned_docx(entries, root)
 
 
