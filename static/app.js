@@ -2533,7 +2533,7 @@ function addMlvbRow(data = {}, focusField = null, targetParent = null) {
     }
     if (ta.dataset.k === 'so_ky_hieu') {
       ta.addEventListener('blur', () => {
-        ta.value = protectVietnameseTextBreaks(normalizeDocNumber(stripBreakProtectChars(ta.value)));
+        ta.value = normalizeDocNumber(stripBreakProtectChars(ta.value));
         autoResize(ta);
         scheduleDupCheck('mlvb');
         saveLocal();
@@ -8811,8 +8811,8 @@ function optimizePrintTableColumns(clone, mold) {
 }
 
 // 5-layer idempotent Vietnamese line-break protector + cleaner (Web === Print === Word 1:1 parity)
-// Keep narrow columns (tac_gia, ghi_chu) OUT of PROTECT_BREAK_KEYS so non-breaking spaces never force mid-word splits (mộc đ/ỏ, DOANH NG/HIỆP, T/NHH)!
-const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
+// Keep narrow columns (so_ky_hieu, tac_gia, ghi_chu) OUT of PROTECT_BREAK_KEYS so non-breaking spaces/hyphens never force mid-word splits (BTC/TU, UBK/TTU, mộc đ/ỏ, DOANH NG/HIỆP)!
+const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
 
 function stripBreakProtectChars(s) {
   return String(s ?? '')
@@ -9118,8 +9118,20 @@ function protectVietnameseTextBreaks(text) {
 
 const AGENCY_NO_SPLIT_RE = /(?<![A-Za-zÀ-ỹ0-9])(BTCĐUKDN|BTCĐUK|BTCĐU|UBKTĐUKDN|UBKTĐUK|UBKTĐU|UBKTTU|UBKTTW|BTCTU|BTCTW|BTGTU|BTGTW|VPĐUKDN|VPĐUK|VPTU|VPTW|ĐUKDN|ĐUKKT|ĐUKCQ|ĐUK|ĐBKDN|ĐBKKT|BCHTU|BTVTU|BCHTW|BTV|BCH|UBKT|UBND|HĐND|MTTQ|TCCSĐ|BCĐ35|BCĐ07|TBNS|TBVK|CBCQ|ĐCSVN|CTCP|TNHH|TMCP|CNTP|KCN|BTG|BTC|TCT|MTV|TW)(?![A-Za-zÀ-ỹ0-9])/gi;
 
-function formatSafeAgencyCodeHtml(rawVal, allowSlashBreak = true) {
-  let html = esc(String(rawVal || ''));
+function formatSafeAgencyCodeHtml(rawVal, allowSlashBreak = true, isDocCodeCol = false) {
+  const clean = stripBreakProtectChars(String(rawVal || ''));
+  if (isDocCodeCol) {
+    // Match Word standard: if long code (e.g. 6314-CV/BTCTU, 2048-CV/UBKTTU), break cleanly right after '-' (6314- / CV/BTCTU)
+    const mDash = clean.trim().match(/^(\d+[A-Za-zÀ-ỹ]?-)(\S+)$/);
+    if (mDash) {
+      const [, head, tail] = mDash;
+      const safeTail = tail.length <= 11
+        ? `<span class="no-split-code">${esc(tail)}</span>`
+        : esc(tail).replace(/\//g, '/<wbr>').replace(AGENCY_NO_SPLIT_RE, '<span class="no-split-code">$1</span>');
+      return `${esc(head)}<wbr>${safeTail}`;
+    }
+  }
+  let html = esc(clean);
   if (allowSlashBreak) {
     html = html.replace(/\//g, '/<wbr>');
   }
@@ -9174,9 +9186,11 @@ function buildCleanPrintClone(mold = currentMold) {
       } else {
         div.innerHTML = esc(rawVal).replace(/([\/,\-])/g, '$1<wbr>');
       }
-    } else if (k === 'so_ky_hieu' || k === 'tac_gia') {
-      // Break cleanly after "/" while keeping agency acronyms (BTCTU, ĐUKDN, ĐUK, UBKTTU, BTGTU...) intact on one line
-      div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true);
+    } else if (k === 'so_ky_hieu') {
+      // Break cleanly right after '-' (6314- / CV/BTCTU) while keeping agency acronyms intact
+      div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, true);
+    } else if (k === 'tac_gia') {
+      div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, false);
     } else if (PROTECT_BREAK_KEYS.has(k)) {
       div.innerHTML = formatSafeAgencyCodeHtml(protectVietnameseTextBreaks(rawVal), false);
     } else {

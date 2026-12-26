@@ -432,8 +432,74 @@ _VI_TITLE_PAIR_RE = re.compile(
 _VI_TRAILING_LETTER_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ])([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\u00A0]+) ([A-Z])(?![A-Za-zÀ-ỹ0-9])'
 )
-# Keep narrow columns (tac_gia, ghi_chu) OUT of PROTECT_BREAK_KEYS so non-breaking spaces NEVER force Word to split mid-word (e.g. mộc đ/ỏ, DOANH NG/HIỆP, T/NHH)!
-PROTECT_BREAK_KEYS = {'trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung'}
+# Keep narrow columns (so_ky_hieu, tac_gia, ghi_chu) OUT of PROTECT_BREAK_KEYS so non-breaking spaces/hyphens NEVER force Word to split mid-word (e.g. BTC/TU, UBK/TTU, VPT/U, mộc đ/ỏ, DOANH NG/HIỆP)!
+PROTECT_BREAK_KEYS = {'trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung'}
+
+
+def _est_code_width_twips(text, font_pt=12.5):
+    """Estimate rendered width (twips) of an uppercase/digit archival doc code in Times New Roman."""
+    scale = float(font_pt or 12.5) / 12.0
+    w = 0.0
+    for ch in text:
+        if ch in 'MWĐ':
+            w += 155.0
+        elif ch in 'IJl1/.,:- ':
+            w += 78.0
+        elif ch.isupper():
+            w += 136.0
+        elif ch.isdigit():
+            w += 116.0
+        else:
+            w += 102.0
+    return w * scale
+
+
+def _format_doc_code_for_word(raw_code, col_w_twips, font_pt=12.5):
+    """
+    Format column `so_ky_hieu` cleanly for Word:
+    - Fits on 1 line -> keep on 1 line with regular '-' and '/\u2060' (never locks '-' with \u2011!).
+    - Too wide for column -> break right after first '-' (e.g. `6314-\nCV/BTCTU`, `2048-\nCV/UBKTTU`, `3915-\nCV/VPTU`, `4102-\nCV/BTGTU`)!
+    - If RHS after '-' is still too wide -> break at '/' or secondary '-' so acronyms NEVER split mid-word.
+    """
+    code = strip_vi_break_chars(raw_code).strip()
+    if not code or '\n' in code:
+        return code
+    avail_w = max(700.0, float(col_w_twips or 1500) - 105.0)
+    if _est_code_width_twips(code, font_pt) <= avail_w:
+        # Fits on 1 line: leave '-' breakable (fallback) and glue '/' to acronym so it never breaks mid-acronym
+        return code.replace('/', '/\u2060') if '-' in code else code
+
+    # Too wide for 1 line -> prefer breaking cleanly right after leading number + '-' (e.g. 6314-\nCV/BTCTU)
+    m_dash = re.match(r'^(\d+[A-Za-zÀ-ỹ]?-)(\S+)$', code)
+    if m_dash:
+        head, tail = m_dash.group(1), m_dash.group(2)
+        if _est_code_width_twips(tail, font_pt) <= avail_w * 1.04:
+            return head + '\n' + tail.replace('/', '/\u2060')
+        # Tail itself is still very long (e.g. 189-BC/BTCĐUK-KNĐ) -> break after '/' first
+        if '/' in tail:
+            p1, p2 = tail.split('/', 1)
+            cand_top = head + p1 + '/'
+            if _est_code_width_twips(cand_top, font_pt) <= avail_w * 1.04:
+                return cand_top + '\n' + p2
+            return head + '\n' + p1 + '/\n' + p2
+        return head + '\n' + tail
+
+    # No leading '-' (e.g. 05/2020/QĐ-UBND) -> break cleanly at '/' or '-'
+    if '/' in code:
+        parts = code.split('/')
+        lines = []
+        cur = parts[0]
+        for idx_p, part in enumerate(parts[1:], 1):
+            sep = '/'
+            cand = cur + sep + part
+            if _est_code_width_twips(cand, font_pt) <= avail_w:
+                cur = cand
+            else:
+                lines.append(cur + sep)
+                cur = part
+        lines.append(cur)
+        return '\n'.join(lines)
+    return code
 
 
 def strip_vi_break_chars(text):
@@ -1089,8 +1155,8 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
             k_col = col.get('key')
             disp_val = protect_vi_text_breaks(val) if k_col in PROTECT_BREAK_KEYS else val
             if k_col == 'so_ky_hieu' and disp_val:
-                # Keep hyphens inside short doc codes / acronyms non-breaking so Word wraps cleanly after "/"
-                disp_val = re.sub(r'(\d+)\-([A-Za-zÀ-ỹ]+)', r'\1' + '\u2011' + r'\2', disp_val)
+                cell_sz = float((cell_styles.get(k_col) or {}).get('size') or 12.5)
+                disp_val = _format_doc_code_for_word(disp_val, w, font_pt=cell_sz)
             elif k_col == 'tac_gia' and disp_val:
                 if len(disp_val) <= 7 and '-' in disp_val:
                     # Only glue ultra-short hyphenated codes (BTC-TU, UBKT-TU, BCĐ-07, BCĐ-35, VP-TU, BTG-TU, BCH-TW)
