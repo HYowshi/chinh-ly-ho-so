@@ -9711,12 +9711,60 @@ function bpRenderMlhsUnmatchedBox() {
     box.innerHTML = '';
     return;
   }
+  const cnt = bpState.mlhsUnmatched.length;
   const items = bpState.mlhsUnmatched.map(u => {
     const label = u.stt ? `[${esc(u.stt)}] ${esc(u.title)}` : esc(u.title);
     return `<div>• ${label}</div>`;
   }).join('');
-  box.innerHTML = `<div class="bp-failed-head"><span>Có ${bpState.mlhsUnmatched.length} hồ sơ trong Mục lục HS chưa khớp được Tab:</span></div><div class="bp-failed-list">${items}</div>`;
+  box.innerHTML = `
+    <div class="bp-failed-head">
+      <span>⚠️ Có <b>${cnt}</b> hồ sơ chưa khớp Tab</span>
+      <div class="bp-failed-head-actions">
+        <button type="button" class="btn btn-outline btn-xs" id="btnBpScanMlhsTitles" title="Quét nhanh tiêu đề các Tab trên Google Sheets để tự khớp thêm">Quét tiêu đề Sheets</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnBpToggleUnmatched">Xem (${cnt}) ▾</button>
+      </div>
+    </div>
+    <div class="bp-failed-list hidden" id="bpUnmatchedList">${items}</div>
+  `;
   box.classList.remove('hidden');
+
+  document.getElementById('btnBpToggleUnmatched')?.addEventListener('click', (e) => {
+    const list = document.getElementById('bpUnmatchedList');
+    if (!list) return;
+    const isHidden = list.classList.toggle('hidden');
+    e.currentTarget.textContent = isHidden ? `Xem (${cnt}) ▾` : 'Thu gọn ▴';
+  });
+  document.getElementById('btnBpScanMlhsTitles')?.addEventListener('click', bpScanSheetsForMlhsMatch);
+}
+
+async function bpScanSheetsForMlhsMatch() {
+  if (typeof gsFetchTabsSummaryBatch !== 'function') return;
+  const btn = document.getElementById('btnBpScanMlhsTitles');
+  const uncached = (gsState.sheets || []).filter(sh => {
+    const nm = String(sh.name || '').trim();
+    if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+    if (typeof gsTabSummaryCache !== 'undefined' && typeof gsSummaryCacheKey === 'function') {
+      return !gsTabSummaryCache.has(gsSummaryCacheKey(nm));
+    }
+    return true;
+  });
+  if (!uncached.length) {
+    bpApplyMlhsMode(true);
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = `Đang quét 0/${uncached.length}...`; }
+  try {
+    await gsFetchTabsSummaryBatch(uncached, {
+      onProgress: (done, total) => {
+        if (btn) btn.textContent = `Đang quét ${done}/${total}...`;
+      },
+    });
+    bpApplyMlhsMode(true);
+  } catch (err) {
+    toast('Lỗi quét tiêu đề Sheets: ' + (err.message || err));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Quét tiêu đề Sheets'; }
+  }
 }
 
 function bpClearMlhsMode() {
