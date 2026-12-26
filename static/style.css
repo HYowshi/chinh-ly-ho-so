@@ -6718,6 +6718,50 @@ body.col-resizing, body.col-resizing * {
   text-align: center;
   outline: none;
 }
+.bp-parity-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.bp-parity-badge.is-even {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+.bp-parity-badge.is-odd {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+.bp-auto-cooldown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.bp-auto-cooldown.hidden {
+  display: none !important;
+}
+.bp-auto-cooldown-text {
+  font-size: 12.5px;
+  color: #1e3a8a;
+}
+.bp-auto-cooldown-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .bp-status-pill {
   display: inline-flex;
   align-items: center;

@@ -1827,16 +1827,25 @@
         <div id="bpBridgeOnlineBox" class="bp-online-box">
           <div class="bp-controls-grid bp-controls-grid-2">
             <div class="bp-field">
-              <label for="inpBpChunkSize" title="Ví dụ nhập 5 sẽ tự chia thành Lô 1 (HS 1–5), Lô 2 (HS 6–10), Lô 3 (HS 11–15)... và nối tiếp số trang">Số hồ sơ / lô</label>
+              <label for="inpBpChunkSize" title="Tự động cân mốc dừng ở trang chẵn để không lọt mặt trắng khi in 2 mặt">Số hồ sơ / lô (tự chốt trang chẵn)</label>
               <input type="number" id="inpBpChunkSize" class="bp-select bp-num-inp" value="5" min="1" max="50" step="1" />
             </div>
             <div class="bp-field">
-              <label for="selBpDuplexMode">Gợi ý kiểu in</label>
-              <select id="selBpDuplexMode" class="bp-select">
-                <option value="simplex">1 mặt</option>
-                <option value="auto_duplex">2 mặt tự động</option>
-                <option value="manual_duplex">2 mặt thủ công</option>
+              <label for="selBpRestSec" title="Thời gian tự động nghỉ giữa các lô khi bấm In tất cả để tránh nóng máy in">Nghỉ giữa lô khi In tất cả</label>
+              <select id="selBpRestSec" class="bp-select">
+                <option value="60">Nghỉ 1 phút (60 giây)</option>
+                <option value="90" selected>Nghỉ 1,5 phút (90 giây — Khuyên dùng)</option>
+                <option value="120">Nghỉ 2 phút (120 giây)</option>
+                <option value="0">Không nghỉ (In 1 lượt / Lưu 1 PDF)</option>
               </select>
+            </div>
+          </div>
+
+          <div id="bpAutoCooldownBar" class="bp-auto-cooldown hidden" role="status" aria-live="polite">
+            <div id="bpAutoCooldownText" class="bp-auto-cooldown-text"></div>
+            <div class="bp-auto-cooldown-actions">
+              <button type="button" class="btn btn-primary btn-xs" id="btnBpAutoPrintNow">In ngay lô tiếp</button>
+              <button type="button" class="btn btn-outline btn-xs" id="btnBpAutoStop">Dừng</button>
             </div>
           </div>
 
@@ -1854,7 +1863,7 @@
             <div class="bp-chunk-bar-actions">
               <button type="button" class="btn btn-ghost btn-xs" id="btnBpResetProgress" title="Xóa dấu đã in">Đặt lại</button>
               <button type="button" class="btn btn-outline btn-xs hidden" id="btnBpPreviewAll" title="Xem trước toàn bộ & chỉnh chiều rộng các cột trực tiếp">Xem trước &amp; chỉnh cột</button>
-              <button type="button" class="btn btn-outline btn-xs hidden" id="btnBpPrintAllOnce" title="In toàn bộ các hồ sơ trong 1 lần in duy nhất (số trang nối tiếp chuẩn tuyệt đối)">In tất cả 1 lần</button>
+              <button type="button" class="btn btn-outline btn-xs hidden" id="btnBpPrintAllOnce" title="Tự động in lần lượt từng lô trang chẵn và tự nghỉ 1–2 phút giữa các lô để tránh nóng máy in">In tất cả (có nghỉ máy)</button>
               <button type="button" class="btn btn-primary btn-xs" id="btnBpPrintNext">In lô kế tiếp</button>
             </div>
           </div>
@@ -2082,6 +2091,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261226c"></script>
+  <script src="/static/app.js?v=20261226d"></script>
 </body>
 </html>

@@ -10332,7 +10332,29 @@ function bpOpenChunkPreview(chunkIdx) {
   overlay.classList.remove('hidden');
 }
 
-function bpStageAndPrintItemsViaBrowser(items, startPageNum = 1) {
+let _bpAutoTimer = null;
+let _bpAutoNextIdx = -1;
+let _bpAutoRemaining = 0;
+
+function bpStopAutoPrintAll(quiet = false) {
+  if (_bpAutoTimer) {
+    clearInterval(_bpAutoTimer);
+    _bpAutoTimer = null;
+  }
+  _bpAutoNextIdx = -1;
+  _bpAutoRemaining = 0;
+  const bar = document.getElementById('bpAutoCooldownBar');
+  if (bar) bar.classList.add('hidden');
+  if (!quiet) toast('Đã dừng chuỗi in tự động.');
+}
+
+function bpGetRestSeconds() {
+  const sel = document.getElementById('selBpRestSec');
+  const v = parseInt(sel?.value ?? '90', 10);
+  return Number.isFinite(v) && v >= 0 ? v : 90;
+}
+
+function bpStageAndPrintItemsViaBrowser(items, startPageNum = 1, onAfterPrintDone = null) {
   if (!Array.isArray(items) || !items.length) {
     toast('Không có nội dung tab hợp lệ để in!');
     return false;
@@ -10370,11 +10392,17 @@ function bpStageAndPrintItemsViaBrowser(items, startPageNum = 1) {
 
   const origTitle = document.title;
   document.title = ' ';
+  let cleaned = false;
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     document.title = origTitle;
     document.body.classList.remove('printing-stage');
     if (stage) stage.innerHTML = '';
     window.removeEventListener('afterprint', cleanup);
+    if (typeof onAfterPrintDone === 'function') {
+      try { onAfterPrintDone(); } catch (_) {}
+    }
   };
   window.addEventListener('afterprint', cleanup);
 
@@ -10387,7 +10415,72 @@ function bpStageAndPrintItemsViaBrowser(items, startPageNum = 1) {
   return true;
 }
 
-function bpPrintChunkViaBrowser(chunkIdx) {
+function bpScheduleNextAutoChunk(nextIdx) {
+  bpStopAutoPrintAll(true);
+  if (nextIdx < 0 || nextIdx >= bpState.chunks.length) {
+    toast('Đã hoàn tất in toàn bộ các lô ✓');
+    return;
+  }
+  const restSec = bpGetRestSeconds();
+  const nextChunk = bpState.chunks[nextIdx];
+  const bar = document.getElementById('bpAutoCooldownBar');
+  const txtEl = document.getElementById('bpAutoCooldownText');
+  const btnNow = document.getElementById('btnBpAutoPrintNow');
+  const btnStop = document.getElementById('btnBpAutoStop');
+
+  _bpAutoNextIdx = nextIdx;
+  _bpAutoRemaining = restSec;
+
+  const fmtTime = (s) => {
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  };
+  const renderCountdown = () => {
+    if (!txtEl) return;
+    const pFrom = nextChunk.printedFrom || nextChunk.from;
+    const pTo = nextChunk.printedTo || nextChunk.to;
+    const hsTxt = (nextChunk.hsFrom && nextChunk.hsTo) ? `HS ${nextChunk.hsFrom}–${nextChunk.hsTo} · ` : '';
+    txtEl.innerHTML = _bpAutoRemaining > 0
+      ? `⏳ Đang cho máy in nghỉ <b>${fmtTime(_bpAutoRemaining)}</b> · Kế tiếp: <b>Lô ${nextIdx + 1}</b> (${hsTxt}Trang ${pFrom}–${pTo})`
+      : `🔔 Đã nghỉ xong! Sẵn sàng in <b>Lô ${nextIdx + 1}</b> (${hsTxt}Trang ${pFrom}–${pTo})`;
+  };
+
+  if (bar) bar.classList.remove('hidden');
+  renderCountdown();
+  if (btnNow) {
+    btnNow.textContent = `In ngay Lô ${nextIdx + 1}`;
+    btnNow.onclick = () => {
+      const idxToRun = _bpAutoNextIdx;
+      bpStopAutoPrintAll(true);
+      if (idxToRun >= 0) bpPrintChunkViaBrowser(idxToRun, true);
+    };
+  }
+  if (btnStop) {
+    btnStop.onclick = () => bpStopAutoPrintAll(false);
+  }
+
+  if (restSec <= 0) {
+    bpPrintChunkViaBrowser(nextIdx, true);
+    return;
+  }
+
+  _bpAutoTimer = setInterval(() => {
+    _bpAutoRemaining--;
+    renderCountdown();
+    if (_bpAutoRemaining <= 0) {
+      clearInterval(_bpAutoTimer);
+      _bpAutoTimer = null;
+      const idxToRun = _bpAutoNextIdx;
+      // Try auto-opening print dialog; if browser blocks async print, button stays visible for 1-click resume
+      try {
+        if (idxToRun >= 0) bpPrintChunkViaBrowser(idxToRun, true);
+      } catch (_) {}
+    }
+  }, 1000);
+}
+
+function bpPrintChunkViaBrowser(chunkIdx, continueAutoChain = false) {
   const c = bpState.chunks[chunkIdx];
   if (!c) return;
   const items = Array.isArray(c.tabIndices) && c.tabIndices.length
@@ -10402,29 +10495,104 @@ function bpPrintChunkViaBrowser(chunkIdx) {
   bpSaveCurrentProgress();
   bpRenderChunkList();
   bpShowCooldownBanner(
-    `Đã mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} hồ sơ · đánh số từ trang ${startPg}). Nếu số trang thực tế lệch ±1 so với ước tính, sửa ô "Từ tr." ở Lô kế tiếp rồi bấm in.`
+    `Đã mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} hồ sơ · đánh số từ trang ${startPg}). Nếu số trang thực tế lệch ±1, sửa ô "Từ tr." ở Lô kế tiếp rồi bấm in.`
   );
   const hint = document.getElementById('bpStep2StatusHint');
-  if (hint) hint.textContent = `Đã mở In cho Lô ${c.idx + 1} (từ trang ${startPg}). Chờ máy nguội rồi bấm in lô kế tiếp.`;
+  if (hint) hint.textContent = `Đã mở In cho Lô ${c.idx + 1} (từ trang ${startPg}).`;
 
-  bpStageAndPrintItemsViaBrowser(items, startPg);
+  bpStageAndPrintItemsViaBrowser(items, startPg, () => {
+    if (continueAutoChain) {
+      const nextPending = bpState.chunks.findIndex((ch, i) => i > chunkIdx && ch.status !== 'done');
+      if (nextPending >= 0) {
+        bpScheduleNextAutoChunk(nextPending);
+      } else {
+        bpStopAutoPrintAll(true);
+        toast('Đã hoàn tất in toàn bộ các lô ✓');
+      }
+    }
+  });
 }
 
 function bpPrintAllViaBrowser() {
   if (!Array.isArray(bpState.tabItems) || !bpState.tabItems.length) {
     return toast('Chưa có danh sách Mục lục VB để in!');
   }
-  const startPg = Math.max(1, Number(bpState.startPage) || 1);
-  bpState.chunks.forEach(c => { c.status = 'done'; });
-  bpSaveCurrentProgress();
-  bpRenderChunkList();
-  bpShowCooldownBanner(
-    `Đã mở hộp thoại In toàn bộ ${bpState.tabItems.length} hồ sơ trong 1 lần (đánh số trang tiếp nối liên tục từ trang ${startPg}).`
-  );
-  const hint = document.getElementById('bpStep2StatusHint');
-  if (hint) hint.textContent = `Đang in gộp toàn bộ ${bpState.tabItems.length} hồ sơ (từ trang ${startPg}, số trang nối tiếp chuẩn tuyệt đối).`;
+  const restSec = bpGetRestSeconds();
+  // Nếu chọn nghỉ 0 giây (xuất 1 file PDF tổng liền mạch) -> in gộp toàn bộ 1 lần duy nhất
+  if (restSec <= 0 || bpState.chunks.length <= 1) {
+    bpStopAutoPrintAll(true);
+    const startPg = Math.max(1, Number(bpState.startPage) || 1);
+    bpState.chunks.forEach(c => { c.status = 'done'; });
+    bpSaveCurrentProgress();
+    bpRenderChunkList();
+    bpShowCooldownBanner(
+      `Đã mở hộp thoại In toàn bộ ${bpState.tabItems.length} hồ sơ trong 1 lần (đánh số trang nối tiếp từ trang ${startPg}).`
+    );
+    bpStageAndPrintItemsViaBrowser(bpState.tabItems, startPg);
+    return;
+  }
+  // Chế độ In tất cả tự động có nghỉ 1-2 phút giữa các lô trang chẵn để tránh nóng máy in
+  let firstIdx = bpState.chunks.findIndex(c => c.status !== 'done');
+  if (firstIdx < 0) {
+    bpState.chunks.forEach(c => { c.status = 'pending'; });
+    firstIdx = 0;
+  }
+  bpPrintChunkViaBrowser(firstIdx, true);
+}
 
-  bpStageAndPrintItemsViaBrowser(bpState.tabItems, startPg);
+function bpRecalcChunksMeta() {
+  const startPg = Math.max(1, Number(bpState.startPage) || 1);
+  let cursor = startPg;
+  let hsCursor = 1;
+  bpState.chunks.forEach((ch, i) => {
+    ch.idx = i;
+    const tabs = ch.tabIndices || [];
+    const pc = tabs.reduce((s, tIdx) => s + Math.max(1, Number(bpState.tabItems[tIdx]?.pageCount) || 1), 0);
+    ch.pageCount = Math.max(1, pc);
+    ch.hsFrom = hsCursor;
+    ch.hsTo = hsCursor + tabs.length - 1;
+    hsCursor += tabs.length;
+    ch.from = cursor - startPg + 1;
+    ch.to = ch.from + ch.pageCount - 1;
+    ch.printedFrom = cursor;
+    ch.printedTo = cursor + ch.pageCount - 1;
+    ch.isEven = (ch.pageCount % 2 === 0);
+    cursor = ch.printedTo + 1;
+  });
+}
+
+function bpShiftTabBetweenChunks(chunkIdx, dir) {
+  // dir = +1: gộp thêm 1 HS đầu của lô kế tiếp vào lô hiện tại
+  // dir = -1: tách 1 HS cuối của lô hiện tại sang đầu lô kế tiếp
+  const cur = bpState.chunks[chunkIdx];
+  const nxt = bpState.chunks[chunkIdx + 1];
+  if (!cur) return;
+  if (dir > 0) {
+    if (!nxt || !nxt.tabIndices?.length) return;
+    const moved = nxt.tabIndices.shift();
+    cur.tabIndices.push(moved);
+    cur.tabNames = cur.tabIndices.map(i => bpState.tabItems[i]?.name || '');
+    nxt.tabNames = nxt.tabIndices.map(i => bpState.tabItems[i]?.name || '');
+    if (!nxt.tabIndices.length) bpState.chunks.splice(chunkIdx + 1, 1);
+  } else {
+    if (!cur.tabIndices || cur.tabIndices.length <= 1) return;
+    const moved = cur.tabIndices.pop();
+    cur.tabNames = cur.tabIndices.map(i => bpState.tabItems[i]?.name || '');
+    if (nxt) {
+      nxt.tabIndices.unshift(moved);
+      nxt.tabNames = nxt.tabIndices.map(i => bpState.tabItems[i]?.name || '');
+    } else {
+      bpState.chunks.push({
+        idx: chunkIdx + 1,
+        tabIndices: [moved],
+        tabNames: [bpState.tabItems[moved]?.name || ''],
+        status: 'pending',
+        errorMsg: '',
+      });
+    }
+  }
+  bpRecalcChunksMeta();
+  bpRenderChunkList();
 }
 
 function bpAdjustChunkStartPage(chunkIdx, newStartVal) {
@@ -10460,19 +10628,38 @@ function bpRebuildChunks() {
   const chunks = [];
 
   if (!bpState.bridgeConnected && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0) {
-    // Chia lô theo số hồ sơ / lô (vd: 5 -> Lô 1: HS 1-5, Lô 2: HS 6-10...) và nối tiếp số trang tự động
+    // Chia lô theo số hồ sơ / lô và TỰ ĐỘNG chốt dừng ở tổng TRANG CHẴN để không lọt 1 mặt trắng khi in 2 mặt
+    const total = bpState.tabItems.length;
     let cursorPage = 1;
+    let startIdx = 0;
     let idx = 0;
-    for (let startIdx = 0; startIdx < bpState.tabItems.length; startIdx += size) {
-      const endIdx = Math.min(bpState.tabItems.length, startIdx + size);
+    const sumRangePages = (a, b) => {
+      let s = 0;
+      for (let k = a; k < b; k++) s += Math.max(1, Number(bpState.tabItems[k]?.pageCount) || 1);
+      return s;
+    };
+    while (startIdx < total) {
+      let endIdx = Math.min(total, startIdx + size);
+      let curPages = sumRangePages(startIdx, endIdx);
+      // Nếu chưa phải lô cuối và tổng trang bị LẺ -> tự tìm mốc dừng CHẴN gần nhất (+1..+3 HS trước, rồi -1..-2 HS)
+      if (endIdx < total && curPages % 2 !== 0) {
+        let foundEven = false;
+        for (let k = endIdx + 1; k <= Math.min(total, endIdx + 3); k++) {
+          const p = sumRangePages(startIdx, k);
+          if (p % 2 === 0) { endIdx = k; curPages = p; foundEven = true; break; }
+        }
+        if (!foundEven) {
+          for (let k = endIdx - 1; k > startIdx; k--) {
+            const p = sumRangePages(startIdx, k);
+            if (p % 2 === 0) { endIdx = k; curPages = p; foundEven = true; break; }
+          }
+        }
+      }
       const curTabs = [];
       const curNames = [];
-      let curPages = 0;
       for (let tIdx = startIdx; tIdx < endIdx; tIdx++) {
-        const item = bpState.tabItems[tIdx];
         curTabs.push(tIdx);
-        curNames.push(item.name);
-        curPages += Math.max(1, Number(item.pageCount) || 1);
+        curNames.push(bpState.tabItems[tIdx].name);
       }
       const from = cursorPage;
       const to = cursorPage + curPages - 1;
@@ -10487,10 +10674,12 @@ function bpRebuildChunks() {
         tabIndices: curTabs,
         tabNames: curNames,
         pageCount: curPages,
+        isEven: curPages % 2 === 0,
         status: 'pending',
         errorMsg: '',
       });
       cursorPage = to + 1;
+      startIdx = endIdx;
       idx++;
     }
   } else {
@@ -10625,16 +10814,27 @@ function bpRenderChunkList() {
     const startEditHtml = !bpState.bridgeConnected
       ? `<label class="bp-chunk-start-wrap" title="Số trang bắt đầu của lô này (tự nối tiếp sang các lô sau)"><span>Từ tr.</span><input type="number" min="1" class="bp-chunk-start-inp" data-idx="${c.idx}" value="${pFrom}" /></label>`
       : '';
+    const isEvenChunk = (pageCount % 2 === 0);
+    const isLastChunk = (c.idx === bpState.chunks.length - 1);
+    const parityHtml = !bpState.bridgeConnected
+      ? (isEvenChunk
+        ? `<span class="bp-parity-badge is-even" title="Tổng trang chẵn — dừng ở trang chẵn, không lọt mặt trắng">✓ ${pageCount} tr (${pageCount / 2} tờ)</span>`
+        : `<span class="bp-parity-badge is-odd" title="Tổng trang lẻ — mặt sau tờ cuối sẽ trống nếu in 2 mặt">${isLastChunk ? `Lô cuối · ${pageCount} tr (lẻ)` : `⚠ ${pageCount} tr (lẻ)`}</span>`)
+      : '';
+    const shiftBtnsHtml = !bpState.bridgeConnected
+      ? `${!isLastChunk ? `<button type="button" class="btn btn-ghost btn-xs bp-btn-shift-plus" data-idx="${c.idx}" title="Gộp thêm 1 hồ sơ từ lô sau vào lô này để cân trang chẵn">+1 HS</button>` : ''}${(Array.isArray(c.tabIndices) && c.tabIndices.length > 1) ? `<button type="button" class="btn btn-ghost btn-xs bp-btn-shift-minus" data-idx="${c.idx}" title="Tách 1 hồ sơ cuối sang lô sau để cân trang chẵn">−1 HS</button>` : ''}`
+      : '';
     const previewBtnHtml = !bpState.bridgeConnected
-      ? `<button type="button" class="btn btn-outline btn-xs bp-btn-chunk-preview" data-idx="${c.idx}" title="Xem trước nội dung sẽ in trong lô này">Xem trước</button>`
+      ? `<button type="button" class="btn btn-outline btn-xs bp-btn-chunk-preview" data-idx="${c.idx}" title="Xem trước nội dung & chỉnh chiều rộng cột">Xem trước</button>`
       : '';
     return `<div class="bp-chunk-row ${rowCls}">
       <div class="bp-chunk-top">
         <div class="bp-chunk-meta">
-          <div class="bp-chunk-label">${esc(mainLabel)}</div>
+          <div class="bp-chunk-label">${esc(mainLabel)} ${parityHtml}</div>
           <div class="bp-chunk-sub">${esc(subText)}</div>
         </div>
         <div class="bp-chunk-right">
+          ${shiftBtnsHtml}
           ${startEditHtml}
           <span class="bp-status-pill ${sm.cls}">${esc(sm.label)}</span>
           ${previewBtnHtml}
@@ -10645,6 +10845,12 @@ function bpRenderChunkList() {
     </div>`;
   }).join('');
 
+  listEl.querySelectorAll('.bp-btn-shift-plus').forEach(btn => {
+    btn.onclick = () => bpShiftTabBetweenChunks(Number(btn.dataset.idx), +1);
+  });
+  listEl.querySelectorAll('.bp-btn-shift-minus').forEach(btn => {
+    btn.onclick = () => bpShiftTabBetweenChunks(Number(btn.dataset.idx), -1);
+  });
   listEl.querySelectorAll('.bp-chunk-start-inp').forEach(inp => {
     inp.onchange = () => bpAdjustChunkStartPage(Number(inp.dataset.idx), inp.value);
   });
