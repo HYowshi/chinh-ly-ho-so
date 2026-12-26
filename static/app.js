@@ -9649,62 +9649,225 @@ function bpResolveTabsFromMlhs() {
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  const normLoose = (s) => normTabMatchKey(s)
+    .replace(/[\u00A0]/g, ' ')
+    .replace(/[,.;:–—\-_/()]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const normNumKey = (s) => {
+    const m = String(s || '').trim().match(/\d+/);
+    return m ? String(parseInt(m[0], 10)) : '';
+  };
+  const extractDatesSet = (s) => {
+    const out = new Set();
+    const str = String(s || '');
+    let m;
+    const re = /\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})\b/g;
+    while ((m = re.exec(str)) !== null) {
+      let y = parseInt(m[3], 10);
+      if (y < 100) y += 2000;
+      out.add(`${parseInt(m[1], 10)}/${parseInt(m[2], 10)}/${y}`);
+    }
+    return out;
+  };
+  const normDateTok = (s) => {
+    const m = String(s || '').trim().match(/(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})/);
+    if (!m) return '';
+    let y = parseInt(m[3], 10);
+    if (y < 100) y += 2000;
+    return `${parseInt(m[1], 10)}/${parseInt(m[2], 10)}/${y}`;
+  };
+  const tokenizeForScore = (s) => new Set(
+    normLoose(stripParens(s))
+      .replace(/\bđukdn\b/g, 'đảng ủy khối doanh nghiệp')
+      .replace(/\bđukkt\b/g, 'đảng ủy khối kinh tế')
+      .replace(/\bđuk\b/g, 'đảng ủy khối')
+      .replace(/\bbtv\b/g, 'ban thường vụ')
+      .replace(/\bbch\b/g, 'ban chấp hành')
+      .replace(/\bbtt\b/g, 'ban thường trực')
+      .replace(/\bctcb\b/g, 'công tác cán bộ')
+      .replace(/\bqđ\b/g, 'quyết định')
+      .replace(/\bcv\b/g, 'công văn')
+      .replace(/\bbc\b/g, 'báo cáo')
+      .replace(/\btb\b/g, 'thông báo')
+      .replace(/\bkl\b/g, 'kết luận')
+      .replace(/\bkh\b/g, 'kế hoạch')
+      .replace(/\bttr\b/g, 'tờ trình')
+      .replace(/\bbb\b/g, 'biên bản')
+      .split(' ')
+      .filter(w => w.length >= 2)
+  );
 
   const exactByName = new Map();
   const normByName = new Map();
   const normByStrippedName = new Map();
   const normBySummaryTitle = new Map();
+  const byHopDvbq = new Map();
+  const byDatePage = new Map(); // "minDate|maxDate|lastPage" -> [sh, ...]
+  const sheetProfiles = [];
 
   eligible.forEach(sh => {
     const nm = String(sh.name || '').trim();
     exactByName.set(nm, sh);
     const nk = normTabMatchKey(nm);
     if (nk && !normByName.has(nk)) normByName.set(nk, sh);
+    const nl = normLoose(nm);
+    if (nl && !normByName.has(nl)) normByName.set(nl, sh);
     const sk = normTabMatchKey(stripParens(nm));
     if (sk && !normByStrippedName.has(sk)) normByStrippedName.set(sk, sh);
+    const sl = normLoose(stripParens(nm));
+    if (sl && !normByStrippedName.has(sl)) normByStrippedName.set(sl, sh);
+
     const cache = (typeof gsTabSummaryCache !== 'undefined' && typeof gsSummaryCacheKey === 'function')
       ? gsTabSummaryCache.get(gsSummaryCacheKey(nm))
       : null;
-    if (cache && cache.sheet_title) {
-      const tk = normTabMatchKey(cache.sheet_title);
-      if (tk && !normBySummaryTitle.has(tk)) normBySummaryTitle.set(tk, sh);
-      const tsk = normTabMatchKey(stripTermSuffix(cache.sheet_title));
-      if (tsk && !normBySummaryTitle.has(tsk)) normBySummaryTitle.set(tsk, sh);
+
+    let cacheTitle = '';
+    if (cache) {
+      if (cache.sheet_title) {
+        cacheTitle = String(cache.sheet_title).trim();
+        const addTitleKey = (rawT) => {
+          if (!rawT) return;
+          const tk = normTabMatchKey(rawT);
+          if (tk && !normBySummaryTitle.has(tk)) normBySummaryTitle.set(tk, sh);
+          const tl = normLoose(rawT);
+          if (tl && !normBySummaryTitle.has(tl)) normBySummaryTitle.set(tl, sh);
+          const tsk = normLoose(stripTermSuffix(rawT));
+          if (tsk && !normBySummaryTitle.has(tsk)) normBySummaryTitle.set(tsk, sh);
+        };
+        addTitleKey(cacheTitle);
+        try { addTitleKey(formatArchivalTitle(cacheTitle)); } catch (_) {}
+      }
+      const chHop = normNumKey(cache.so_hop);
+      const chDvbq = normNumKey(cache.so_dvbq);
+      if (chHop && chDvbq) {
+        const hdKey = `${chHop}|${chDvbq}`;
+        if (!byHopDvbq.has(hdKey)) byHopDvbq.set(hdKey, sh);
+      }
+      const d1 = normDateTok(cache.min_date);
+      const d2 = normDateTok(cache.max_date || cache.min_date);
+      const pg = normNumKey(cache.last_page);
+      if (d1 && pg) {
+        const dpKey = `${d1}|${d2}|${pg}`;
+        if (!byDatePage.has(dpKey)) byDatePage.set(dpKey, []);
+        byDatePage.get(dpKey).push(sh);
+      }
     }
+
+    sheetProfiles.push({
+      sh,
+      tokens: tokenizeForScore(`${nm} ${cacheTitle}`),
+      dates: extractDatesSet(`${nm} ${cacheTitle}`),
+      page: cache ? normNumKey(cache.last_page) : '',
+    });
   });
 
   const matchedTabs = [];
   const seenNames = new Set();
   const unmatchedRows = [];
   let totalRows = 0;
+  let linkedBackCount = 0;
 
   document.querySelectorAll('#mlhsBody tr:not(.group-row)').forEach(tr => {
-    const soHop = String(tr.querySelector('[data-k="so_hop"]')?.value || '').trim();
-    const soDvbq = String(tr.querySelector('[data-k="so_dvbq"]')?.value || '').trim();
+    const soHop = String(tr.querySelector('[data-k="hop"]')?.value || tr.querySelector('[data-k="so_hop"]')?.value || '').trim();
+    const soDvbq = String(tr.querySelector('[data-k="so_hoso"]')?.value || tr.querySelector('[data-k="so_dvbq"]')?.value || '').trim();
     const tieuDe = String(tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
+    const thoiGian = String(tr.querySelector('[data-k="thoi_gian"]')?.value || '').trim();
+    const soTrang = String(tr.querySelector('[data-k="so_trang"]')?.value || '').trim();
     const srcTab = String(tr.dataset.srcTab || '').trim();
     if (!tieuDe && !srcTab) return;
     totalRows++;
 
     let hit = null;
-    // a) Exact or normalized match on srcTab vs sh.name
+    // a) Exact or normalized match on saved srcTab vs sh.name
     if (srcTab) {
-      hit = exactByName.get(srcTab) || normByName.get(normTabMatchKey(srcTab)) || null;
+      hit = exactByName.get(srcTab)
+        || normByName.get(normTabMatchKey(srcTab))
+        || normByName.get(normLoose(srcTab))
+        || normByStrippedName.get(normLoose(stripParens(srcTab)))
+        || null;
     }
-    // b) Normalized match on tieu_de (and stripped trailing "nhiệm kỳ YYYY-YYYY")
+    // b) Exact match by (Số hộp, Số ĐVBQ) from Sheet K3/L3
+    if (!hit) {
+      const rh = normNumKey(soHop);
+      const rd = normNumKey(soDvbq);
+      if (rh && rd) hit = byHopDvbq.get(`${rh}|${rd}`) || null;
+    }
+    // c) Exact / normalized match on tieu_de vs tab name or cached A1 sheet_title
     if (!hit && tieuDe) {
       const tdNorm = normTabMatchKey(tieuDe);
-      const tdStripNorm = normTabMatchKey(stripTermSuffix(tieuDe));
+      const tdLoose = normLoose(tieuDe);
+      const tdStrip = normLoose(stripTermSuffix(tieuDe));
       hit = normByName.get(tdNorm)
-        || normByName.get(tdStripNorm)
+        || normByName.get(tdLoose)
+        || normByName.get(tdStrip)
         || normByStrippedName.get(tdNorm)
-        || normByStrippedName.get(tdStripNorm)
+        || normByStrippedName.get(tdLoose)
+        || normByStrippedName.get(tdStrip)
         || normBySummaryTitle.get(tdNorm)
-        || normBySummaryTitle.get(tdStripNorm)
+        || normBySummaryTitle.get(tdLoose)
+        || normBySummaryTitle.get(tdStrip)
         || null;
+    }
+    // d) Match by (min_date, max_date, so_trang) fingerprint
+    if (!hit && thoiGian && soTrang) {
+      const parts = thoiGian.split(/\s*(?:\n|[-–—\u2011])\s*/).map(normDateTok).filter(Boolean);
+      const d1 = parts[0] || '';
+      const d2 = parts[parts.length - 1] || d1;
+      const pg = normNumKey(soTrang);
+      if (d1 && pg) {
+        const cands = byDatePage.get(`${d1}|${d2}|${pg}`) || [];
+        if (cands.length === 1) {
+          hit = cands[0];
+        } else if (cands.length > 1) {
+          const rowToks = tokenizeForScore(tieuDe);
+          let bestS = -1, bestSh = null;
+          cands.forEach(csh => {
+            const prof = sheetProfiles.find(p => p.sh === csh);
+            if (!prof) return;
+            let inter = 0;
+            rowToks.forEach(w => { if (prof.tokens.has(w)) inter++; });
+            if (inter > bestS) { bestS = inter; bestSh = csh; }
+          });
+          if (bestSh) hit = bestSh;
+        }
+      }
+    }
+    // e) Smart fuzzy token + date overlap match (handles abbreviated tab names like "HỌP BTV 16/6/2023 (TƯỜNG)")
+    if (!hit && tieuDe) {
+      const rowToks = tokenizeForScore(tieuDe);
+      const rowDates = extractDatesSet(tieuDe);
+      const rowPg = normNumKey(soTrang);
+      let bestScore = 0;
+      let bestSh = null;
+      for (const prof of sheetProfiles) {
+        if (seenNames.has(prof.sh.name)) continue;
+        let inter = 0;
+        rowToks.forEach(w => { if (prof.tokens.has(w)) inter++; });
+        if (inter < 2) continue;
+        const union = rowToks.size + prof.tokens.size - inter;
+        let score = union > 0 ? (inter / union) : 0;
+        // Strong bonus if explicit meeting date in title matches tab date
+        let dateHit = false;
+        rowDates.forEach(d => { if (prof.dates.has(d)) dateHit = true; });
+        if (dateHit) score += 0.45;
+        if (rowPg && prof.page && rowPg === prof.page) score += 0.25;
+        if (score > bestScore) {
+          bestScore = score;
+          bestSh = prof.sh;
+        }
+      }
+      if (bestSh && bestScore >= 0.62) {
+        hit = bestSh;
+      }
     }
 
     if (hit) {
+      // Persist resolved srcTab back onto the row so future opens match instantly in 0ms
+      if (tr.dataset.srcTab !== hit.name) {
+        tr.dataset.srcTab = hit.name;
+        linkedBackCount++;
+      }
       if (!seenNames.has(hit.name)) {
         seenNames.add(hit.name);
         matchedTabs.push(hit);
@@ -9716,6 +9879,10 @@ function bpResolveTabsFromMlhs() {
       });
     }
   });
+
+  if (linkedBackCount > 0) {
+    try { saveLocal(); } catch (_) {}
+  }
 
   return { matchedTabs, unmatchedRows, totalRows };
 }
@@ -9887,6 +10054,18 @@ function openBatchPrintMlvbModal() {
     return;
   }
   openModal('modalBatchPrintMlvb');
+  // Nếu vẫn còn hồ sơ chưa khớp Tab và bộ nhớ đệm tiêu đề Sheets chưa quét -> tự động quét ngay để khớp 100%
+  if (bpState.mlhsUnmatched.length > 0 && typeof bpScanSheetsForMlhsMatch === 'function') {
+    const hasUncached = (gsState.sheets || []).some(sh => {
+      const nm = String(sh.name || '').trim();
+      if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+      return typeof gsTabSummaryCache !== 'undefined' && typeof gsSummaryCacheKey === 'function'
+        && !gsTabSummaryCache.has(gsSummaryCacheKey(nm));
+    });
+    if (hasUncached) {
+      bpScanSheetsForMlhsMatch();
+    }
+  }
 }
 
 function bpGetCheckedTabs() {
