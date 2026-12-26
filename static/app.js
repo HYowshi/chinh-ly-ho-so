@@ -8913,6 +8913,17 @@ function protectVietnameseTextBreaks(text) {
     /(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]*(?:\/\d{4})?\/[A-ZÀ-Ỹa-zà-ỹĐđ][A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]*(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
     (match) => match.replace(/\//g, '/\u2060').replace(/-/g, '\u2011')
   );
+  // Layer 1d. Keep 4-digit year ranges intact on one line (2020-2025, 2020 - 2025, 2020 – 2025, 2020–2025, 2020 — 2025)
+  s = s.replace(
+    /(?<![A-Za-zÀ-ỹ0-9])((?:19|20)\d{2})([ \t]*[-–—\u2011][ \t]*)((?:19|20)\d{2})(?![A-Za-zÀ-ỹ0-9])/g,
+    (_, y1, sep, y2) => {
+      const safeSep = sep
+        .replace(/[ \t]+/g, '\u00A0')
+        .replace(/-/g, '\u2011')
+        .replace(/([–—])/g, '\u2060$1\u2060');
+      return `${y1}${safeSep}${y2}`;
+    }
+  );
   // Layer 1d. Uppercase Roman numeral + 4-digit year (I/2004, II/2017, III/2020, IV/2021)
   s = s.replace(
     /(?<![A-Za-zÀ-ỹ0-9])([IVX]{1,4})\/((?:19|20)\d{2})(?![A-Za-zÀ-ỹ0-9])/g,
