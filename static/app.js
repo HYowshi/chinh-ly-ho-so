@@ -9884,6 +9884,68 @@ function bpBuildBrowserTabItems(fetched) {
   return tabItems;
 }
 
+function bpOpenChunkPreview(chunkIdx) {
+  const c = bpState.chunks[chunkIdx];
+  if (!c) return;
+  const items = Array.isArray(c.tabIndices) && c.tabIndices.length
+    ? c.tabIndices.map(i => bpState.tabItems[i]).filter(Boolean)
+    : bpState.tabItems;
+  if (!items.length) return toast('Không có nội dung tab để xem trước!');
+
+  let overlay = document.getElementById('bpChunkPreviewOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'bpChunkPreviewOverlay';
+    overlay.className = 'bp-preview-overlay hidden';
+    overlay.innerHTML = `
+      <div class="bp-preview-shell">
+        <div class="bp-preview-head">
+          <div class="bp-preview-title" id="bpPreviewTitle">Xem trước lô in</div>
+          <div class="bp-preview-actions">
+            <button type="button" class="btn btn-primary btn-xs" id="btnBpPreviewPrint">In lô này</button>
+            <button type="button" class="btn btn-outline btn-xs" id="btnBpPreviewClose">Đóng</button>
+          </div>
+        </div>
+        <div class="bp-preview-body" id="bpPreviewBody"></div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) overlay.classList.add('hidden');
+    });
+    document.getElementById('btnBpPreviewClose')?.addEventListener('click', () => {
+      overlay.classList.add('hidden');
+    });
+  }
+
+  const titleEl = document.getElementById('bpPreviewTitle');
+  const bodyEl = document.getElementById('bpPreviewBody');
+  const printBtn = document.getElementById('btnBpPreviewPrint');
+  if (titleEl) {
+    titleEl.textContent = `Xem trước Lô ${c.idx + 1}: Trang ${c.from}–${c.to} (${items.length} tab · ~${c.pageCount || (c.to - c.from + 1)} trang)`;
+  }
+  if (bodyEl) {
+    bodyEl.innerHTML = '';
+    items.forEach((item, i) => {
+      const card = document.createElement('div');
+      card.className = 'bp-preview-page';
+      const lbl = document.createElement('div');
+      lbl.className = 'bp-preview-page-lbl';
+      lbl.textContent = `Tab ${i + 1}/${items.length}: ${item.name} (~${item.pageCount || 1} trang)`;
+      card.appendChild(lbl);
+      card.appendChild(item.clone.cloneNode(true));
+      bodyEl.appendChild(card);
+    });
+  }
+  if (printBtn) {
+    printBtn.onclick = () => {
+      overlay.classList.add('hidden');
+      bpPrintChunkViaBrowser(chunkIdx);
+    };
+  }
+  overlay.classList.remove('hidden');
+}
+
 function bpPrintChunkViaBrowser(chunkIdx) {
   const c = bpState.chunks[chunkIdx];
   if (!c) return;
@@ -9939,12 +10001,13 @@ function bpPrintChunkViaBrowser(chunkIdx) {
   );
   const hint = document.getElementById('bpStep2StatusHint');
   if (hint) hint.textContent = `Đã mở In cho Lô ${c.idx + 1}. Chờ máy nguội rồi bấm in lô kế tiếp.`;
-  toast(`Đang mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} tab)...`);
 
-  setTimeout(() => {
+  // Call window.print() synchronously inside the user click gesture so browsers never block it
+  try {
     window.print();
-    setTimeout(cleanup, 3000);
-  }, 120);
+  } finally {
+    setTimeout(cleanup, 1200);
+  }
 }
 
 function bpEnforceChunkSizeInput(showToast = false) {
@@ -10086,7 +10149,7 @@ function bpRenderChunkList() {
   }
 
   const statusMeta = {
-    pending: { cls: 'pending', label: 'Chờ in' },
+    pending: { cls: 'pending', label: 'Sẵn sàng' },
     printing: { cls: 'printing', label: 'Đang gửi...' },
     odd_done: { cls: 'odd_done', label: 'Đã in mặt lẻ' },
     done: { cls: 'done', label: 'Đã in ✓' },
@@ -10122,21 +10185,35 @@ function bpRenderChunkList() {
       btnsHtml = `<button type="button" class="btn ${btnCls} btn-xs bp-btn-chunk-run" data-idx="${c.idx}" ${isAnyPrinting ? 'disabled' : ''}>${btnLbl}</button>`;
     }
 
-    const tabNamesTooltip = (Array.isArray(c.tabNames) && c.tabNames.length)
-      ? c.tabNames.join('\n')
+    const tabListHtml = (Array.isArray(c.tabIndices) && c.tabIndices.length)
+      ? `<ul class="bp-chunk-tabs">${c.tabIndices.map(tIdx => {
+          const item = bpState.tabItems[tIdx];
+          if (!item) return '';
+          return `<li class="bp-chunk-tab-item"><span class="bp-chunk-tab-name" title="${esc(item.name)}">• ${esc(item.name)}</span><span class="bp-chunk-tab-pg">~${item.pageCount || 1} tr</span></li>`;
+        }).join('')}</ul>`
       : '';
-    return `<div class="bp-chunk-row ${rowCls}" title="${esc(tabNamesTooltip)}">
-      <div class="bp-chunk-meta">
-        <div class="bp-chunk-label">${esc(mainLabel)}</div>
-        <div class="bp-chunk-sub">${esc(subText)}</div>
+    const previewBtnHtml = !bpState.bridgeConnected
+      ? `<button type="button" class="btn btn-outline btn-xs bp-btn-chunk-preview" data-idx="${c.idx}" title="Xem trước nội dung sẽ in trong lô này">Xem trước</button>`
+      : '';
+    return `<div class="bp-chunk-row ${rowCls}">
+      <div class="bp-chunk-top">
+        <div class="bp-chunk-meta">
+          <div class="bp-chunk-label">${esc(mainLabel)}</div>
+          <div class="bp-chunk-sub">${esc(subText)}</div>
+        </div>
+        <div class="bp-chunk-right">
+          <span class="bp-status-pill ${sm.cls}">${esc(sm.label)}</span>
+          ${previewBtnHtml}
+          ${btnsHtml}
+        </div>
       </div>
-      <div class="bp-chunk-right">
-        <span class="bp-status-pill ${sm.cls}">${esc(sm.label)}</span>
-        ${btnsHtml}
-      </div>
+      ${tabListHtml}
     </div>`;
   }).join('');
 
+  listEl.querySelectorAll('.bp-btn-chunk-preview').forEach(btn => {
+    btn.onclick = () => bpOpenChunkPreview(Number(btn.dataset.idx));
+  });
   listEl.querySelectorAll('.bp-btn-chunk-run').forEach(btn => {
     btn.onclick = () => bpPrintChunk(Number(btn.dataset.idx), null);
   });
