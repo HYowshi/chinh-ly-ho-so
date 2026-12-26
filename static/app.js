@@ -1425,9 +1425,9 @@ document.querySelectorAll('.mold-tab').forEach(b => {
 const DEFAULT_COLUMNS = {
   mlvb: [
     { key: 'stt', label: 'STT', width_pct: 5.0, align: 'center', is_stt: true },
-    { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 11.5, align: 'center' },
+    { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 13.0, align: 'center' },
     { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 11.5, align: 'center' },
-    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 28.5, align: 'left' },
+    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 27.0, align: 'left' },
     { key: 'tac_gia', label: 'Tác giả', width_pct: 8.5, align: 'center' },
     { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.5, align: 'center' },
     { key: 'ban_sao', label: 'Bản\nsao', width_pct: 6.0, align: 'center' },
@@ -8980,6 +8980,17 @@ function protectVietnameseTextBreaks(text) {
   return s;
 }
 
+const AGENCY_NO_SPLIT_RE = /\b(BTCĐUKDN|BTCĐUK|BTCĐU|UBKTĐUKDN|UBKTĐUK|UBKTĐU|UBKTTU|UBKTTW|BTCTU|BTCTW|BTGTU|BTGTW|VPĐUKDN|VPĐUK|VPTU|VPTW|ĐUKDN|ĐUKKT|ĐUKCQ|ĐUK|ĐBKDN|ĐBKKT|BCHTU|BTVTU|BCHTW|BTV|BCH|UBKT|UBND|HĐND|MTTQ|TCCSĐ|BCĐ35|BCĐ07|TBNS|TBVK|CBCQ|ĐCSVN|CTCP|TNHH|TMCP|CNTP|KCN|BTG|BTC|TCT|MTV|TW)\b/gi;
+
+function formatSafeAgencyCodeHtml(rawVal, allowSlashBreak = true) {
+  let html = esc(String(rawVal || ''));
+  if (allowSlashBreak) {
+    html = html.replace(/\//g, '/<wbr>');
+  }
+  html = html.replace(AGENCY_NO_SPLIT_RE, '<span class="no-split-code">$1</span>');
+  return html;
+}
+
 function buildCleanPrintClone(mold = currentMold) {
   if (mold === 'nhanhop2' && typeof syncNh2Pagination === 'function') syncNh2Pagination();
   const src = document.getElementById(`sheet-${mold}`);
@@ -9020,8 +9031,11 @@ function buildCleanPrintClone(mold = currentMold) {
     } else if (k === 'so_trang' && /[\/,\-]/.test(rawVal)) {
       // Soft break after "/", "-", or "," in Trang số (e.g. 103/<wbr>104) so digits never clip
       div.innerHTML = esc(rawVal).replace(/([\/,\-])/g, '$1<wbr>');
+    } else if (k === 'so_ky_hieu' || k === 'tac_gia') {
+      // Break cleanly after "/" while keeping agency acronyms (BTCTU, ĐUKDN, ĐUK, UBKTTU, BTGTU...) intact on one line
+      div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true);
     } else if (PROTECT_BREAK_KEYS.has(k)) {
-      div.textContent = protectVietnameseTextBreaks(rawVal);
+      div.innerHTML = formatSafeAgencyCodeHtml(protectVietnameseTextBreaks(rawVal), false);
     } else {
       div.textContent = rawVal;
     }
@@ -9983,17 +9997,55 @@ function bpRenderFailedTabsBanner() {
 
 function bpSyncDownloadDocxBtn() {
   const btn = document.getElementById('btnBpDownloadDocx');
-  if (!btn) return;
-  if (bpState.docxBuilding) {
-    btn.disabled = true;
-    btn.textContent = 'Đang tạo .docx...';
-  } else if (bpState.docxBlob) {
-    btn.disabled = false;
-    btn.textContent = 'Tải .docx';
-  } else {
-    btn.disabled = false;
-    btn.textContent = 'Tạo & tải .docx';
+  const pBtn = document.getElementById('btnBpPreviewDocx');
+  [btn, pBtn].forEach(b => {
+    if (!b) return;
+    if (bpState.docxBuilding) {
+      b.disabled = true;
+      b.textContent = 'Đang tạo Word...';
+    } else if (bpState.docxBlob) {
+      b.disabled = false;
+      b.textContent = 'Xuất Word tổng hợp (.docx)';
+    } else {
+      b.disabled = false;
+      b.textContent = 'Xuất Word tổng hợp (.docx)';
+    }
+  });
+}
+
+async function bpDownloadMergedDocx() {
+  if (!Array.isArray(bpState.fetchedTabs) || !bpState.fetchedTabs.length) {
+    return toast('Chưa có danh sách hồ sơ để xuất Word tổng hợp!');
   }
+  if (!bpState.docxBlob) {
+    if (bpState.docxBuilding) return toast('Đang tạo file Word tổng hợp, vui lòng đợi giây lát...');
+    bpState.docxBuilding = true;
+    bpSyncDownloadDocxBtn();
+    toast(`Đang tạo file Word tổng hợp (${bpState.fetchedTabs.length} hồ sơ theo đúng thứ tự Mục lục HS)...`);
+    try {
+      await bpRenderDocxFromFetched(bpState.fetchedTabs, {
+        termVal: 'MLHS',
+        catVal: 'TONG_HOP',
+        startPage: bpState.startPage || 1,
+      });
+    } catch (err) {
+      bpState.docxBuilding = false;
+      bpSyncDownloadDocxBtn();
+      return toast('Lỗi tạo file Word tổng hợp: ' + (err.message || err));
+    }
+    bpState.docxBuilding = false;
+    bpSyncDownloadDocxBtn();
+  }
+  if (!bpState.docxBlob) return toast('Không tạo được file Word tổng hợp!');
+  const url = URL.createObjectURL(bpState.docxBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = bpState.filename || 'MucLucVB_TongHop_TheoMLHS.docx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast(`Đã tải file Word tổng hợp (${bpState.fetchedTabs.length} hồ sơ)!`);
 }
 
 async function bpRetryFailedTabs() {
@@ -10121,6 +10173,9 @@ function bpApplyColWidthsLive(widthsPct) {
     renderTableHeader('mlvb');
     applyColumnWidthsToTable('mlvb');
   } catch (_) {}
+  // Invalidate cached docx so next Xuất Word tổng hợp uses the newly tuned column widths
+  bpState.docxBlob = null;
+  bpSyncDownloadDocxBtn();
 }
 
 function bpRemeasurePreviewPages() {
@@ -10354,6 +10409,7 @@ function bpOpenChunkPreview(chunkIdx) {
         <div class="bp-preview-head">
           <div class="bp-preview-title" id="bpPreviewTitle">Xem trước &amp; chỉnh chiều rộng cột</div>
           <div class="bp-preview-actions">
+            <button type="button" class="btn btn-outline btn-xs" id="btnBpPreviewDocx" title="Xuất file Word (.docx) tổng hợp toàn bộ hồ sơ theo đúng thứ tự Mục lục HS và chiều rộng cột vừa chỉnh">Xuất Word tổng hợp (.docx)</button>
             <button type="button" class="btn btn-primary btn-xs" id="btnBpPreviewPrint">In ngay</button>
             <button type="button" class="btn btn-outline btn-xs" id="btnBpPreviewClose">Đóng</button>
           </div>
@@ -10397,6 +10453,11 @@ function bpOpenChunkPreview(chunkIdx) {
   }
   bpRenderPreviewColTuner();
   bpAttachPreviewColResizers();
+  const docxBtn = document.getElementById('btnBpPreviewDocx');
+  if (docxBtn) {
+    docxBtn.onclick = () => bpDownloadMergedDocx();
+  }
+  bpSyncDownloadDocxBtn();
   if (printBtn) {
     printBtn.textContent = isAll ? 'In tất cả 1 lần' : `In Lô ${c.idx + 1}`;
     printBtn.onclick = () => {
@@ -11511,17 +11572,7 @@ document.getElementById('btnBatchPrintBrowser')?.addEventListener('click', execu
 document.getElementById('btnBpBackStep1')?.addEventListener('click', () => bpSetStep(1));
 document.getElementById('btnBpRetryFailedTabs')?.addEventListener('click', bpRetryFailedTabs);
 document.getElementById('btnBpRetryBridge')?.addEventListener('click', bpInitBridgeAndCount);
-document.getElementById('btnBpDownloadDocx')?.addEventListener('click', () => {
-  if (!bpState.docxBlob) return toast('Chưa có file Word tổng để tải!');
-  const url = URL.createObjectURL(bpState.docxBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = bpState.filename || 'MucLucVB_Batch.docx';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-});
+document.getElementById('btnBpDownloadDocx')?.addEventListener('click', bpDownloadMergedDocx);
 document.getElementById('btnBpPreviewPdf')?.addEventListener('click', () => {
   if (!bpState.previewUrl) return toast('Chưa có bản xem trước PDF!');
   window.open(bpState.previewUrl, '_blank', 'noopener');

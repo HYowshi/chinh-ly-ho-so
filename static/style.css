@@ -1422,6 +1422,16 @@ body {
   overflow-wrap: anywhere;
   box-sizing: border-box;
 }
+.cell-area[data-k="so_ky_hieu"],
+.cell-area[data-k="tac_gia"] {
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+}
+.no-split-code {
+  white-space: nowrap !important;
+  display: inline-block;
+}
 .cell-inp:focus, .cell-area:focus {
   outline: none;
   background: #eff6ff;
