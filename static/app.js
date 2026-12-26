@@ -7794,7 +7794,7 @@ document.getElementById('selMarginPreset').onchange = (e) => {
   if (el) el.onchange = () => { saveAndApplyMargins(); loadPrintPreviewAndInfo(); };
 });
 
-function setPrintPageOrientation(landscape, forceSuppressPageNum = false) {
+function setPrintPageOrientation(landscape, forceSuppressPageNum = false, opts = {}) {
   let st = document.getElementById('dynamicPrintPage');
   if (!st) {
     st = document.createElement('style');
@@ -7802,14 +7802,16 @@ function setPrintPageOrientation(landscape, forceSuppressPageNum = false) {
   }
   // Always keep #dynamicPrintPage as the LAST stylesheet in <head> so @page Layout & Paper Size win 100%
   document.head.appendChild(st);
+  const effectiveMold = opts.moldOverride || currentMold;
+  const startPageNum = Math.max(1, parseInt(opts.startPageNum, 10) || 1);
   const m = getPageMarginsCm();
   const p = getPagePaperSize();
-  const showPageNum = !forceSuppressPageNum && getMoldPageNumbers(currentMold);
+  const showPageNum = !forceSuppressPageNum && getMoldPageNumbers(effectiveMold);
   // Explicit physical mm dimensions force Edge/Chrome Print Dialog to lock exact Paper Size & Orientation
   const wMm = Math.round((landscape ? p.hCm : p.wCm) * 100) / 10;
   const hMm = Math.round((landscape ? p.wCm : p.hCm) * 100) / 10;
   const sz = `${wMm}mm ${hMm}mm`;
-  const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'biahoso'].includes(currentMold);
+  const isCompactMold = ['nhanhop2', 'nhanhop', 'dangay', 'biahoso'].includes(effectiveMold);
   // NOTE: Do NOT put !important inside @page — Chrome ignores the entire rule if !important is present!
   const pTop = isCompactMold ? 1.0 : m.top;
   const pBot = showPageNum ? (isCompactMold ? 1.3 : Math.max(1.3, m.bottom)) : (isCompactMold ? 1.0 : m.bottom);
@@ -7817,15 +7819,16 @@ function setPrintPageOrientation(landscape, forceSuppressPageNum = false) {
   const pRight = isCompactMold ? 1.0 : m.right;
   const biaW = Math.max(120, Math.round((wMm - (pLeft + pRight) * 10) * 10) / 10);
   const biaH = Math.max(120, Math.round((hMm - (pTop + pBot) * 10) * 10) / 10);
-  if (currentMold === 'bia' && !showPageNum) {
+  if (effectiveMold === 'bia' && !showPageNum) {
     // Honor exact Page Setup margins (pTop/pRight/pBot/pLeft) on the physical sheet so Bìa ML matches Page Setup 1:1
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { html, body { width: ${wMm}mm !important; height: ${hMm}mm !important; overflow: hidden !important; } body.printing-stage #printStageRoot { width: ${wMm}mm !important; height: ${hMm}mm !important; padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia { width: 100% !important; height: 100% !important; padding: 0 !important; margin: 0 !important; display: flex !important; box-sizing: border-box !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; } }`;
-  } else if (currentMold === 'nhanhop2' && !showPageNum) {
+  } else if (effectiveMold === 'nhanhop2' && !showPageNum) {
     // Use real @page margins so EVERY paginated .nh2-page-sheet (Trang 1, 2, 3...) gets identical top/bottom/side margins across all PCs & printer drivers
     st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; } @media print { #printStageRoot { padding: 0 !important; margin: 0 !important; } }`;
   } else if (showPageNum) {
-    const biaPrintCss = currentMold === 'bia' ? ` .paper-bia { width: 100% !important; height: ${biaH}mm !important; display: flex !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; }` : '';
-    st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; }${biaPrintCss} }`;
+    const biaPrintCss = effectiveMold === 'bia' ? ` .paper-bia { width: 100% !important; height: ${biaH}mm !important; display: flex !important; } .paper-bia .bia-frame { width: 100% !important; height: 100% !important; min-height: 0 !important; box-sizing: border-box !important; }` : '';
+    const counterResetCss = startPageNum > 1 ? ` body.printing-stage #printStageRoot { counter-reset: page ${startPageNum}; }` : '';
+    st.textContent = `@page { size: ${sz}; margin: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-right { content: ""; } @bottom-center { content: counter(page); font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #000000; vertical-align: top; padding-top: 1.5mm; } } @media print { #printStageRoot { padding: 0 !important; }${counterResetCss}${biaPrintCss} }`;
   } else {
     st.textContent = `@page { size: ${sz}; margin: 0; } @media print { #printStageRoot { padding: ${pTop}cm ${pRight}cm ${pBot}cm ${pLeft}cm !important; } }`;
   }
@@ -10148,14 +10151,10 @@ function bpOpenChunkPreview(chunkIdx) {
   overlay.classList.remove('hidden');
 }
 
-function bpPrintChunkViaBrowser(chunkIdx) {
-  const c = bpState.chunks[chunkIdx];
-  if (!c) return;
-  const items = Array.isArray(c.tabIndices) && c.tabIndices.length
-    ? c.tabIndices.map(i => bpState.tabItems[i]).filter(Boolean)
-    : bpState.tabItems;
-  if (!items.length) {
-    return toast('Không có nội dung tab hợp lệ cho lô này!');
+function bpStageAndPrintItemsViaBrowser(items, startPageNum = 1) {
+  if (!Array.isArray(items) || !items.length) {
+    toast('Không có nội dung tab hợp lệ để in!');
+    return false;
   }
 
   const isLand = getMoldOrientation('mlvb') === 'landscape';
@@ -10182,7 +10181,10 @@ function bpPrintChunkViaBrowser(chunkIdx) {
     stage.appendChild(wrap);
   });
 
-  setPrintPageOrientation(isLand, !getMoldPageNumbers('mlvb'));
+  setPrintPageOrientation(isLand, !getMoldPageNumbers('mlvb'), {
+    moldOverride: 'mlvb',
+    startPageNum: Math.max(1, parseInt(startPageNum, 10) || 1),
+  });
   document.body.classList.add('printing-stage');
 
   const origTitle = document.title;
@@ -10195,21 +10197,66 @@ function bpPrintChunkViaBrowser(chunkIdx) {
   };
   window.addEventListener('afterprint', cleanup);
 
-  c.status = 'done';
-  bpSaveCurrentProgress();
-  bpRenderChunkList();
-  bpShowCooldownBanner(
-    `Đã mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} tab · ~${c.pageCount || (c.to - c.from + 1)} trang). In xong hãy nghỉ máy 1–2 phút trước khi bấm in lô kế tiếp.`
-  );
-  const hint = document.getElementById('bpStep2StatusHint');
-  if (hint) hint.textContent = `Đã mở In cho Lô ${c.idx + 1}. Chờ máy nguội rồi bấm in lô kế tiếp.`;
-
   // Call window.print() synchronously inside the user click gesture so browsers never block it
   try {
     window.print();
   } finally {
     setTimeout(cleanup, 1200);
   }
+  return true;
+}
+
+function bpPrintChunkViaBrowser(chunkIdx) {
+  const c = bpState.chunks[chunkIdx];
+  if (!c) return;
+  const items = Array.isArray(c.tabIndices) && c.tabIndices.length
+    ? c.tabIndices.map(i => bpState.tabItems[i]).filter(Boolean)
+    : bpState.tabItems;
+  if (!items.length) {
+    return toast('Không có nội dung tab hợp lệ cho lô này!');
+  }
+
+  const startPg = Math.max(1, Number(c.printedFrom) || Number(bpState.startPage) || 1);
+  c.status = 'done';
+  bpSaveCurrentProgress();
+  bpRenderChunkList();
+  bpShowCooldownBanner(
+    `Đã mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} hồ sơ · đánh số từ trang ${startPg}). Nếu số trang thực tế lệch ±1 so với ước tính, sửa ô "Từ tr." ở Lô kế tiếp rồi bấm in.`
+  );
+  const hint = document.getElementById('bpStep2StatusHint');
+  if (hint) hint.textContent = `Đã mở In cho Lô ${c.idx + 1} (từ trang ${startPg}). Chờ máy nguội rồi bấm in lô kế tiếp.`;
+
+  bpStageAndPrintItemsViaBrowser(items, startPg);
+}
+
+function bpPrintAllViaBrowser() {
+  if (!Array.isArray(bpState.tabItems) || !bpState.tabItems.length) {
+    return toast('Chưa có danh sách Mục lục VB để in!');
+  }
+  const startPg = Math.max(1, Number(bpState.startPage) || 1);
+  bpState.chunks.forEach(c => { c.status = 'done'; });
+  bpSaveCurrentProgress();
+  bpRenderChunkList();
+  bpShowCooldownBanner(
+    `Đã mở hộp thoại In toàn bộ ${bpState.tabItems.length} hồ sơ trong 1 lần (đánh số trang tiếp nối liên tục từ trang ${startPg}).`
+  );
+  const hint = document.getElementById('bpStep2StatusHint');
+  if (hint) hint.textContent = `Đang in gộp toàn bộ ${bpState.tabItems.length} hồ sơ (từ trang ${startPg}, số trang nối tiếp chuẩn tuyệt đối).`;
+
+  bpStageAndPrintItemsViaBrowser(bpState.tabItems, startPg);
+}
+
+function bpAdjustChunkStartPage(chunkIdx, newStartVal) {
+  const startPg = Math.max(1, parseInt(newStartVal, 10) || 1);
+  let cursor = startPg;
+  for (let i = chunkIdx; i < bpState.chunks.length; i++) {
+    const ch = bpState.chunks[i];
+    const pc = Math.max(1, Number(ch.pageCount) || (ch.to - ch.from + 1));
+    ch.printedFrom = cursor;
+    ch.printedTo = cursor + pc - 1;
+    cursor = ch.printedTo + 1;
+  }
+  bpRenderChunkList();
 }
 
 function bpEnforceChunkSizeInput(showToast = false) {
@@ -10358,15 +10405,25 @@ function bpRenderChunkList() {
     error: { cls: 'error', label: 'Lỗi' },
   };
 
+  const btnAllOnce = document.getElementById('btnBpPrintAllOnce');
+  if (btnAllOnce) {
+    const canPrintAll = !bpState.bridgeConnected && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0;
+    btnAllOnce.classList.toggle('hidden', !canPrintAll);
+    btnAllOnce.disabled = isAnyPrinting;
+    btnAllOnce.onclick = () => bpPrintAllViaBrowser();
+  }
+
   listEl.innerHTML = bpState.chunks.map(c => {
     const sm = statusMeta[c.status] || statusMeta.pending;
     const rowCls = c.status === 'done' ? 'is-done' : (c.status === 'printing' ? 'is-printing' : (c.status === 'error' ? 'is-error' : ''));
     const isSinglePage = c.from === c.to;
-    const mainLabel = bpState.startPage > 1
-      ? `Lô ${c.idx + 1}: Tờ Word ${c.from} – ${c.to} · Trang in ${c.printedFrom} – ${c.printedTo}`
-      : `Lô ${c.idx + 1}: Trang ${c.from} – ${c.to}`;
+    const pFrom = Math.max(1, Number(c.printedFrom) || c.from);
+    const pTo = Math.max(pFrom, Number(c.printedTo) || c.to);
+    const mainLabel = bpState.bridgeConnected && bpState.startPage > 1
+      ? `Lô ${c.idx + 1}: Tờ Word ${c.from} – ${c.to} · Trang in ${pFrom} – ${pTo}`
+      : `Lô ${c.idx + 1}: Trang ${pFrom} – ${pTo}`;
     const pageCount = c.pageCount || (c.to - c.from + 1);
-    const tabCntTxt = (Array.isArray(c.tabIndices) && c.tabIndices.length) ? ` · ${c.tabIndices.length} tab` : '';
+    const tabCntTxt = (Array.isArray(c.tabIndices) && c.tabIndices.length) ? ` · ${c.tabIndices.length} hồ sơ` : '';
     const subText = c.status === 'error' && c.errorMsg
       ? c.errorMsg
       : `~${pageCount} trang${tabCntTxt}${bpState.bridgeConnected && isManual && !isSinglePage && c.status === 'odd_done' ? ' · Hãy lật xấp giấy rồi bấm bước 2' : ''}`;
@@ -10394,6 +10451,9 @@ function bpRenderChunkList() {
           return `<li class="bp-chunk-tab-item"><span class="bp-chunk-tab-name" title="${esc(item.name)}">• ${esc(item.name)}</span><span class="bp-chunk-tab-pg">~${item.pageCount || 1} tr</span></li>`;
         }).join('')}</ul>`
       : '';
+    const startEditHtml = !bpState.bridgeConnected
+      ? `<label class="bp-chunk-start-wrap" title="Số trang bắt đầu của lô này (tự nối tiếp sang các lô sau)"><span>Từ tr.</span><input type="number" min="1" class="bp-chunk-start-inp" data-idx="${c.idx}" value="${pFrom}" /></label>`
+      : '';
     const previewBtnHtml = !bpState.bridgeConnected
       ? `<button type="button" class="btn btn-outline btn-xs bp-btn-chunk-preview" data-idx="${c.idx}" title="Xem trước nội dung sẽ in trong lô này">Xem trước</button>`
       : '';
@@ -10404,6 +10464,7 @@ function bpRenderChunkList() {
           <div class="bp-chunk-sub">${esc(subText)}</div>
         </div>
         <div class="bp-chunk-right">
+          ${startEditHtml}
           <span class="bp-status-pill ${sm.cls}">${esc(sm.label)}</span>
           ${previewBtnHtml}
           ${btnsHtml}
@@ -10413,6 +10474,9 @@ function bpRenderChunkList() {
     </div>`;
   }).join('');
 
+  listEl.querySelectorAll('.bp-chunk-start-inp').forEach(inp => {
+    inp.onchange = () => bpAdjustChunkStartPage(Number(inp.dataset.idx), inp.value);
+  });
   listEl.querySelectorAll('.bp-btn-chunk-preview').forEach(btn => {
     btn.onclick = () => bpOpenChunkPreview(Number(btn.dataset.idx));
   });
