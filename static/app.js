@@ -13417,13 +13417,31 @@ function normalizeBoxSummaryKey(raw) {
   return s.toUpperCase();
 }
 
+function normalizeMlhsTermLabel(val) {
+  let s = String(val ?? '');
+  try { if (typeof s.normalize === 'function') s = s.normalize('NFC'); } catch (_) {}
+  s = s.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^\((.+)\)$/, '$1').trim();
+  s = s.replace(/\((\d{4}\s*[–—-]\s*\d{4})\)/g, '$1');
+  s = s.replace(/(\d{4})\s*[–—-]\s*(\d{4})/g, '$1-$2');
+  s = s.replace(/[:;]+$/, '').trim();
+  return s;
+}
+
 function extractMlhsTermForSummary() {
-  const titles = [...document.querySelectorAll('#sheet-mlhs .title-input')].map(el => String(el.value || '').trim()).filter(Boolean);
+  const titles = [...document.querySelectorAll('#sheet-mlhs .title-input')].map(el => normalizeMlhsTermLabel(el.value)).filter(Boolean);
   const nk = titles.find(t => /nhiệm\s*kỳ|nk\s*\d/i.test(t));
   if (nk) return nk;
   const yr = titles.find(t => /năm\s*\d{4}|\d{4}/i.test(t));
   if (yr) return yr;
   return titles[1] || titles[0] || '';
+}
+
+function _boxTermSortScore(term) {
+  const s = normalizeMlhsTermLabel(term).toUpperCase();
+  if (!s || /^NĂM\s*\.+/.test(s)) return 999999;
+  const m = s.match(/(19|20)\d{2}/);
+  return m ? parseInt(m[0], 10) : 500000;
 }
 
 function _fmtBoxNum(n) {
@@ -13818,30 +13836,47 @@ async function syncMlhsBoxSummaryToSheet(opts = {}) {
     if (!silent) toast('Chưa có hộp nào có số Hộp/Cặp để đồng bộ lên Sheet!');
     return null;
   }
-  const cleanTerm = String(sum.term || '').trim();
-  if (silent && (!cleanTerm || /^NĂM\s*\.+$/i.test(cleanTerm))) {
+  const cleanTerm = normalizeMlhsTermLabel(sum.term);
+  const statusEl = document.getElementById('boxSumStatus');
+  if (!cleanTerm || /^NĂM\s*\.+$/i.test(cleanTerm)) {
+    if (silent) return null;
+    const warnMsg = 'Vui lòng điền rõ tên Nhiệm kỳ (vd: NHIỆM KỲ 2015-2020) ở dòng tiêu đề Mục lục HS trước khi đồng bộ để tránh gộp nhầm nhiệm kỳ!';
+    if (statusEl) {
+      statusEl.textContent = warnMsg;
+      statusEl.classList.remove('hidden');
+      statusEl.classList.add('err');
+    }
+    toast(warnMsg);
     return null;
   }
   const sectionsMeta = sum.hasSections
     ? sum.sections.filter(s => s.roman).map(s => ({ roman: s.roman, title: s.title, shortLabel: s.shortLabel }))
     : [];
-  const statusEl = document.getElementById('boxSumStatus');
   try {
     const res = await gsCallApi({
       action: 'upsert_box_summary',
-      term: cleanTerm || 'CHUNG',
+      term: cleanTerm,
       source: 'Mục lục HS',
       replace_term: replaceTerm,
       boxes: boxedOnly,
       sections_meta: sectionsMeta,
     });
     const totalBoxPages = boxedOnly.reduce((s, b) => s + (Number(b.tong_trang) || 0), 0);
-    const msg = `Đã lưu tổng kết ${boxedOnly.length} hộp (${_fmtBoxNum(totalBoxPages)} trang) vào tab TONG_KET_HOP`;
+    const termsCnt = Number(res.terms_count) || 0;
+    const totalRowsAll = Number(res.total_rows) || boxedOnly.length;
+    const multiNote = termsCnt > 1
+      ? ` · Hiện có ${termsCnt} nhiệm kỳ tách biệt (tổng ${totalRowsAll} hộp — các nhiệm kỳ khác giữ nguyên)`
+      : '';
+    const msg = `Đã lưu ${cleanTerm}: ${boxedOnly.length} hộp (${_fmtBoxNum(totalBoxPages)} trang) vào TONG_KET_HOP`;
     if (!silent && statusEl) {
-      statusEl.textContent = `${msg} (mới: ${res.inserted_count ?? 0}, cập nhật: ${res.updated_count ?? 0}, xóa: ${res.deleted_count ?? 0})`;
+      statusEl.textContent = `${msg} (mới: ${res.inserted_count ?? 0}, cập nhật: ${res.updated_count ?? 0}, xóa: ${res.deleted_count ?? 0})${multiNote}`;
       statusEl.classList.remove('hidden', 'err');
     }
     toast(msg);
+    const histWrap = document.getElementById('boxSumHistoryWrap');
+    if (!silent && histWrap && !histWrap.classList.contains('hidden')) {
+      loadBoxSummaryHistory();
+    }
     return res;
   } catch (err) {
     console.warn('upsert_box_summary failed:', err);
@@ -13910,24 +13945,144 @@ document.getElementById('btnSyncBoxSummarySheet')?.addEventListener('click', asy
   const replaceTerm = Boolean(document.getElementById('chkBoxReplaceTerm')?.checked);
   await syncMlhsBoxSummaryToSheet({ replaceTerm, silent: false });
 });
-document.getElementById('btnLoadBoxSummaryHistory')?.addEventListener('click', async () => {
+const BOX_HIST_ACCENTS = ['#1E3A8A', '#065F46', '#3730A3', '#9A3412', '#0F766E'];
+
+async function loadBoxSummaryHistory() {
   if (!gsState.connected || !gsState.url) return toast('Vui lòng kết nối Google Sheets trước!');
   const wrap = document.getElementById('boxSumHistoryWrap');
   const tbody = document.getElementById('boxSumHistoryBody');
+  const tfoot = document.getElementById('boxSumHistoryFoot');
+  const kpiEl = document.getElementById('boxSumHistoryKpi');
   if (!wrap || !tbody) return;
   try {
     const res = await gsCallApi({ action: 'get_box_summary' });
     const rows = Array.isArray(res.rows) ? res.rows : [];
     wrap.classList.remove('hidden');
     if (!rows.length) {
+      if (kpiEl) kpiEl.innerHTML = '';
       tbody.innerHTML = '<tr><td colspan="8" style="color:#64748b;padding:12px">Tab TONG_KET_HOP chưa có dữ liệu.</td></tr>';
+      if (tfoot) tfoot.innerHTML = '';
       return;
     }
-    tbody.innerHTML = rows.map(r => (
-      `<tr><td>${esc(String(r.term || r['Nhiệm kỳ'] || ''))}</td><td><span class="box-sum-hop-pill">${esc(String(r.hop || r['Hộp/Cặp số'] || ''))}</span></td><td>${esc(_fmtBoxNum(r.so_hs ?? r['Số HS'] ?? 0))}</td><td class="pages-cell">${esc(_fmtBoxNum(r.tong_trang ?? r['Tổng trang'] ?? 0))}</td><td>${esc(_fmtBoxNum(r.tong_tl ?? r['Tổng TL'] ?? 0))}</td><td class="detail-cell">${esc(String(r.chi_tiet || r['Chi tiết trang'] || ''))}</td><td style="text-align:left;font-size:11.5px;color:#475569">${esc(String(r.ghi_chu || r['Ghi chú / Nguồn'] || ''))}</td><td style="white-space:nowrap;font-size:11.5px;color:#64748b">${esc(String(r.updated_at || r['Cập nhật lúc'] || ''))}</td></tr>`
-    )).join('');
+
+    // Group rows by normalized Term (completely separated per Nhiệm kỳ)
+    const termMap = new Map();
+    rows.forEach(r => {
+      const termDisp = normalizeMlhsTermLabel(r.term || r['Nhiệm kỳ'] || 'CHUNG') || 'CHUNG';
+      const termKey = termDisp.toUpperCase();
+      if (!termMap.has(termKey)) {
+        termMap.set(termKey, { term: termDisp, items: [], so_hs: 0, tong_trang: 0, tong_tl: 0 });
+      }
+      const g = termMap.get(termKey);
+      const soHs = Number(r.so_hs ?? r['Số HS'] ?? 0) || 0;
+      const tongTrang = Number(r.tong_trang ?? r['Tổng trang'] ?? 0) || 0;
+      const tongTl = Number(r.tong_tl ?? r['Tổng TL'] ?? 0) || 0;
+      g.items.push({
+        term: termDisp,
+        hop: String(r.hop || r['Hộp/Cặp số'] || ''),
+        so_hs: soHs,
+        tong_trang: tongTrang,
+        tong_tl: tongTl,
+        chi_tiet: String(r.chi_tiet || r['Chi tiết trang'] || '').replace(/\s*\+\s*/g, ' + '),
+        ghi_chu: String(r.ghi_chu || r['Ghi chú / Nguồn'] || ''),
+        updated_at: String(r.updated_at || r['Cập nhật lúc'] || ''),
+      });
+      g.so_hs += soHs;
+      g.tong_trang += tongTrang;
+      g.tong_tl += tongTl;
+    });
+
+    const termGroups = [...termMap.values()].sort((a, b) => {
+      const sa = _boxTermSortScore(a.term), sb = _boxTermSortScore(b.term);
+      if (sa !== sb) return sa - sb;
+      return a.term.localeCompare(b.term, 'vi');
+    });
+
+    let allBoxes = 0, allHs = 0, allPages = 0, allTl = 0;
+    const htmlRows = [];
+    termGroups.forEach((tg, idx) => {
+      const accent = BOX_HIST_ACCENTS[idx % BOX_HIST_ACCENTS.length];
+      tg.items = _sortBoxEntries(tg.items);
+      allBoxes += tg.items.length;
+      allHs += tg.so_hs;
+      allPages += tg.tong_trang;
+      allTl += tg.tong_tl;
+
+      htmlRows.push(
+        `<tr class="box-sum-hist-term-row"><td colspan="8" style="background:${accent}">` +
+        `<div class="box-sum-hist-term-bar">` +
+        `<span class="box-sum-hist-term-name">■ ${esc(tg.term)}</span>` +
+        `<span class="box-sum-hist-term-meta">${tg.items.length} hộp · ${esc(_fmtBoxNum(tg.so_hs))} HS · ${esc(_fmtBoxNum(tg.tong_trang))} trang · ${esc(_fmtBoxNum(tg.tong_tl))} TL</span>` +
+        `<button type="button" class="box-sum-hist-del" data-del-term="${esc(tg.term)}" title="Xóa riêng nhiệm kỳ này khỏi TONG_KET_HOP (không đụng nhiệm kỳ khác)">Xóa nhiệm kỳ</button>` +
+        `</div></td></tr>`
+      );
+      tg.items.forEach(item => {
+        htmlRows.push(
+          `<tr>` +
+          `<td style="color:#475569;font-size:11.5px;text-align:left">${esc(item.term)}</td>` +
+          `<td><span class="box-sum-hop-pill">${esc(item.hop)}</span></td>` +
+          `<td>${esc(_fmtBoxNum(item.so_hs))}</td>` +
+          `<td class="pages-cell">${esc(_fmtBoxNum(item.tong_trang))}</td>` +
+          `<td>${esc(_fmtBoxNum(item.tong_tl))}</td>` +
+          `<td class="detail-cell">${esc(item.chi_tiet)}</td>` +
+          `<td style="text-align:left;font-size:11.5px;color:#475569">${esc(item.ghi_chu)}</td>` +
+          `<td style="white-space:nowrap;font-size:11.5px;color:#64748b">${esc(item.updated_at)}</td>` +
+          `</tr>`
+        );
+      });
+      htmlRows.push(
+        `<tr class="box-sum-hist-sub-row">` +
+        `<td style="text-align:left;color:${accent}">Tổng ${esc(tg.term)}</td>` +
+        `<td>${tg.items.length} hộp</td>` +
+        `<td>${esc(_fmtBoxNum(tg.so_hs))}</td>` +
+        `<td class="pages-cell" style="color:${accent}">${esc(_fmtBoxNum(tg.tong_trang))}</td>` +
+        `<td>${esc(_fmtBoxNum(tg.tong_tl))}</td>` +
+        `<td colspan="3" style="text-align:left;font-size:11.5px;color:#475569">Tách biệt hoàn toàn trong khối riêng trên Sheet</td>` +
+        `</tr>`
+      );
+    });
+
+    if (kpiEl) {
+      kpiEl.innerHTML =
+        `<span class="box-sum-hist-chip"><b>${termGroups.length}</b> nhiệm kỳ</span>` +
+        `<span class="box-sum-hist-chip"><b>${esc(_fmtBoxNum(allBoxes))}</b> hộp</span>` +
+        `<span class="box-sum-hist-chip"><b>${esc(_fmtBoxNum(allHs))}</b> HS</span>` +
+        `<span class="box-sum-hist-chip primary"><b>${esc(_fmtBoxNum(allPages))}</b> trang</span>` +
+        `<span class="box-sum-hist-chip"><b>${esc(_fmtBoxNum(allTl))}</b> TL</span>`;
+    }
+    tbody.innerHTML = htmlRows.join('');
+    if (tfoot) {
+      tfoot.innerHTML =
+        `<tr class="box-sum-hist-grand-row">` +
+        `<td style="text-align:left">★ TỔNG CỘNG MỌI THỨ (${termGroups.length} NK)</td>` +
+        `<td>${esc(_fmtBoxNum(allBoxes))} hộp</td>` +
+        `<td>${esc(_fmtBoxNum(allHs))}</td>` +
+        `<td class="grand-pages">${esc(_fmtBoxNum(allPages))}</td>` +
+        `<td>${esc(_fmtBoxNum(allTl))}</td>` +
+        `<td colspan="3" style="text-align:left;color:#cbd5e1;font-weight:500">${esc(termGroups.map(g => g.term).join('  +  '))}</td>` +
+        `</tr>`;
+    }
   } catch (err) {
     toast(`Lỗi tải lịch sử TONG_KET_HOP: ${err.message || err}`);
+  }
+}
+
+document.getElementById('btnLoadBoxSummaryHistory')?.addEventListener('click', loadBoxSummaryHistory);
+
+document.getElementById('boxSumHistoryBody')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.box-sum-hist-del');
+  if (!btn) return;
+  const term = btn.dataset.delTerm || '';
+  if (!term) return;
+  if (!confirm(`Xóa toàn bộ dữ liệu của "${term}" trên tab TONG_KET_HOP?\n\nCác nhiệm kỳ khác sẽ được giữ nguyên 100%.`)) return;
+  btn.disabled = true;
+  try {
+    const res = await gsCallApi({ action: 'delete_box_summary_term', term });
+    toast(`Đã xóa "${term}" (${res.deleted_count ?? 0} hộp) — các nhiệm kỳ khác vẫn giữ nguyên.`);
+    await loadBoxSummaryHistory();
+  } catch (err) {
+    toast(`Lỗi xóa nhiệm kỳ: ${err.message || err}`);
+    btn.disabled = false;
   }
 });
 

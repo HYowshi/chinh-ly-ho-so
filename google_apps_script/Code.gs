@@ -1,7 +1,12 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.18 — TOOL CHỈNH LÝ HỒ SƠ (ZERO-SPREADSHEETAPP SIÊU TỐC 375+ TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.19 — TOOL CHỈNH LÝ HỒ SƠ (ZERO-SPREADSHEETAPP SIÊU TỐC 375+ TAB)
  * ============================================================================
+ * CẢI TIẾN BẢN v3.19:
+ * - Tách biệt hoàn toàn từng Nhiệm kỳ trên tab `TONG_KET_HOP` (chuẩn hóa Unicode NFC/dấu gạch ngang, tuyệt đối không ghi đè lẫn nhau khi thêm nhiệm kỳ mới như 2020-2025 + 2015-2020).
+ * - Mỗi Nhiệm kỳ hiển thị thành 1 khối độc lập (màu nhận diện riêng, dòng tiêu đề cột riêng, tách Mục La Mã I/II/III + Tổng mục, dòng TỔNG CỘNG riêng, và 2 dòng trắng ngăn cách rõ ràng).
+ * - Bổ sung dòng `★ TỔNG CỘNG MỌI THỨ` dùng công thức `=SUM(...)` sống ở cả bảng Tổng quan, 4 thẻ KPI đầu trang và dòng chốt cuối bảng chi tiết.
+ * - Thêm action `delete_box_summary_term` để xóa sạch đúng 1 nhiệm kỳ mà không đụng chạm các nhiệm kỳ khác.
  * CẢI TIẾN BẢN v3.18:
  * - Nâng cấp toàn diện tab `TONG_KET_HOP` thành bảng điều khiển trực quan giống giao diện Web App:
  *   4 thẻ KPI (Tổng số hộp, Tổng hồ sơ, Tổng số trang nổi bật, Tổng tài liệu) + bảng Tổng quan theo Nhiệm kỳ & phân bổ Mục La Mã (I, II, III)
@@ -22,7 +27,7 @@
  * - Kế thừa trọn vẹn v3.13 (`readSheetData` 1 RPC + `mlhs` 8 cột), v3.12 (tự đọc tiêu đề Sheet), v3.11 (lọc trùng thông minh), v3.10 (gộp 200+ Tab siêu tốc), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
-var GAS_VERSION = '3.18';
+var GAS_VERSION = '3.19';
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
 var DUP_SIMILARITY_THRESHOLD = 0.9;
@@ -325,6 +330,7 @@ function doPost(e) {
     if (action === 'reorder_sheets') return jsonOut(handleReorderSheets(body));
     if (action === 'get_box_summary') return jsonOut(handleGetBoxSummary(body));
     if (action === 'upsert_box_summary') return jsonOut(handleUpsertBoxSummary(body));
+    if (action === 'delete_box_summary_term') return jsonOut(handleDeleteBoxSummaryTerm(body));
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -3053,6 +3059,25 @@ function menuScanAllDuplicates() {
 var BOX_SUMMARY_SHEET_NAME = 'TONG_KET_HOP';
 var BOX_SUMMARY_HEADERS = ['Nhiệm kỳ', 'Hộp/Cặp số', 'Số HS', 'Tổng trang', 'Tổng TL', 'Chi tiết trang từng hồ sơ', 'Mục / Nguồn', 'Cập nhật lúc'];
 
+var BOX_TERM_THEMES_ = [
+  { banner: '#1E3A8A', hdr: '#1E293B', secBg: '#DBEAFE', secFg: '#1E40AF', secBd: '#93C5FD', subBg: '#EFF6FF', subFg: '#1E3A8A', grandBg: '#1E3A8A', grandAcc: '#BFDBFE', ovFg: '#1E3A8A' },
+  { banner: '#065F46', hdr: '#134E4A', secBg: '#D1FAE5', secFg: '#065F46', secBd: '#6EE7B7', subBg: '#ECFDF5', subFg: '#065F46', grandBg: '#065F46', grandAcc: '#A7F3D0', ovFg: '#065F46' },
+  { banner: '#3730A3', hdr: '#312E81', secBg: '#E0E7FF', secFg: '#3730A3', secBd: '#A5B4FC', subBg: '#EEF2FF', subFg: '#3730A3', grandBg: '#3730A3', grandAcc: '#C7D2FE', ovFg: '#3730A3' },
+  { banner: '#9A3412', hdr: '#7C2D12', secBg: '#FFEDD5', secFg: '#9A3412', secBd: '#FDBA74', subBg: '#FFF7ED', subFg: '#9A3412', grandBg: '#9A3412', grandAcc: '#FED7AA', ovFg: '#9A3412' },
+  { banner: '#0F766E', hdr: '#115E59', secBg: '#CCFBF1', secFg: '#115E59', secBd: '#5EEAD4', subBg: '#F0FDFA', subFg: '#115E59', grandBg: '#0F766E', grandAcc: '#99F6E4', ovFg: '#0F766E' }
+];
+
+function normalizeTermDisplay_(val) {
+  var s = String(val === undefined || val === null ? '' : val);
+  try { if (typeof s.normalize === 'function') s = s.normalize('NFC'); } catch (_) {}
+  s = s.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^\((.+)\)$/, '$1').trim();
+  s = s.replace(/\((\d{4}\s*[–—-]\s*\d{4})\)/g, '$1');
+  s = s.replace(/(\d{4})\s*[–—-]\s*(\d{4})/g, '$1-$2');
+  s = s.replace(/[:;]+$/, '').trim();
+  return s;
+}
+
 function normalizeBoxKey_(val) {
   var s = String(val === undefined || val === null ? '' : val).trim();
   if (!s) return '';
@@ -3088,7 +3113,7 @@ function boxSecRomanKey_(label) {
 }
 
 function boxTermSortScore_(term) {
-  var s = String(term || '').trim().toUpperCase();
+  var s = normalizeTermDisplay_(term).toUpperCase();
   if (!s || /^NĂM\s*\.+/.test(s)) return 999999;
   var m = s.match(/(19|20)\d{2}/);
   return m ? parseInt(m[0], 10) : 500000;
@@ -3111,14 +3136,40 @@ function readExistingBoxSummaryData_(sh) {
   var rng = sh.getRange(1, 1, lastRow, BOX_SUMMARY_HEADERS.length);
   var rawVals = rng.getValues();
   var vals = rng.getDisplayValues();
-  // Locate the detail table header row (works on both old row-1 flat layout and new dashboard layout)
-  var detailStart = 1; // 0-indexed row after header
+
+  // Locate the START of the Detail area (stop at FIRST match so per-term repeated headers NEVER skip earlier terms!)
+  var firstTermBannerIdx = -1;
+  var firstDetailHdrIdx = -1;
+  var ovHdrIdx = -1;
+  var legacyHdrIdx = -1;
+
   for (var h = 0; h < vals.length; h++) {
-    var c0 = String(vals[h][0] || '').trim().toLowerCase();
-    var c1 = String(vals[h][1] || '').trim().toLowerCase();
-    if (c0 === 'nhiệm kỳ' && c1.indexOf('hộp') !== -1) {
-      detailStart = h + 1;
+    var rawC0 = String(vals[h][0] || '').trim();
+    var c0 = normalizeTermDisplay_(rawC0).toLowerCase();
+    var c1 = normalizeTermDisplay_(vals[h][1] || '').toLowerCase();
+    if (firstTermBannerIdx === -1 && rawC0.indexOf('■') === 0) {
+      firstTermBannerIdx = h;
     }
+    if (c0 === 'nhiệm kỳ') {
+      if (c1 === 'số hộp' && ovHdrIdx === -1) {
+        ovHdrIdx = h;
+      } else if ((c1.indexOf('cặp') !== -1 || c1.indexOf('/') !== -1) && firstDetailHdrIdx === -1) {
+        firstDetailHdrIdx = h;
+      } else if (c1.indexOf('hộp') !== -1 && legacyHdrIdx === -1) {
+        legacyHdrIdx = h;
+      }
+    }
+  }
+
+  var detailStart = vals.length;
+  if (firstTermBannerIdx !== -1 && (firstDetailHdrIdx === -1 || firstTermBannerIdx < firstDetailHdrIdx)) {
+    detailStart = firstTermBannerIdx;
+  } else if (firstDetailHdrIdx !== -1) {
+    detailStart = firstDetailHdrIdx + 1;
+  } else if (ovHdrIdx === -1 && legacyHdrIdx !== -1) {
+    detailStart = legacyHdrIdx + 1;
+  } else if (ovHdrIdx === -1) {
+    detailStart = 1;
   }
 
   var activeTermNorm = '';
@@ -3126,26 +3177,31 @@ function readExistingBoxSummaryData_(sh) {
     var er = vals[i];
     var rr = rawVals[i] || [];
     if (!er) continue;
-    var eTerm = String(er[0] || '').trim();
+    var eTermRaw = String(er[0] || '').trim();
     var eHop = String(er[1] || '').trim();
-    if (!eTerm && !eHop) continue;
+    if (!eTermRaw && !eHop) continue;
 
-    // Capture full Roman section banner titles if present ("▸ MỤC I — ...")
-    if (eTerm.indexOf('■') === 0) {
-      var tm = eTerm.replace(/^■\s*/, '').split('(')[0].split('—')[0].trim();
+    // Term block banner ("■  NHIỆM KỲ 2015-2020   (56 hộp ...)")
+    if (eTermRaw.indexOf('■') === 0) {
+      var tm = normalizeTermDisplay_(eTermRaw.replace(/^■\s*/, '').replace(/\s+\(\d+\s*hộp[\s\S]*$/i, ''));
       if (tm) activeTermNorm = tm.toUpperCase();
       continue;
     }
-    if (eTerm.indexOf('▸') === 0) {
-      var cleanSec = eTerm.replace(/^▸\s*/, '').trim();
+    // Roman section banner ("▸  I. TÀI LIỆU ĐẠI HỘI...")
+    if (eTermRaw.indexOf('▸') === 0) {
+      var cleanSec = normalizeTermDisplay_(eTermRaw.replace(/^▸\s*/, ''));
       var secInfo = boxSecRomanKey_(cleanSec);
       if (activeTermNorm && secInfo.roman && cleanSec.length > 8) {
         sectionTitles[activeTermNorm + '||' + secInfo.key] = cleanSec;
       }
       continue;
     }
-    // Skip summary / grand total / header rows
-    if (/^(tổng\s+mục|tổng\s+cộng|bảng\s+tổng\s+kết|nhiệm\s+kỳ$)/i.test(eTerm)) continue;
+    // All-terms Grand Total banner ("★  TỔNG CỘNG MỌI THỨ...")
+    if (eTermRaw.indexOf('★') === 0) continue;
+
+    var eTerm = normalizeTermDisplay_(eTermRaw);
+    // Skip per-term repeated headers, subtotals, term grand totals, empty notices
+    if (/^(tổng\s+mục|tổng\s+cộng|tổng\s+chưa\s+phân\s+mục|bảng\s+tổng\s+kết|tổng\s+quan|nhiệm\s+kỳ$|chưa\s+có\s+dữ\s+liệu)/i.test(eTerm)) continue;
     if (!isPureBoxCode_(eHop)) continue;
 
     var normHop = normalizeBoxKey_(eHop);
@@ -3194,13 +3250,14 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
     sh.insertColumnsAfter(sh.getMaxColumns(), numCols - sh.getMaxColumns());
   }
 
-  // Group rows by Term -> Section
+  // Group rows by normalized Term -> Section
   var termsObj = {};
   Object.keys(rowMap).forEach(function(k) {
     var item = rowMap[k];
     if (!item || !item.term || !item.hop) return;
-    var tKey = item.term.toUpperCase();
-    if (!termsObj[tKey]) termsObj[tKey] = { term: item.term, termNorm: tKey, items: [] };
+    var cleanT = normalizeTermDisplay_(item.term);
+    var tKey = cleanT.toUpperCase();
+    if (!termsObj[tKey]) termsObj[tKey] = { term: cleanT, termNorm: tKey, items: [] };
     termsObj[tKey].items.push(item);
   });
 
@@ -3211,8 +3268,9 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
     return String(a.term).localeCompare(String(b.term));
   });
 
-  // Sort items & build per-term section breakdown
-  termList.forEach(function(t) {
+  var overallLatestUpdated = '';
+  termList.forEach(function(t, tIdx) {
+    t.theme = BOX_TERM_THEMES_[tIdx % BOX_TERM_THEMES_.length];
     t.items.sort(function(a, b) {
       var na = parseInt(a.hop, 10), nb = parseInt(b.hop, 10);
       if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
@@ -3242,11 +3300,14 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
     t.latestUpdated = t.items.reduce(function(acc, it) {
       return (it.updated_at && it.updated_at > acc) ? it.updated_at : acc;
     }, '');
+    if (t.latestUpdated && t.latestUpdated > overallLatestUpdated) {
+      overallLatestUpdated = t.latestUpdated;
+    }
   });
 
   // Layout matrix (1-indexed row tracker)
   var grid = [];
-  var styles = []; // { row, type, ... }
+  var styles = [];
   var addRow = function(arr, meta) {
     while (arr.length < numCols) arr.push('');
     grid.push(arr.slice(0, numCols));
@@ -3259,136 +3320,178 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
   addRow(['BẢNG TỔNG KẾT SỐ TRANG THEO HỘP / CẶP SỐ'], { type: 'title' });
   // Row 2: Spacer
   addRow([], { type: 'spacer', height: 10 });
-  // Row 3-4: 4 KPI Cards (matching Web App KPI bar 1:1!)
-  var kpiLblRow = addRow(['TỔNG SỐ HỘP', '', 'TỔNG HỒ SƠ', '', 'TỔNG SỐ TRANG', '', 'TỔNG TÀI LIỆU', ''], { type: 'kpi_lbl' });
+  // Row 3-4: 4 KPI Cards (TỔNG CỘNG MỌI THỨ)
+  addRow(['TỔNG SỐ HỘP (TẤT CẢ)', '', 'TỔNG HỒ SƠ (TẤT CẢ)', '', 'TỔNG SỐ TRANG (TẤT CẢ)', '', 'TỔNG TÀI LIỆU (TẤT CẢ)', ''], { type: 'kpi_lbl' });
   var kpiValRow = addRow([0, '', 0, '', 0, '', 0, ''], { type: 'kpi_val' });
   // Row 5: Spacer
   addRow([], { type: 'spacer', height: 12 });
   // Row 6: Overview Section Title
-  addRow(['TỔNG QUAN THEO NHIỆM KỲ & PHÂN BỔ MỤC LA MÃ'], { type: 'ov_banner' });
+  addRow(['TỔNG QUAN TỪNG NHIỆM KỲ & TỔNG CỘNG MỌI THỨ'], { type: 'ov_banner' });
   // Row 7: Overview Table Header
   addRow(['Nhiệm kỳ', 'Số hộp', 'Số HS', 'Tổng trang', 'Tổng TL', 'Phân bổ theo Mục La Mã (I · II · III)', 'Khoảng hộp', 'Cập nhật lúc'], { type: 'ov_hdr' });
 
-  // Reserve 1 overview row per term (we fill formulas after building detail rows!)
-  var ovStartRow = grid.length + 1;
-  termList.forEach(function(t) {
-    t.ovRow = addRow([t.term, t.items.length, 0, 0, 0, '', '', t.latestUpdated], { type: 'ov_row' });
-  });
-  var ovEndRow = grid.length;
+  var firstDetailRow = 0;
+  var lastTermGrandRow = 0;
 
-  // Fill top KPI live SUM formulas pointing to Overview rows
-  if (termList.length > 0) {
-    grid[kpiValRow - 1][0] = '=SUM(B' + ovStartRow + ':B' + ovEndRow + ')';
-    grid[kpiValRow - 1][2] = '=SUM(C' + ovStartRow + ':C' + ovEndRow + ')';
-    grid[kpiValRow - 1][4] = '=SUM(D' + ovStartRow + ':D' + ovEndRow + ')';
-    grid[kpiValRow - 1][6] = '=SUM(E' + ovStartRow + ':E' + ovEndRow + ')';
-  }
+  if (termList.length === 0) {
+    addRow(['Chưa có dữ liệu nhiệm kỳ nào — hãy mở Mục lục HS và bấm "Đồng bộ lên Sheet".'], { type: 'empty_notice' });
+  } else {
+    var ovStartRow = grid.length + 1;
+    termList.forEach(function(t) {
+      t.ovRow = addRow([t.term, t.items.length, 0, 0, 0, '', '', t.latestUpdated], { type: 'ov_row', theme: t.theme });
+    });
+    var ovEndRow = grid.length;
 
-  // Spacer before Detail Table
-  addRow([], { type: 'spacer', height: 14 });
-  // Detail Table Header
-  var detailHdrRow = addRow(BOX_SUMMARY_HEADERS.slice(), { type: 'detail_hdr' });
+    // Overview All-Terms Grand Total Row (★ TỔNG CỘNG MỌI THỨ)
+    var termNamesJoined = termList.map(function(t) { return t.term; }).join('  +  ');
+    var ovGrandRow = addRow([
+      '★  TỔNG CỘNG MỌI THỨ (' + termList.length + ' NHIỆM KỲ)',
+      '=SUM(B' + ovStartRow + ':B' + ovEndRow + ')',
+      '=SUM(C' + ovStartRow + ':C' + ovEndRow + ')',
+      '=SUM(D' + ovStartRow + ':D' + ovEndRow + ')',
+      '=SUM(E' + ovStartRow + ':E' + ovEndRow + ')',
+      'Gồm: ' + termNamesJoined,
+      termList.length + ' nhiệm kỳ',
+      overallLatestUpdated
+    ], { type: 'ov_grand' });
 
-  // Detail sections per Term -> Roman section -> Box rows -> Subtotals -> Term Grand Total
-  termList.forEach(function(t) {
-    var firstHop = t.items.length ? t.items[0].hop : '';
-    var lastHop = t.items.length ? t.items[t.items.length - 1].hop : '';
-    var termRangeLbl = firstHop ? (firstHop === lastHop ? ('Hộp ' + firstHop) : ('Hộp ' + firstHop + ' → ' + lastHop)) : '';
-    var totalPgStatic = t.items.reduce(function(s, x) { return s + (Number(x.tong_trang) || 0); }, 0);
-    var totalHsStatic = t.items.reduce(function(s, x) { return s + (Number(x.so_hs) || 0); }, 0);
+    // Point 4 KPI cards directly to the Overview All-Terms Grand Total row
+    grid[kpiValRow - 1][0] = '=B' + ovGrandRow;
+    grid[kpiValRow - 1][2] = '=C' + ovGrandRow;
+    grid[kpiValRow - 1][4] = '=D' + ovGrandRow;
+    grid[kpiValRow - 1][6] = '=E' + ovGrandRow;
 
-    addRow(['■  ' + t.term + '   (' + t.items.length + ' hộp  ·  ' + totalHsStatic + ' HS  ·  ' + totalPgStatic.toLocaleString('en-US').replace(/,/g, '.') + ' trang)'], { type: 'term_banner' });
+    // Breathing gap between Overview and Detail blocks
+    addRow([], { type: 'spacer', height: 14 });
+    addRow([], { type: 'spacer', height: 8 });
 
-    var subRows = [];
-    var dataRanges = [];
-    var secOvParts = [];
+    // Detail blocks — each Nhiệm kỳ is a completely self-contained, color-coded block!
+    var termGrandRows = [];
+    termList.forEach(function(t) {
+      var firstHop = t.items.length ? t.items[0].hop : '';
+      var lastHop = t.items.length ? t.items[t.items.length - 1].hop : '';
+      var termRangeLbl = firstHop ? (firstHop === lastHop ? ('Hộp ' + firstHop) : ('Hộp ' + firstHop + ' → ' + lastHop)) : '';
+      var totalPgStatic = t.items.reduce(function(s, x) { return s + (Number(x.tong_trang) || 0); }, 0);
+      var totalHsStatic = t.items.reduce(function(s, x) { return s + (Number(x.so_hs) || 0); }, 0);
 
-    t.sections.forEach(function(sec) {
-      if (t.hasRomanSections) {
-        var secBannerText = sec.fullTitle && sec.fullTitle.toUpperCase() !== sec.shortLbl.toUpperCase()
-          ? ('▸  ' + sec.fullTitle)
-          : ('▸  ' + (sec.roman ? ('MỤC ' + sec.roman) : 'CHƯA PHÂN MỤC'));
-        addRow([secBannerText], { type: 'sec_banner' });
-      }
-      var rStart = grid.length + 1;
-      sec.items.forEach(function(it, idxItem) {
-        var prettyDetail = String(it.chi_tiet || '').replace(/\s*\+\s*/g, ' + ');
-        addRow([
-          t.term,
-          it.hop,
-          Number(it.so_hs) || 0,
-          Number(it.tong_trang) || 0,
-          Number(it.tong_tl) || 0,
-          prettyDetail,
-          it.ghi_chu || 'Mục lục HS',
-          it.updated_at || ''
-        ], { type: 'data', alt: (idxItem % 2 === 1) });
-      });
-      var rEnd = grid.length;
-      dataRanges.push({ start: rStart, end: rEnd });
+      var bannerR = addRow([
+        '■  ' + t.term + '   (' + t.items.length + ' hộp  ·  ' + totalHsStatic + ' HS  ·  ' + totalPgStatic.toLocaleString('en-US').replace(/,/g, '.') + ' trang)'
+      ], { type: 'term_banner', theme: t.theme });
+      if (!firstDetailRow) firstDetailRow = bannerR;
 
-      if (t.hasRomanSections) {
-        var fH = sec.items[0].hop, lH = sec.items[sec.items.length - 1].hop;
-        var sRange = (fH === lH) ? ('Hộp ' + fH) : ('Hộp ' + fH + ' → ' + lH);
-        var subLbl = sec.roman ? ('Tổng mục ' + sec.roman) : 'Tổng chưa phân mục';
-        var subR = addRow([
-          subLbl,
-          sec.items.length + ' hộp',
-          '=SUM(C' + rStart + ':C' + rEnd + ')',
-          '=SUM(D' + rStart + ':D' + rEnd + ')',
-          '=SUM(E' + rStart + ':E' + rEnd + ')',
-          sRange,
-          sec.shortLbl || '',
-          ''
-        ], { type: 'sec_sub' });
-        subRows.push(subR);
-        if (sec.roman) {
-          secOvParts.push('"Mục ' + sec.roman + ': "&D' + subR + '&" tr"');
+      // Repeated crisp column header inside EACH term block so every term stands on its own
+      addRow(BOX_SUMMARY_HEADERS.slice(), { type: 'detail_hdr', theme: t.theme });
+
+      var subRows = [];
+      var dataRanges = [];
+      var secOvParts = [];
+
+      t.sections.forEach(function(sec) {
+        if (t.hasRomanSections) {
+          var secBannerText = sec.fullTitle && sec.fullTitle.toUpperCase() !== sec.shortLbl.toUpperCase()
+            ? ('▸  ' + sec.fullTitle)
+            : ('▸  ' + (sec.roman ? ('MỤC ' + sec.roman) : 'CHƯA PHÂN MỤC'));
+          addRow([secBannerText], { type: 'sec_banner', theme: t.theme });
         }
+        var rStart = grid.length + 1;
+        sec.items.forEach(function(it, idxItem) {
+          var prettyDetail = String(it.chi_tiet || '').replace(/\s*\+\s*/g, ' + ');
+          addRow([
+            t.term,
+            it.hop,
+            Number(it.so_hs) || 0,
+            Number(it.tong_trang) || 0,
+            Number(it.tong_tl) || 0,
+            prettyDetail,
+            it.ghi_chu || 'Mục lục HS',
+            it.updated_at || ''
+          ], { type: 'data', alt: (idxItem % 2 === 1), theme: t.theme });
+        });
+        var rEnd = grid.length;
+        dataRanges.push({ start: rStart, end: rEnd });
+
+        if (t.hasRomanSections) {
+          var fH = sec.items[0].hop, lH = sec.items[sec.items.length - 1].hop;
+          var sRange = (fH === lH) ? ('Hộp ' + fH) : ('Hộp ' + fH + ' → ' + lH);
+          var subLbl = sec.roman ? ('Tổng mục ' + sec.roman) : 'Tổng chưa phân mục';
+          var subR = addRow([
+            subLbl,
+            sec.items.length + ' hộp',
+            '=SUM(C' + rStart + ':C' + rEnd + ')',
+            '=SUM(D' + rStart + ':D' + rEnd + ')',
+            '=SUM(E' + rStart + ':E' + rEnd + ')',
+            sRange,
+            sec.shortLbl || '',
+            ''
+          ], { type: 'sec_sub', theme: t.theme });
+          subRows.push(subR);
+          if (sec.roman) {
+            secOvParts.push('"Mục ' + sec.roman + ': "&D' + subR + '&" tr"');
+          }
+        }
+      });
+
+      var grandC, grandD, grandE;
+      if (subRows.length > 0) {
+        grandC = '=' + subRows.map(function(r) { return 'C' + r; }).join('+');
+        grandD = '=' + subRows.map(function(r) { return 'D' + r; }).join('+');
+        grandE = '=' + subRows.map(function(r) { return 'E' + r; }).join('+');
+      } else if (dataRanges.length > 0) {
+        var dr0 = dataRanges[0];
+        grandC = '=SUM(C' + dr0.start + ':C' + dr0.end + ')';
+        grandD = '=SUM(D' + dr0.start + ':D' + dr0.end + ')';
+        grandE = '=SUM(E' + dr0.start + ':E' + dr0.end + ')';
+      } else {
+        grandC = 0; grandD = 0; grandE = 0;
       }
+
+      var grandNote = t.hasRomanSections
+        ? (t.sections.length + ' mục La Mã  (' + termRangeLbl + ')')
+        : termRangeLbl;
+      var grandR = addRow([
+        'TỔNG CỘNG — ' + t.term,
+        t.items.length + ' hộp',
+        grandC,
+        grandD,
+        grandE,
+        grandNote,
+        '',
+        t.latestUpdated
+      ], { type: 'term_grand', theme: t.theme });
+      termGrandRows.push(grandR);
+      lastTermGrandRow = grandR;
+
+      // Wire live formulas back into this term's Overview row
+      grid[t.ovRow - 1][1] = t.items.length;
+      grid[t.ovRow - 1][2] = '=C' + grandR;
+      grid[t.ovRow - 1][3] = '=D' + grandR;
+      grid[t.ovRow - 1][4] = '=E' + grandR;
+      grid[t.ovRow - 1][5] = secOvParts.length > 0 ? ('=' + secOvParts.join('&"  ·  "&')) : 'Toàn nhiệm kỳ (chưa tách mục La Mã)';
+      grid[t.ovRow - 1][6] = termRangeLbl;
+
+      // Clear 2-row breathing gap separating each Nhiệm kỳ block
+      addRow([], { type: 'spacer', height: 14 });
+      addRow([], { type: 'spacer', height: 14 });
     });
 
-    var grandC, grandD, grandE;
-    if (subRows.length > 0) {
-      grandC = '=' + subRows.map(function(r) { return 'C' + r; }).join('+');
-      grandD = '=' + subRows.map(function(r) { return 'D' + r; }).join('+');
-      grandE = '=' + subRows.map(function(r) { return 'E' + r; }).join('+');
-    } else if (dataRanges.length > 0) {
-      var dr0 = dataRanges[0];
-      grandC = '=SUM(C' + dr0.start + ':C' + dr0.end + ')';
-      grandD = '=SUM(D' + dr0.start + ':D' + dr0.end + ')';
-      grandE = '=SUM(E' + dr0.start + ':E' + dr0.end + ')';
-    } else {
-      grandC = 0; grandD = 0; grandE = 0;
-    }
+    // Final Bottom All-Terms Grand Total Banner (★ TỔNG CỘNG MỌI THỨ — TOÀN BỘ)
+    addRow([
+      '★  TỔNG CỘNG MỌI THỨ — TOÀN BỘ (' + termList.length + ' NHIỆM KỲ)',
+      '=B' + ovGrandRow + '&" hộp"',
+      '=' + termGrandRows.map(function(r) { return 'C' + r; }).join('+'),
+      '=' + termGrandRows.map(function(r) { return 'D' + r; }).join('+'),
+      '=' + termGrandRows.map(function(r) { return 'E' + r; }).join('+'),
+      termList.map(function(t) { return t.term; }).join('  ·  '),
+      termList.length + ' nhiệm kỳ',
+      overallLatestUpdated
+    ], { type: 'all_grand' });
+  }
 
-    var grandNote = t.hasRomanSections
-      ? (t.sections.length + ' mục La Mã  (' + termRangeLbl + ')')
-      : termRangeLbl;
-    var grandR = addRow([
-      'TỔNG CỘNG — ' + t.term,
-      t.items.length + ' hộp',
-      grandC,
-      grandD,
-      grandE,
-      grandNote,
-      '',
-      t.latestUpdated
-    ], { type: 'term_grand' });
-
-    // Wire live formulas back into the Overview row
-    grid[t.ovRow - 1][1] = t.items.length;
-    grid[t.ovRow - 1][2] = '=C' + grandR;
-    grid[t.ovRow - 1][3] = '=D' + grandR;
-    grid[t.ovRow - 1][4] = '=E' + grandR;
-    grid[t.ovRow - 1][5] = secOvParts.length > 0 ? ('=' + secOvParts.join('&"  ·  "&')) : 'Toàn nhiệm kỳ (chưa tách mục La Mã)';
-    grid[t.ovRow - 1][6] = termRangeLbl;
-
-    addRow([], { type: 'spacer', height: 12 });
-  });
-
-  // Clear previous sheet area cleanly before writing dashboard
+  // Ensure sheet has enough rows, then clear previous area cleanly before writing dashboard
   var clearRows = Math.max(prevMaxR, grid.length + 5);
+  if (sh.getMaxRows() < clearRows) {
+    sh.insertRowsAfter(sh.getMaxRows(), clearRows - sh.getMaxRows());
+  }
   var fullClear = sh.getRange(1, 1, clearRows, Math.min(prevMaxC, 12));
   fullClear.breakApart();
   fullClear.clearContent();
@@ -3400,12 +3503,14 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
   var allRng = sh.getRange(1, 1, totalR, numCols);
   allRng.setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle').setBackground('#FFFFFF').setFontColor('#0F172A');
 
-  // Preserve leading zeros on Col B box numbers BEFORE setValues
-  sh.getRange(detailHdrRow + 1, 2, Math.max(1, totalR - detailHdrRow), 1).setNumberFormat('@');
+  // Preserve leading zeros ('01', '02') on detail box rows ONLY (never on ovGrandRow or all_grand formulas!)
+  if (firstDetailRow > 0 && lastTermGrandRow >= firstDetailRow) {
+    sh.getRange(firstDetailRow, 2, lastTermGrandRow - firstDetailRow + 1, 1).setNumberFormat('@');
+  }
   allRng.setValues(grid);
 
   // Column widths & clean gridless dashboard look
-  var widths = [220, 105, 85, 115, 95, 315, 145, 140];
+  var widths = [235, 108, 85, 118, 95, 325, 145, 140];
   for (var c = 0; c < widths.length; c++) {
     try { sh.setColumnWidth(c + 1, widths[c]); } catch (_) {}
   }
@@ -3415,12 +3520,17 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
   // Apply crisp visual formatting per row role
   styles.forEach(function(st) {
     var r = st.row;
+    var th = st.theme || BOX_TERM_THEMES_[0];
     var rowRng = sh.getRange(r, 1, 1, numCols);
     if (st.type === 'title') {
       rowRng.merge().setBackground('#0F172A').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(13).setHorizontalAlignment('center');
       sh.setRowHeight(r, 38);
     } else if (st.type === 'spacer') {
       sh.setRowHeight(r, st.height || 10);
+    } else if (st.type === 'empty_notice') {
+      rowRng.merge().setBackground('#F8FAFC').setFontColor('#64748B').setFontSize(10).setHorizontalAlignment('center')
+        .setBorder(true, true, true, true, false, false, '#CBD5E1', SpreadsheetApp.BorderStyle.SOLID);
+      sh.setRowHeight(r, 32);
     } else if (st.type === 'kpi_lbl') {
       sh.setRowHeight(r, 22);
       [[1, '#F8FAFC', '#64748B', '#CBD5E1'], [3, '#F8FAFC', '#64748B', '#CBD5E1'], [5, '#EFF6FF', '#1E40AF', '#93C5FD'], [7, '#F8FAFC', '#64748B', '#CBD5E1']].forEach(function(cfg) {
@@ -3443,23 +3553,33 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
       sh.setRowHeight(r, 26);
     } else if (st.type === 'ov_row') {
       rowRng.setBackground('#FFFFFF').setBorder(true, true, true, true, true, false, '#E2E8F0', SpreadsheetApp.BorderStyle.SOLID);
-      sh.getRange(r, 1).setFontWeight('bold').setHorizontalAlignment('left');
+      sh.getRange(r, 1).setFontWeight('bold').setFontColor(th.ovFg).setHorizontalAlignment('left');
       sh.getRange(r, 2, 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0');
       sh.getRange(r, 4).setFontWeight('bold').setFontColor('#1D4ED8').setFontSize(11);
-      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#1E40AF').setFontWeight('bold').setFontSize(9.5);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#334155').setFontWeight('bold').setFontSize(9.5);
       sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#475569').setFontSize(9.5);
       sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#64748B').setFontSize(9);
-      sh.setRowHeight(r, 26);
-    } else if (st.type === 'detail_hdr') {
-      rowRng.setBackground('#1E293B').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10).setHorizontalAlignment('center')
-        .setBorder(true, true, true, true, true, false, '#334155', SpreadsheetApp.BorderStyle.SOLID);
-      sh.setRowHeight(r, 30);
+      sh.setRowHeight(r, 27);
+    } else if (st.type === 'ov_grand') {
+      rowRng.setBackground('#0F172A').setFontWeight('bold').setFontColor('#FFFFFF').setFontSize(10.5)
+        .setBorder(true, true, true, true, true, false, '#0F172A', SpreadsheetApp.BorderStyle.SOLID);
+      sh.getRange(r, 1).setHorizontalAlignment('left');
+      sh.getRange(r, 2, 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0');
+      sh.getRange(r, 4).setFontColor('#93C5FD').setFontSize(12);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#CBD5E1').setFontSize(9.5);
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#E2E8F0').setFontSize(9.5);
+      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#94A3B8').setFontSize(9);
+      sh.setRowHeight(r, 32);
     } else if (st.type === 'term_banner') {
-      rowRng.merge().setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10.5).setHorizontalAlignment('left');
-      sh.setRowHeight(r, 30);
+      rowRng.merge().setBackground(th.banner).setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(11).setHorizontalAlignment('left');
+      sh.setRowHeight(r, 32);
+    } else if (st.type === 'detail_hdr') {
+      rowRng.setBackground(th.hdr).setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(9.5).setHorizontalAlignment('center')
+        .setBorder(true, true, true, true, true, false, '#334155', SpreadsheetApp.BorderStyle.SOLID);
+      sh.setRowHeight(r, 28);
     } else if (st.type === 'sec_banner') {
-      rowRng.merge().setBackground('#DBEAFE').setFontColor('#1E40AF').setFontWeight('bold').setFontSize(10).setHorizontalAlignment('left')
-        .setBorder(true, true, true, true, false, false, '#93C5FD', SpreadsheetApp.BorderStyle.SOLID);
+      rowRng.merge().setBackground(th.secBg).setFontColor(th.secFg).setFontWeight('bold').setFontSize(10).setHorizontalAlignment('left')
+        .setBorder(true, true, true, true, false, false, th.secBd, SpreadsheetApp.BorderStyle.SOLID);
       sh.setRowHeight(r, 26);
     } else if (st.type === 'data') {
       var bg = st.alt ? '#F8FAFC' : '#FFFFFF';
@@ -3469,36 +3589,47 @@ function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
       sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
       sh.getRange(r, 4).setFontWeight('bold').setFontColor('#0F172A');
       sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#334155').setFontSize(9.5).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#1E40AF').setFontSize(9.5);
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor(th.secFg).setFontSize(9.5);
       sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#64748B').setFontSize(9);
       sh.setRowHeight(r, 23);
     } else if (st.type === 'sec_sub') {
-      rowRng.setBackground('#EFF6FF').setFontWeight('bold').setFontColor('#1E3A8A')
-        .setBorder(true, true, true, true, true, false, '#93C5FD', SpreadsheetApp.BorderStyle.SOLID);
+      rowRng.setBackground(th.subBg).setFontWeight('bold').setFontColor(th.subFg)
+        .setBorder(true, true, true, true, true, false, th.secBd, SpreadsheetApp.BorderStyle.SOLID);
       sh.getRange(r, 1).setHorizontalAlignment('left');
       sh.getRange(r, 2).setHorizontalAlignment('center');
       sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
-      sh.getRange(r, 4).setFontColor('#1D4ED8').setFontSize(11);
+      sh.getRange(r, 4).setFontColor(th.secFg).setFontSize(11);
       sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#475569').setFontSize(9.5);
-      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#1E40AF');
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor(th.secFg);
       sh.setRowHeight(r, 27);
     } else if (st.type === 'term_grand') {
-      rowRng.setBackground('#0F172A').setFontWeight('bold').setFontColor('#FFFFFF').setFontSize(10.5)
-        .setBorder(true, true, true, true, true, false, '#0F172A', SpreadsheetApp.BorderStyle.SOLID);
+      rowRng.setBackground(th.grandBg).setFontWeight('bold').setFontColor('#FFFFFF').setFontSize(10.5)
+        .setBorder(true, true, true, true, true, false, th.grandBg, SpreadsheetApp.BorderStyle.SOLID);
       sh.getRange(r, 1).setHorizontalAlignment('left');
       sh.getRange(r, 2).setHorizontalAlignment('center');
       sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
-      sh.getRange(r, 4).setFontColor('#93C5FD').setFontSize(11.5);
-      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#CBD5E1').setFontSize(9.5);
-      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#94A3B8').setFontSize(9);
+      sh.getRange(r, 4).setFontColor(th.grandAcc).setFontSize(11.5);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#E2E8F0').setFontSize(9.5);
+      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#CBD5E1').setFontSize(9);
       sh.setRowHeight(r, 30);
+    } else if (st.type === 'all_grand') {
+      rowRng.setBackground('#0F172A').setFontWeight('bold').setFontColor('#FFFFFF').setFontSize(11)
+        .setBorder(true, true, true, true, true, false, '#0F172A', SpreadsheetApp.BorderStyle.SOLID);
+      sh.getRange(r, 1).setHorizontalAlignment('left');
+      sh.getRange(r, 2).setHorizontalAlignment('center').setFontColor('#E2E8F0');
+      sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
+      sh.getRange(r, 4).setFontColor('#93C5FD').setFontSize(12.5);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#CBD5E1').setFontSize(9.5);
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#E2E8F0').setFontSize(9.5);
+      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#94A3B8').setFontSize(9);
+      sh.setRowHeight(r, 34);
     }
   });
 }
 
 function handleUpsertBoxSummary(body) {
   var b = body || {};
-  var term = String(b.term || '').trim();
+  var term = normalizeTermDisplay_(b.term || '');
   var termNorm = term.toUpperCase();
   var source = String(b.source || 'Mục lục HS').trim() || 'Mục lục HS';
   var replaceTerm = Boolean(b.replace_term);
@@ -3520,11 +3651,11 @@ function handleUpsertBoxSummary(body) {
     var rowMap = parsed.rowMap;
     var sectionTitles = parsed.sectionTitles;
 
-    // Register incoming full Roman section titles (e.g. "I. TÀI LIỆU ĐẠI HỘI...")
+    // Register incoming full Roman section titles ONLY under this termNorm
     for (var s = 0; s < sectionsMeta.length; s++) {
       var sm = sectionsMeta[s] || {};
       var rm = String(sm.roman || '').trim().toUpperCase();
-      var fullT = String(sm.title || '').trim();
+      var fullT = normalizeTermDisplay_(sm.title || '');
       if (rm && fullT) sectionTitles[termNorm + '||Mục ' + rm] = fullT;
     }
 
@@ -3555,6 +3686,7 @@ function handleUpsertBoxSummary(body) {
       };
     }
 
+    // replaceTerm ONLY removes stale boxes of THIS termNorm — other terms are 100% untouched!
     if (replaceTerm) {
       var allKeys = Object.keys(rowMap);
       for (var d = 0; d < allKeys.length; d++) {
@@ -3568,13 +3700,74 @@ function handleUpsertBoxSummary(body) {
 
     renderBoxSummaryDashboard_(sh, rowMap, sectionTitles);
 
+    var distinctTerms = {};
+    Object.keys(rowMap).forEach(function(rk) {
+      var tPart = rk.split('||')[0];
+      if (tPart) distinctTerms[tPart] = true;
+    });
+
     return {
       ok: true,
       sheet_name: BOX_SUMMARY_SHEET_NAME,
+      term: term,
       updated_count: updatedCount,
       inserted_count: insertedCount,
       deleted_count: deletedCount,
-      total_rows: Object.keys(rowMap).length
+      total_rows: Object.keys(rowMap).length,
+      terms_count: Object.keys(distinctTerms).length
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteBoxSummaryTerm(body) {
+  var b = body || {};
+  var term = normalizeTermDisplay_(b.term || '');
+  var termNorm = term.toUpperCase();
+  if (!termNorm) return { ok: false, error: 'Thiếu tên Nhiệm kỳ cần xóa' };
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName(BOX_SUMMARY_SHEET_NAME);
+    if (!sh || sh.getLastRow() <= 1) {
+      return { ok: true, sheet_name: BOX_SUMMARY_SHEET_NAME, term: term, deleted_count: 0, total_rows: 0, terms_count: 0 };
+    }
+
+    var parsed = readExistingBoxSummaryData_(sh);
+    var rowMap = parsed.rowMap;
+    var sectionTitles = parsed.sectionTitles;
+    var deletedCount = 0;
+
+    Object.keys(rowMap).forEach(function(ek) {
+      if (ek.indexOf(termNorm + '||') === 0) {
+        delete rowMap[ek];
+        deletedCount++;
+      }
+    });
+    Object.keys(sectionTitles).forEach(function(sk) {
+      if (sk.indexOf(termNorm + '||') === 0) {
+        delete sectionTitles[sk];
+      }
+    });
+
+    renderBoxSummaryDashboard_(sh, rowMap, sectionTitles);
+
+    var distinctTerms = {};
+    Object.keys(rowMap).forEach(function(rk) {
+      var tPart = rk.split('||')[0];
+      if (tPart) distinctTerms[tPart] = true;
+    });
+
+    return {
+      ok: true,
+      sheet_name: BOX_SUMMARY_SHEET_NAME,
+      term: term,
+      deleted_count: deletedCount,
+      total_rows: Object.keys(rowMap).length,
+      terms_count: Object.keys(distinctTerms).length
     };
   } finally {
     lock.releaseLock();

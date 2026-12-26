@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Khuôn Nhập Liệu Hồ Sơ</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h10l4 4v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='%23fff'/%3E%3Cpath d='M12 15h8M12 19h8M12 23h5' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=20261226z" />
+  <link rel="stylesheet" href="/static/style.css?v=20261226za" />
 </head>
 <body spellcheck="false">
   <!-- TIER 1: CLEAN NAVIGATION & EXPORT BAR -->
@@ -1268,7 +1268,7 @@
                 <button type="button" class="gs-guide-tab" data-guide-tab="update">🔄 Cập nhật code mới (Giữ nguyên link)</button>
               </div>
               <div class="gs-guide-copy-wrap">
-                <button type="button" class="btn btn-primary btn-xs" id="btnCopyGasCode">📋 Copy mã Google Apps Script (v3.18)</button>
+                <button type="button" class="btn btn-primary btn-xs" id="btnCopyGasCode">📋 Copy mã Google Apps Script (v3.19)</button>
                 <span id="gasCopyMsg" class="gs-copy-msg"></span>
               </div>
             </div>
@@ -1320,7 +1320,7 @@
                   <div class="gs-step-content">
                     <div class="gs-step-title">Dán mã mới vào <code>Mã.gs</code> và Lưu</div>
                     <div class="gs-step-desc">
-                      Bấm nút <b>📋 Copy mã Google Apps Script (v3.18)</b> ở trên → sang tab Apps Script bấm vào <code>Mã.gs</code> → <code>Ctrl+A</code> xóa hết code cũ → <code>Ctrl+V</code> dán vào → bấm <b>💾 Lưu (<code>Ctrl+S</code>)</b>.
+                      Bấm nút <b>📋 Copy mã Google Apps Script (v3.19)</b> ở trên → sang tab Apps Script bấm vào <code>Mã.gs</code> → <code>Ctrl+A</code> xóa hết code cũ → <code>Ctrl+V</code> dán vào → bấm <b>💾 Lưu (<code>Ctrl+S</code>)</b>.
                     </div>
                   </div>
                 </div>
@@ -1410,7 +1410,7 @@
                   <div class="gs-step-content">
                     <div class="gs-step-title">Copy &amp; Dán đè code mới vào <code>Mã.gs</code></div>
                     <div class="gs-step-desc">
-                      Bấm <b>📋 Copy mã Google Apps Script (v3.18)</b> → mở <b>Tiện ích → Apps Script</b> → bấm vào <code>Mã.gs</code> → <code>Ctrl+A</code> → <code>Ctrl+V</code> → bấm <b>💾 Lưu (<code>Ctrl+S</code>)</b>.
+                      Bấm <b>📋 Copy mã Google Apps Script (v3.19)</b> → mở <b>Tiện ích → Apps Script</b> → bấm vào <code>Mã.gs</code> → <code>Ctrl+A</code> → <code>Ctrl+V</code> → bấm <b>💾 Lưu (<code>Ctrl+S</code>)</b>.
                     </div>
                   </div>
                 </div>
@@ -2068,9 +2068,9 @@
       </div>
 
       <div class="box-sum-footer">
-        <label class="box-sum-chk">
+        <label class="box-sum-chk" title="Chỉ xóa những số hộp cũ dư thừa thuộc đúng nhiệm kỳ đang mở, giữ nguyên 100% các nhiệm kỳ khác">
           <input type="checkbox" id="chkBoxReplaceTerm" />
-          <span>Ghi đè sạch nhiệm kỳ này trên Sheet</span>
+          <span>Chỉ dọn hộp thừa của đúng nhiệm kỳ này (không đụng nhiệm kỳ khác)</span>
         </label>
         <div class="box-sum-actions">
           <button type="button" class="btn btn-sm btn-outline" id="btnCopyBoxSummary">Copy bảng</button>
@@ -2081,8 +2081,11 @@
 
       <div id="boxSumStatus" class="box-sum-status hidden"></div>
       <div id="boxSumHistoryWrap" class="box-sum-history hidden">
-        <div class="box-sum-history-title">Dữ liệu đã lưu trên tab <code>TONG_KET_HOP</code></div>
-        <div class="box-sum-table-wrap" style="max-height:190px">
+        <div class="box-sum-history-head">
+          <div class="box-sum-history-title">Dữ liệu đã lưu trên tab <code>TONG_KET_HOP</code> (tách theo từng Nhiệm kỳ)</div>
+          <div id="boxSumHistoryKpi" class="box-sum-hist-kpi"></div>
+        </div>
+        <div class="box-sum-table-wrap" style="max-height:280px">
           <table class="box-sum-table box-sum-history-table">
             <thead>
               <tr>
@@ -2097,6 +2100,7 @@
               </tr>
             </thead>
             <tbody id="boxSumHistoryBody"></tbody>
+            <tfoot id="boxSumHistoryFoot"></tfoot>
           </table>
         </div>
       </div>
@@ -2104,6 +2108,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261226z"></script>
+  <script src="/static/app.js?v=20261226za"></script>
 </body>
 </html>
