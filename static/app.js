@@ -9555,6 +9555,41 @@ function bpSanitizeFilenamePart(s) {
     .replace(/^_+|_+$/g, '') || 'ALL';
 }
 
+let _bpColorFilter = 'all';
+
+function renderBatchPrintColorBar() {
+  const bar = document.getElementById('bpColorBar');
+  if (!bar) return;
+  const eligible = (gsState.sheets || []).filter(sh => {
+    const nm = String(sh.name || '').trim();
+    return nm && !nm.startsWith('_META') && !nm.startsWith('__') && nm.toUpperCase() !== 'KHUÔN MẪU';
+  });
+  const counts = new Map();
+  let noColorCnt = 0;
+  eligible.forEach(s => {
+    const hex = gsNormHex(s.tab_color);
+    if (hex) counts.set(hex, (counts.get(hex) || 0) + 1);
+    else noColorCnt++;
+  });
+  if (!counts.size) {
+    _bpColorFilter = 'all';
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  if (_bpColorFilter === 'none' && noColorCnt === 0) _bpColorFilter = 'all';
+  else if (_bpColorFilter !== 'all' && _bpColorFilter !== 'none' && !counts.has(_bpColorFilter)) _bpColorFilter = 'all';
+  bar.classList.remove('hidden');
+  let html = `<button type="button" class="ds-color-pill${_bpColorFilter === 'all' ? ' active' : ''}" data-color="all">Tất cả (${eligible.length})</button>`;
+  [...counts.entries()].sort((a, b) => b[1] - a[1]).forEach(([hex, cnt]) => {
+    html += `<button type="button" class="ds-color-pill${_bpColorFilter === hex ? ' active' : ''}" data-color="${hex}" title="Lọc Tab màu ${hex}"><span class="ds-c-dot" style="background:${hex}"></span>${cnt}</button>`;
+  });
+  if (noColorCnt > 0) {
+    html += `<button type="button" class="ds-color-pill${_bpColorFilter === 'none' ? ' active' : ''}" data-color="none">Không màu (${noColorCnt})</button>`;
+  }
+  bar.innerHTML = html;
+}
+
 function getBatchPrintFilteredTabs() {
   const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
   const catVal = document.getElementById('selBatchPrintCat')?.value || 'ALL';
@@ -9566,6 +9601,9 @@ function getBatchPrintFilteredTabs() {
   const list = (gsState.sheets || []).filter(sh => {
     const nm = String(sh.name || '').trim();
     if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+    const hex = gsNormHex(sh.tab_color);
+    if (_bpColorFilter === 'none' && hex) return false;
+    if (_bpColorFilter !== 'all' && _bpColorFilter !== 'none' && hex !== _bpColorFilter) return false;
     if (greenOnly && !isGreenTabHex(sh.tab_color)) return false;
     if (tm) {
       const hint = matchTabTermHint(nm, tStart, tEnd);
@@ -9582,6 +9620,7 @@ function getBatchPrintFilteredTabs() {
 }
 
 function renderBatchPrintTabList() {
+  renderBatchPrintColorBar();
   const listEl = document.getElementById('batchPrintTabList');
   const badge = document.getElementById('batchPrintCountBadge');
   const hintEl = document.getElementById('batchPrintStatusHint');
@@ -9625,6 +9664,7 @@ function openBatchPrintMlvbModal() {
   }
   bpSetBuildProgress(false);
   bpState.layoutDirty = false;
+  _bpColorFilter = 'all';
   bpSetStep(1);
   bpSyncPageSetupUI();
   renderBatchPrintTabList();
@@ -10319,7 +10359,18 @@ async function executeBatchPrintMlvbBrowserFallback() {
 document.getElementById('btnBatchPrintMlvb')?.addEventListener('click', openBatchPrintMlvbModal);
 document.getElementById('selBatchPrintTerm')?.addEventListener('change', renderBatchPrintTabList);
 document.getElementById('selBatchPrintCat')?.addEventListener('change', renderBatchPrintTabList);
-document.getElementById('chkBatchPrintGreenOnly')?.addEventListener('change', renderBatchPrintTabList);
+document.getElementById('bpColorBar')?.addEventListener('click', (e) => {
+  const pill = e.target.closest('.ds-color-pill');
+  if (!pill) return;
+  _bpColorFilter = pill.dataset.color || 'all';
+  const chkGreen = document.getElementById('chkBatchPrintGreenOnly');
+  if (chkGreen) chkGreen.checked = false;
+  renderBatchPrintTabList();
+});
+document.getElementById('chkBatchPrintGreenOnly')?.addEventListener('change', (e) => {
+  if (e.target?.checked) _bpColorFilter = 'all';
+  renderBatchPrintTabList();
+});
 document.getElementById('btnBatchPrintCheckAll')?.addEventListener('click', () => {
   document.querySelectorAll('#batchPrintTabList .bp-tab-chk').forEach(c => { c.checked = true; });
   document.getElementById('batchPrintTabList')?.querySelector('.bp-tab-chk')?.dispatchEvent(new Event('change'));
