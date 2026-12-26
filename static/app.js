@@ -5520,19 +5520,122 @@ function detectBangkeTermFromTitle() {
   return null;
 }
 
+const OFFICIAL_TERM_BOUNDS = {
+  '1995-2000': { start: new Date(1990, 0, 1).getTime(),  end: new Date(2000, 6, 18, 23, 59, 59).getTime() }, // trước 19/07/2000
+  '2000-2005': { start: new Date(2000, 6, 19).getTime(), end: new Date(2005, 9, 18, 23, 59, 59).getTime() }, // 19/07/2000 - 18/10/2005
+  '2005-2010': { start: new Date(2005, 9, 19).getTime(), end: new Date(2010, 7, 20, 23, 59, 59).getTime() }, // 19/10/2005 - 20/08/2010
+  '2010-2015': { start: new Date(2010, 7, 21).getTime(), end: new Date(2015, 7, 5, 23, 59, 59).getTime() },  // 21/08/2010 - 05/08/2015
+  '2015-2020': { start: new Date(2015, 7, 6).getTime(),  end: new Date(2020, 7, 3, 23, 59, 59).getTime() },  // 06/08/2015 - 03/08/2020
+  '2020-2025': { start: new Date(2020, 7, 4).getTime(),  end: new Date(2025, 11, 31, 23, 59, 59).getTime() }, // từ 04/08/2020 đến 2025
+  '2025-2030': { start: new Date(2026, 0, 1).getTime(),  end: new Date(2030, 11, 31, 23, 59, 59).getTime() },
+};
+
+function classifyExactTermByTimestamp(ts) {
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  for (const [k, b] of Object.entries(OFFICIAL_TERM_BOUNDS)) {
+    if (ts >= b.start && ts <= b.end) return k;
+  }
+  return '';
+}
+
+function extractTabExplicitDatesTs(tabName) {
+  const s = String(tabName || '').normalize('NFC').toUpperCase();
+  const pts = [];
+  const expandY = (yStr) => {
+    const n = parseInt(yStr, 10);
+    if (yStr.length === 4) return n;
+    return n >= 90 ? 1900 + n : 2000 + n;
+  };
+  let m;
+  // 1. Full dates: dd/mm/yyyy, dd/mm/yy, dd-mm-yyyy
+  const dmyRe = /\b(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*((?:19|20)\d{2}|\d{2})\b/g;
+  while ((m = dmyRe.exec(s)) !== null) {
+    const d = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const y = expandY(m[3]);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 1990 && y <= 2035) {
+      pts.push(new Date(y, mo - 1, d, 12, 0, 0).getTime());
+    }
+  }
+  // 2. Vietnamese prose full dates: "NGÀY 21 THÁNG 4/2010" or "25 THÁNG 01 NĂM 2010"
+  const viDmyRe = /(\d{1,2})\s+THÁNG\s+(\d{1,2})(?:\s+NĂM\s+|\s*[/.\-]\s*)((?:19|20)\d{2})\b/g;
+  while ((m = viDmyRe.exec(s)) !== null) {
+    const d = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const y = parseInt(m[3], 10);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 1990 && y <= 2035) {
+      pts.push(new Date(y, mo - 1, d, 12, 0, 0).getTime());
+    }
+  }
+  // 3. Month/year: T08/2020, T8/20, 08/2020, THÁNG 8/2020, THÁNG 8 NĂM 2020 (excluding dd/mm/yyyy already captured)
+  const masked = s.replace(dmyRe, ' ').replace(viDmyRe, ' ');
+  const myRe = /(?:THÁNG\s+|T\s*|\b)(\d{1,2})(?:\s+NĂM\s+|\s*[/._]\s*)((?:19|20)\d{2}|\d{2})\b/g;
+  while ((m = myRe.exec(masked)) !== null) {
+    const mo = parseInt(m[1], 10);
+    const y = expandY(m[2]);
+    if (mo >= 1 && mo <= 12 && y >= 1990 && y <= 2035) {
+      // Mid-month (day 15) cleanly places T7/2020 in 2015-2020 and T8/2020 in 2020-2025
+      pts.push(new Date(y, mo - 1, 15, 12, 0, 0).getTime());
+    }
+  }
+  return pts;
+}
+
 function matchTabTermHint(tabName, targetStart, targetEnd) {
   const s = String(tabName || '').normalize('NFC').toUpperCase();
   if (!s || s === 'KHUÔN MẪU' || s.startsWith('_META') || s.startsWith('__')) return 'no';
+  const targetKey = `${targetStart}-${targetEnd}`;
 
+  // 1. Trọn bộ Đại hội (luôn thuộc đúng nhiệm kỳ của khóa Đại hội đó)
+  if (/^\s*(?:[1-9]|1[0-8])\s*\.\s*(?:VĂN BẢN|QUYẾT ĐỊNH|TÀI LIỆU|BCTT|BCCT|NHÂN SỰ|DỰ THẢO|TL KỲ HỌP|QĐ TRIỆU TẬP|ĐỀ ÁN|NGHỊ QUYẾT|PHỤC VỤ|TL LƯU)/.test(s)
+      || /\b(?:ĐẠI HỘI|ĐH|KHÓA|KHOÁ|LẦN THỨ)\s*V\b/.test(s)) {
+    return targetKey === '2020-2025' ? 'yes' : 'no';
+  }
+  if (/\b(?:ĐẠI HỘI|ĐH|KHÓA|KHOÁ|LẦN THỨ)\s*IV\b/.test(s) || /^ĐẠI HỘI IV/.test(s)) {
+    return targetKey === '2015-2020' ? 'yes' : 'no';
+  }
+  if (/\b(?:ĐẠI HỘI|ĐH|KHÓA|KHOÁ|LẦN THỨ)\s*III\b/.test(s) || /^ĐẠI HỘI III/.test(s)) {
+    return targetKey === '2010-2015' ? 'yes' : 'no';
+  }
+  if (/\b(?:ĐẠI HỘI|ĐH|KHÓA|KHOÁ|LẦN THỨ)\s*II\b/.test(s) || /^ĐẠI HỘI II/.test(s) || /^ĐẠI HÔI II/.test(s)) {
+    return targetKey === '2005-2010' ? 'yes' : 'no';
+  }
+  if (/\b(?:ĐẠI HỘI|ĐH|KHÓA|KHOÁ|LẦN THỨ)\s*I\b/.test(s) || /^ĐẠI HỘI I\b/.test(s)) {
+    return targetKey === '2000-2005' ? 'yes' : 'no';
+  }
+
+  // 2. Ngày/tháng cụ thể trong tên Tab -> phân định CHÍNH XÁC theo mốc ngày Đại hội (tránh lọt chỗ giao thoa năm!)
+  const datePts = extractTabExplicitDatesTs(s);
+  if (datePts.length) {
+    const minTs = Math.min(...datePts);
+    const maxTs = Math.max(...datePts);
+    const midTs = Math.round((minTs + maxTs) / 2);
+    const detectedTerm = classifyExactTermByTimestamp(midTs);
+    if (detectedTerm) {
+      return detectedTerm === targetKey ? 'yes' : 'no';
+    }
+  }
+
+  // 3. Cached summary min_ts/max_ts từ Google Sheets (nếu đã quét cache)
+  if (typeof gsTabSummaryCache !== 'undefined' && typeof gsSummaryCacheKey === 'function') {
+    const cache = gsTabSummaryCache.get(gsSummaryCacheKey(tabName));
+    if (cache && Number(cache.min_ts) > 0) {
+      const cMin = Number(cache.min_ts);
+      const cMax = Number(cache.max_ts) > 0 ? Number(cache.max_ts) : cMin;
+      const detected = classifyExactTermByTimestamp(Math.round((cMin + cMax) / 2));
+      if (detected) return detected === targetKey ? 'yes' : 'no';
+    }
+  }
+
+  // 4. Nhãn [NK xx-yy] hoặc khoảng nhiệm kỳ 4 chữ số (1995-2000, 2015-2020, 2020-2025...)
   const shortTarget = `${String(targetStart).slice(-2)}-${String(targetEnd).slice(-2)}`;
-  const nkMatch = s.match(/\[NK\s*(\d{2}\s*[-–\u2011]\s*\d{2})\]/);
+  const nkMatch = s.match(/\[?NK\s*(\d{2}\s*[-–\u2011]\s*\d{2})\]?/);
   if (nkMatch) {
     const nkNorm = nkMatch[1].replace(/\s+/g, '').replace(/[–\u2011]/g, '-');
     return nkNorm === shortTarget ? 'yes' : 'no';
   }
 
-  // Explicit term range in name (e.g. 2020 - 2025, 2021 - 2025, 2021 - 2024, 15-20)
-  const rangeRe = /\b(20\d{2})\s*[-–\u2011]\s*(20\d{2})\b/g;
+  const rangeRe = /\b((?:19|20)\d{2})\s*[-–\u2011]\s*((?:19|20)\d{2})\b/g;
   let rm;
   const ranges = [];
   while ((rm = rangeRe.exec(s)) !== null) {
@@ -5540,31 +5643,26 @@ function matchTabTermHint(tabName, targetStart, targetEnd) {
   }
   if (ranges.length) {
     const [rStart, rEnd] = ranges[0];
-    if (rStart >= targetStart && rEnd <= targetEnd && !(rStart === targetStart - 5 && rEnd === targetStart)) {
-      // e.g. 2021-2025 or 2020-2025 -> yes for 2020-2025; 2015-2020 -> no for 2020-2025
-      if (rStart === targetStart && rEnd === targetEnd) return 'yes';
-      if (rStart > targetStart && rEnd <= targetEnd) return 'yes';
-    }
+    if (rStart === targetStart && rEnd === targetEnd) return 'yes';
+    if (rStart > targetStart && rEnd <= targetEnd) return 'yes';
     if (rEnd <= targetStart || rStart >= targetEnd) return 'no';
     return 'maybe';
   }
 
-  // Short term like 10-15, 15-20, 20-25
-  const shortRe = /\b(05|10|15|20)\s*[-–]\s*(10|15|20|25)\b/;
+  const shortRe = /\b(95|00|05|10|15|20)\s*[-–]\s*(00|05|10|15|20|25)\b/;
   const sm = s.match(shortRe);
   if (sm) {
     const foundShort = `${sm[1]}-${sm[2]}`;
     return foundShort === shortTarget ? 'yes' : 'no';
   }
 
-  // Single or multiple 4-digit years in tab name
-  const years = (s.match(/\b20\d{2}\b/g) || []).map(y => parseInt(y, 10));
+  // 5. Fallback chỉ có năm đơn lẻ (không có ngày/tháng)
+  const years = (s.match(/\b(?:19|20)\d{2}\b/g) || []).map(y => parseInt(y, 10));
   if (years.length) {
-    const allInsideStrict = years.every(y => y > targetStart && y <= targetEnd);
+    const allInsideStrict = years.every(y => y > targetStart && y < targetEnd);
     if (allInsideStrict) return 'yes';
     const allOutside = years.every(y => y < targetStart || y > targetEnd);
     if (allOutside) return 'no';
-    // Contains boundary year (e.g. 2020 or 2015) without [NK ...]
     return 'maybe';
   }
 
