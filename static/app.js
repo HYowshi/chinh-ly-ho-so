@@ -10092,13 +10092,183 @@ function bpBuildBrowserTabItems(fetched) {
   return tabItems;
 }
 
+function bpApplyColWidthsLive(widthsPct) {
+  const cols = tableColumns.mlvb;
+  if (!Array.isArray(cols) || !cols.length) return;
+  cols.forEach((c, idx) => {
+    if (Number.isFinite(widthsPct[idx])) {
+      c.width_pct = Math.round(widthsPct[idx] * 10) / 10;
+    }
+  });
+  // Apply to all cached tab clones so printing (chunk or all-in-one) uses the exact tuned widths
+  const applyToRoot = (root) => {
+    if (!root) return;
+    root.querySelectorAll('table colgroup').forEach(cg => {
+      const colEls = cg.querySelectorAll('col');
+      cols.forEach((c, idx) => {
+        if (colEls[idx]) colEls[idx].style.width = `${c.width_pct}%`;
+      });
+    });
+    // Also update inline th widths if any
+    root.querySelectorAll('table thead tr:first-child th').forEach((th, idx) => {
+      if (cols[idx] && th.style.width) th.style.width = `${cols[idx].width_pct}%`;
+    });
+  };
+  (bpState.tabItems || []).forEach(item => applyToRoot(item.clone));
+  applyToRoot(document.getElementById('bpPreviewBody'));
+  // Sync back to live MLVB mold header & table
+  try {
+    renderTableHeader('mlvb');
+    applyColumnWidthsToTable('mlvb');
+  } catch (_) {}
+}
+
+function bpRemeasurePreviewPages() {
+  if (!Array.isArray(bpState.tabItems) || !bpState.tabItems.length) return;
+  const isLand = getMoldOrientation('mlvb') === 'landscape';
+  const m = getPageMarginsCm();
+  const p = getPagePaperSize();
+  const pageWmm = isLand ? p.hCm * 10 : p.wCm * 10;
+  const pageHmm = isLand ? p.wCm * 10 : p.hCm * 10;
+  const pxPerMm = 96 / 25.4;
+  const usableWpx = Math.max(200, (pageWmm - (Number(m.left) || 1.4) * 10 - (Number(m.right) || 1.4) * 10) * pxPerMm);
+  const usableHpx = Math.max(250, (pageHmm - (Number(m.top) || 1.5) * 10 - (Number(m.bottom) || 1.5) * 10) * pxPerMm);
+
+  const meas = document.createElement('div');
+  meas.style.cssText = `position:fixed;left:-99999px;top:0;width:${usableWpx}px;visibility:hidden;pointer-events:none;background:#fff;`;
+  document.body.appendChild(meas);
+  let totalPages = 0;
+  try {
+    bpState.tabItems.forEach(item => {
+      meas.innerHTML = '';
+      meas.appendChild(item.clone.cloneNode(true));
+      const h = meas.scrollHeight || usableHpx;
+      item.pageCount = Math.max(1, Math.ceil(h / usableHpx));
+      totalPages += item.pageCount;
+    });
+  } finally {
+    document.body.removeChild(meas);
+  }
+  bpState.totalPages = totalPages;
+  bpRebuildChunks();
+  bpUpdateStep2HeaderUI();
+  // Update page labels inside open preview cards
+  const bodyEl = document.getElementById('bpPreviewBody');
+  if (bodyEl) {
+    bodyEl.querySelectorAll('.bp-preview-page[data-tidx]').forEach(card => {
+      const tIdx = Number(card.dataset.tidx);
+      const item = bpState.tabItems[tIdx];
+      const lbl = card.querySelector('.bp-preview-page-lbl');
+      if (item && lbl) {
+        lbl.textContent = `Hồ sơ #${tIdx + 1}: ${item.name} (~${item.pageCount || 1} trang)`;
+      }
+    });
+  }
+}
+
+let _bpRemeasureTimer = null;
+
+function bpRenderPreviewColTuner() {
+  const wrap = document.getElementById('bpPreviewColTuner');
+  if (!wrap) return;
+  const cols = tableColumns.mlvb || [];
+  if (!cols.length) { wrap.innerHTML = ''; return; }
+  const shortLbl = (c) => String(c.label || c.key).replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  const sumPct = () => Math.round(cols.reduce((s, c) => s + (Number(c.width_pct) || 0), 0) * 10) / 10;
+
+  wrap.innerHTML = `
+    <div class="bp-col-tuner-head">
+      <span class="bp-col-tuner-title">Chỉnh chiều rộng cột (%) — áp dụng trực tiếp khi in:</span>
+      <div class="bp-col-tuner-tools">
+        <span id="bpColSumBadge" class="bp-col-sum-badge">Tổng: ${sumPct().toFixed(1)}%</span>
+        <button type="button" class="btn btn-outline btn-xs" id="btnBpColBalance" title="Tự động cân tổng các cột về đúng 100%">Cân 100%</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btnBpColReset" title="Khôi phục chiều rộng cột mặc định">Mặc định</button>
+      </div>
+    </div>
+    <div class="bp-col-tuner-grid">
+      ${cols.map((c, idx) => `
+        <div class="bp-col-chip">
+          <span class="bp-col-chip-lbl" title="${esc(shortLbl(c))}">${esc(shortLbl(c))}</span>
+          <div class="bp-col-chip-ctrl">
+            <button type="button" class="bp-col-step" data-idx="${idx}" data-delta="-0.5" title="Giảm 0.5%">−</button>
+            <input type="number" class="bp-col-inp" data-idx="${idx}" value="${(Number(c.width_pct) || 8).toFixed(1)}" min="2" max="60" step="0.5" />
+            <button type="button" class="bp-col-step" data-idx="${idx}" data-delta="0.5" title="Tăng 0.5%">+</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  const syncInputsAndApply = (changedIdx, newVal) => {
+    const widths = cols.map(c => Number(c.width_pct) || 8);
+    const clamped = Math.max(2, Math.min(60, Math.round((Number(newVal) || 8) * 10) / 10));
+    const delta = clamped - widths[changedIdx];
+    widths[changedIdx] = clamped;
+    // Auto-absorb delta into 'trich_yeu' column so total stays 100% cleanly
+    const tyIdx = cols.findIndex(c => c.key === 'trich_yeu');
+    if (tyIdx >= 0 && tyIdx !== changedIdx) {
+      const nextTy = Math.round((widths[tyIdx] - delta) * 10) / 10;
+      if (nextTy >= 12 && nextTy <= 60) widths[tyIdx] = nextTy;
+    }
+    bpApplyColWidthsLive(widths);
+    wrap.querySelectorAll('.bp-col-inp').forEach(inp => {
+      const i = Number(inp.dataset.idx);
+      if (document.activeElement !== inp) inp.value = widths[i].toFixed(1);
+    });
+    const sumEl = document.getElementById('bpColSumBadge');
+    const tot = Math.round(widths.reduce((a, b) => a + b, 0) * 10) / 10;
+    if (sumEl) {
+      sumEl.textContent = `Tổng: ${tot.toFixed(1)}%`;
+      sumEl.classList.toggle('is-warn', Math.abs(tot - 100) > 0.2);
+    }
+    clearTimeout(_bpRemeasureTimer);
+    _bpRemeasureTimer = setTimeout(bpRemeasurePreviewPages, 250);
+  };
+
+  wrap.querySelectorAll('.bp-col-inp').forEach(inp => {
+    inp.addEventListener('input', () => syncInputsAndApply(Number(inp.dataset.idx), inp.value));
+    inp.addEventListener('change', () => syncInputsAndApply(Number(inp.dataset.idx), inp.value));
+  });
+  wrap.querySelectorAll('.bp-col-step').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.idx);
+      const d = Number(btn.dataset.delta);
+      const cur = Number(cols[i]?.width_pct) || 8;
+      syncInputsAndApply(i, cur + d);
+      const inp = wrap.querySelector(`.bp-col-inp[data-idx="${i}"]`);
+      if (inp) inp.value = (Number(cols[i].width_pct) || 8).toFixed(1);
+    });
+  });
+  document.getElementById('btnBpColBalance')?.addEventListener('click', () => {
+    const tot = cols.reduce((s, c) => s + (Number(c.width_pct) || 0), 0);
+    if (tot <= 0) return;
+    const scaled = cols.map(c => Math.round(((Number(c.width_pct) || 8) * 100 / tot) * 10) / 10);
+    const diff = Math.round((100 - scaled.reduce((a, b) => a + b, 0)) * 10) / 10;
+    const tyIdx = cols.findIndex(c => c.key === 'trich_yeu');
+    if (tyIdx >= 0) scaled[tyIdx] = Math.round((scaled[tyIdx] + diff) * 10) / 10;
+    bpApplyColWidthsLive(scaled);
+    bpRenderPreviewColTuner();
+    bpRemeasurePreviewPages();
+  });
+  document.getElementById('btnBpColReset')?.addEventListener('click', () => {
+    const defW = (DEFAULT_COLUMNS.mlvb || []).map(c => c.width_pct);
+    if (!defW.length) return;
+    bpApplyColWidthsLive(defW);
+    bpRenderPreviewColTuner();
+    bpRemeasurePreviewPages();
+    toast('Đã khôi phục chiều rộng cột mặc định');
+  });
+}
+
 function bpOpenChunkPreview(chunkIdx) {
-  const c = bpState.chunks[chunkIdx];
-  if (!c) return;
-  const items = Array.isArray(c.tabIndices) && c.tabIndices.length
-    ? c.tabIndices.map(i => bpState.tabItems[i]).filter(Boolean)
-    : bpState.tabItems;
-  if (!items.length) return toast('Không có nội dung tab để xem trước!');
+  const isAll = chunkIdx === -1;
+  const c = isAll ? null : bpState.chunks[chunkIdx];
+  if (!isAll && !c) return;
+  const tabIndices = isAll
+    ? bpState.tabItems.map((_, i) => i)
+    : (Array.isArray(c.tabIndices) && c.tabIndices.length ? c.tabIndices : bpState.tabItems.map((_, i) => i));
+  const items = tabIndices.map(i => ({ idx: i, item: bpState.tabItems[i] })).filter(x => x.item);
+  if (!items.length) return toast('Không có nội dung hồ sơ để xem trước!');
 
   let overlay = document.getElementById('bpChunkPreviewOverlay');
   if (!overlay) {
@@ -10108,12 +10278,13 @@ function bpOpenChunkPreview(chunkIdx) {
     overlay.innerHTML = `
       <div class="bp-preview-shell">
         <div class="bp-preview-head">
-          <div class="bp-preview-title" id="bpPreviewTitle">Xem trước lô in</div>
+          <div class="bp-preview-title" id="bpPreviewTitle">Xem trước &amp; chỉnh chiều rộng cột</div>
           <div class="bp-preview-actions">
-            <button type="button" class="btn btn-primary btn-xs" id="btnBpPreviewPrint">In lô này</button>
+            <button type="button" class="btn btn-primary btn-xs" id="btnBpPreviewPrint">In ngay</button>
             <button type="button" class="btn btn-outline btn-xs" id="btnBpPreviewClose">Đóng</button>
           </div>
         </div>
+        <div class="bp-col-tuner" id="bpPreviewColTuner"></div>
         <div class="bp-preview-body" id="bpPreviewBody"></div>
       </div>
     `;
@@ -10126,29 +10297,36 @@ function bpOpenChunkPreview(chunkIdx) {
     });
   }
 
+  const isLand = getMoldOrientation('mlvb') === 'landscape';
   const titleEl = document.getElementById('bpPreviewTitle');
   const bodyEl = document.getElementById('bpPreviewBody');
   const printBtn = document.getElementById('btnBpPreviewPrint');
   if (titleEl) {
-    titleEl.textContent = `Xem trước Lô ${c.idx + 1}: Trang ${c.from}–${c.to} (${items.length} tab · ~${c.pageCount || (c.to - c.from + 1)} trang)`;
+    titleEl.textContent = isAll
+      ? `Xem trước toàn bộ (${items.length} hồ sơ · ~${bpState.totalPages} trang)`
+      : `Xem trước Lô ${c.idx + 1}: Trang ${c.printedFrom || c.from}–${c.printedTo || c.to} (${items.length} hồ sơ · ~${c.pageCount || (c.to - c.from + 1)} trang)`;
   }
   if (bodyEl) {
     bodyEl.innerHTML = '';
-    items.forEach((item, i) => {
+    items.forEach(({ idx: tIdx, item }) => {
       const card = document.createElement('div');
-      card.className = 'bp-preview-page';
+      card.className = `bp-preview-page${isLand ? ' is-landscape' : ''}`;
+      card.dataset.tidx = String(tIdx);
       const lbl = document.createElement('div');
       lbl.className = 'bp-preview-page-lbl';
-      lbl.textContent = `Tab ${i + 1}/${items.length}: ${item.name} (~${item.pageCount || 1} trang)`;
+      lbl.textContent = `Hồ sơ #${tIdx + 1}: ${item.name} (~${item.pageCount || 1} trang)`;
       card.appendChild(lbl);
       card.appendChild(item.clone.cloneNode(true));
       bodyEl.appendChild(card);
     });
   }
+  bpRenderPreviewColTuner();
   if (printBtn) {
+    printBtn.textContent = isAll ? 'In tất cả 1 lần' : `In Lô ${c.idx + 1}`;
     printBtn.onclick = () => {
       overlay.classList.add('hidden');
-      bpPrintChunkViaBrowser(chunkIdx);
+      if (isAll) bpPrintAllViaBrowser();
+      else bpPrintChunkViaBrowser(chunkIdx);
     };
   }
   overlay.classList.remove('hidden');
@@ -10392,9 +10570,15 @@ function bpRenderChunkList() {
   };
 
   const btnAllOnce = document.getElementById('btnBpPrintAllOnce');
+  const btnPrevAll = document.getElementById('btnBpPreviewAll');
+  const canBrowserPrint = !bpState.bridgeConnected && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0;
+  if (btnPrevAll) {
+    btnPrevAll.classList.toggle('hidden', !canBrowserPrint);
+    btnPrevAll.disabled = isAnyPrinting;
+    btnPrevAll.onclick = () => bpOpenChunkPreview(-1);
+  }
   if (btnAllOnce) {
-    const canPrintAll = !bpState.bridgeConnected && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0;
-    btnAllOnce.classList.toggle('hidden', !canPrintAll);
+    btnAllOnce.classList.toggle('hidden', !canBrowserPrint);
     btnAllOnce.disabled = isAnyPrinting;
     btnAllOnce.onclick = () => bpPrintAllViaBrowser();
   }

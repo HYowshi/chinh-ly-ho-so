@@ -6511,7 +6511,7 @@ body.col-resizing, body.col-resizing * {
 }
 .bp-preview-shell {
   width: 100%;
-  max-width: 980px;
+  max-width: 1120px;
   height: 100%;
   margin: 0 auto;
   background: #f1f5f9;
@@ -6520,6 +6520,101 @@ body.col-resizing, body.col-resizing * {
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 20px 45px rgba(15, 23, 42, 0.35);
+}
+.bp-col-tuner {
+  background: #f8fafc;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 8px 14px 10px;
+  flex-shrink: 0;
+}
+.bp-col-tuner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.bp-col-tuner-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+}
+.bp-col-tuner-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bp-col-sum-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.bp-col-sum-badge.is-warn {
+  color: #b45309;
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+.bp-col-tuner-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+}
+.bp-col-chip {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bp-col-chip-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bp-col-chip-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.bp-col-step {
+  width: 20px;
+  height: 22px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+}
+.bp-col-step:hover {
+  background: #e2e8f0;
+}
+.bp-col-inp {
+  flex: 1 1 auto;
+  width: 44px;
+  height: 22px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f172a;
+  padding: 0 2px;
+}
+.bp-preview-page.is-landscape {
+  max-width: 1040px;
 }
 .bp-preview-head {
   display: flex;
