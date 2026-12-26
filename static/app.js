@@ -10168,6 +10168,70 @@ function bpRemeasurePreviewPages() {
 
 let _bpRemeasureTimer = null;
 
+function bpAttachPreviewColResizers() {
+  const bodyEl = document.getElementById('bpPreviewBody');
+  const cols = tableColumns.mlvb || [];
+  if (!bodyEl || !cols.length) return;
+
+  bodyEl.querySelectorAll('.bp-preview-page table thead tr:first-child').forEach(tr => {
+    const ths = Array.from(tr.querySelectorAll('th'));
+    ths.forEach((th, idx) => {
+      if (idx >= cols.length - 1) return; // last column has no right neighbor
+      th.style.position = 'relative';
+      if (th.querySelector('.bp-col-resizer')) return;
+      const handle = document.createElement('span');
+      handle.className = 'bp-col-resizer';
+      handle.title = 'Kéo trái/phải để chỉnh chiều rộng cột (đồng bộ tất cả hồ sơ)';
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const tbl = th.closest('table');
+        const tblW = tbl ? tbl.getBoundingClientRect().width : 800;
+        const startX = e.clientX;
+        const startWidths = cols.map(c => Number(c.width_pct) || 8);
+        const wLeft0 = startWidths[idx];
+        const wRight0 = startWidths[idx + 1];
+        const minW = 3.0;
+        handle.classList.add('is-dragging');
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+
+        const onMove = (ev) => {
+          const dxPct = ((ev.clientX - startX) / Math.max(200, tblW)) * 100;
+          const maxGrow = Math.max(0, wRight0 - minW);
+          const maxShrink = Math.max(0, wLeft0 - minW);
+          const clampedDx = Math.max(-maxShrink, Math.min(maxGrow, dxPct));
+          const next = startWidths.slice();
+          next[idx] = Math.round((wLeft0 + clampedDx) * 10) / 10;
+          next[idx + 1] = Math.round((wRight0 - clampedDx) * 10) / 10;
+          bpApplyColWidthsLive(next);
+          // Sync numeric inputs if expanded
+          const tuner = document.getElementById('bpPreviewColTuner');
+          if (tuner) {
+            tuner.querySelectorAll('.bp-col-inp').forEach(inp => {
+              const ci = Number(inp.dataset.idx);
+              if (Number.isFinite(next[ci])) inp.value = next[ci].toFixed(1);
+            });
+          }
+        };
+
+        const onUp = () => {
+          handle.classList.remove('is-dragging');
+          document.body.style.cursor = '';
+          document.body.style.userSelect = '';
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          bpRemeasurePreviewPages();
+        };
+
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+      th.appendChild(handle);
+    });
+  });
+}
+
 function bpRenderPreviewColTuner() {
   const wrap = document.getElementById('bpPreviewColTuner');
   if (!wrap) return;
@@ -10175,17 +10239,19 @@ function bpRenderPreviewColTuner() {
   if (!cols.length) { wrap.innerHTML = ''; return; }
   const shortLbl = (c) => String(c.label || c.key).replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
   const sumPct = () => Math.round(cols.reduce((s, c) => s + (Number(c.width_pct) || 0), 0) * 10) / 10;
+  const wasOpen = wrap.dataset.showNums === '1';
 
   wrap.innerHTML = `
     <div class="bp-col-tuner-head">
-      <span class="bp-col-tuner-title">Chỉnh chiều rộng cột (%) — áp dụng trực tiếp khi in:</span>
+      <span class="bp-col-tuner-title">↔ Kéo trực tiếp viền cột trên bảng bất kỳ bên dưới — tự đồng bộ cho tất cả hồ sơ</span>
       <div class="bp-col-tuner-tools">
         <span id="bpColSumBadge" class="bp-col-sum-badge">Tổng: ${sumPct().toFixed(1)}%</span>
+        <button type="button" class="btn btn-outline btn-xs" id="btnBpColToggleNums">${wasOpen ? 'Ẩn nhập %' : 'Nhập số %'}</button>
         <button type="button" class="btn btn-outline btn-xs" id="btnBpColBalance" title="Tự động cân tổng các cột về đúng 100%">Cân 100%</button>
         <button type="button" class="btn btn-ghost btn-xs" id="btnBpColReset" title="Khôi phục chiều rộng cột mặc định">Mặc định</button>
       </div>
     </div>
-    <div class="bp-col-tuner-grid">
+    <div class="bp-col-tuner-grid${wasOpen ? '' : ' hidden'}" id="bpColTunerGrid">
       ${cols.map((c, idx) => `
         <div class="bp-col-chip">
           <span class="bp-col-chip-lbl" title="${esc(shortLbl(c))}">${esc(shortLbl(c))}</span>
@@ -10198,6 +10264,14 @@ function bpRenderPreviewColTuner() {
       `).join('')}
     </div>
   `;
+
+  document.getElementById('btnBpColToggleNums')?.addEventListener('click', () => {
+    const nextOpen = wrap.dataset.showNums !== '1';
+    wrap.dataset.showNums = nextOpen ? '1' : '0';
+    document.getElementById('bpColTunerGrid')?.classList.toggle('hidden', !nextOpen);
+    const btn = document.getElementById('btnBpColToggleNums');
+    if (btn) btn.textContent = nextOpen ? 'Ẩn nhập %' : 'Nhập số %';
+  });
 
   const syncInputsAndApply = (changedIdx, newVal) => {
     const widths = cols.map(c => Number(c.width_pct) || 8);
@@ -10301,10 +10375,11 @@ function bpOpenChunkPreview(chunkIdx) {
   const titleEl = document.getElementById('bpPreviewTitle');
   const bodyEl = document.getElementById('bpPreviewBody');
   const printBtn = document.getElementById('btnBpPreviewPrint');
+  const sumPg = items.reduce((s, x) => s + Math.max(1, Number(x.item.pageCount) || 1), 0);
   if (titleEl) {
     titleEl.textContent = isAll
-      ? `Xem trước toàn bộ (${items.length} hồ sơ · ~${bpState.totalPages} trang)`
-      : `Xem trước Lô ${c.idx + 1}: Trang ${c.printedFrom || c.from}–${c.printedTo || c.to} (${items.length} hồ sơ · ~${c.pageCount || (c.to - c.from + 1)} trang)`;
+      ? `Xem trước toàn bộ (${items.length} hồ sơ · ~${sumPg} trang)`
+      : `Xem trước Lô ${c.idx + 1}: Trang ${c.printedFrom || c.from}–${c.printedTo || c.to} (${items.length} hồ sơ · ~${sumPg} trang)`;
   }
   if (bodyEl) {
     bodyEl.innerHTML = '';
@@ -10321,6 +10396,7 @@ function bpOpenChunkPreview(chunkIdx) {
     });
   }
   bpRenderPreviewColTuner();
+  bpAttachPreviewColResizers();
   if (printBtn) {
     printBtn.textContent = isAll ? 'In tất cả 1 lần' : `In Lô ${c.idx + 1}`;
     printBtn.onclick = () => {
