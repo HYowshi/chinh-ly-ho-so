@@ -9555,64 +9555,70 @@ function bpSanitizeFilenamePart(s) {
     .replace(/^_+|_+$/g, '') || 'ALL';
 }
 
-let _bpColorFilter = 'all';
+const _bpColorFilters = new Set();
+
+function getBatchPrintBaseTabs() {
+  const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
+  let tStart = 0, tEnd = 9999;
+  const tm = termVal.match(/^(20\d{2}|199\d)-(20\d{2})$/);
+  if (tm) { tStart = parseInt(tm[1], 10); tEnd = parseInt(tm[2], 10); }
+
+  return (gsState.sheets || []).filter(sh => {
+    const nm = String(sh.name || '').trim();
+    if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+    if (tm) {
+      const hint = matchTabTermHint(nm, tStart, tEnd);
+      if (hint === 'no') return false;
+    }
+    return true;
+  });
+}
 
 function renderBatchPrintColorBar() {
   const bar = document.getElementById('bpColorBar');
   if (!bar) return;
-  const eligible = (gsState.sheets || []).filter(sh => {
-    const nm = String(sh.name || '').trim();
-    return nm && !nm.startsWith('_META') && !nm.startsWith('__') && nm.toUpperCase() !== 'KHUÔN MẪU';
-  });
+  const baseTabs = getBatchPrintBaseTabs();
+  const greenOnly = document.getElementById('chkBatchPrintGreenOnly')?.checked ?? false;
   const counts = new Map();
   let noColorCnt = 0;
-  eligible.forEach(s => {
+  baseTabs.forEach(s => {
     const hex = gsNormHex(s.tab_color);
     if (hex) counts.set(hex, (counts.get(hex) || 0) + 1);
     else noColorCnt++;
   });
   if (!counts.size) {
-    _bpColorFilter = 'all';
+    _bpColorFilters.clear();
     bar.classList.add('hidden');
     bar.innerHTML = '';
     return;
   }
-  if (_bpColorFilter === 'none' && noColorCnt === 0) _bpColorFilter = 'all';
-  else if (_bpColorFilter !== 'all' && _bpColorFilter !== 'none' && !counts.has(_bpColorFilter)) _bpColorFilter = 'all';
+  // Prune selected colors that no longer appear under the active term/category filters
+  for (const key of [..._bpColorFilters]) {
+    if (key === 'none' && noColorCnt === 0) _bpColorFilters.delete('none');
+    else if (key !== 'none' && !counts.has(key)) _bpColorFilters.delete(key);
+  }
   bar.classList.remove('hidden');
-  let html = `<button type="button" class="ds-color-pill${_bpColorFilter === 'all' ? ' active' : ''}" data-color="all">Tất cả (${eligible.length})</button>`;
+  const allActive = _bpColorFilters.size === 0 && !greenOnly;
+  let html = `<button type="button" class="ds-color-pill${allActive ? ' active' : ''}" data-color="all" title="Hiện tất cả màu">Tất cả (${baseTabs.length})</button>`;
   [...counts.entries()].sort((a, b) => b[1] - a[1]).forEach(([hex, cnt]) => {
-    html += `<button type="button" class="ds-color-pill${_bpColorFilter === hex ? ' active' : ''}" data-color="${hex}" title="Lọc Tab màu ${hex}"><span class="ds-c-dot" style="background:${hex}"></span>${cnt}</button>`;
+    html += `<button type="button" class="ds-color-pill${_bpColorFilters.has(hex) ? ' active' : ''}" data-color="${hex}" title="Chọn/bỏ chọn màu ${hex} (chọn được nhiều màu)"><span class="ds-c-dot" style="background:${hex}"></span>${cnt}</button>`;
   });
   if (noColorCnt > 0) {
-    html += `<button type="button" class="ds-color-pill${_bpColorFilter === 'none' ? ' active' : ''}" data-color="none">Không màu (${noColorCnt})</button>`;
+    html += `<button type="button" class="ds-color-pill${_bpColorFilters.has('none') ? ' active' : ''}" data-color="none" title="Chọn/bỏ chọn Tab không màu">Không màu (${noColorCnt})</button>`;
   }
   bar.innerHTML = html;
 }
 
 function getBatchPrintFilteredTabs() {
-  const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
-  const catVal = document.getElementById('selBatchPrintCat')?.value || 'ALL';
   const greenOnly = document.getElementById('chkBatchPrintGreenOnly')?.checked ?? true;
-  let tStart = 0, tEnd = 9999;
-  const tm = termVal.match(/^(20\d{2}|199\d)-(20\d{2})$/);
-  if (tm) { tStart = parseInt(tm[1], 10); tEnd = parseInt(tm[2], 10); }
-
-  const list = (gsState.sheets || []).filter(sh => {
-    const nm = String(sh.name || '').trim();
-    if (!nm || nm.startsWith('_META') || nm.startsWith('__') || nm.toUpperCase() === 'KHUÔN MẪU') return false;
+  const list = getBatchPrintBaseTabs().filter(sh => {
     const hex = gsNormHex(sh.tab_color);
-    if (_bpColorFilter === 'none' && hex) return false;
-    if (_bpColorFilter !== 'all' && _bpColorFilter !== 'none' && hex !== _bpColorFilter) return false;
+    if (_bpColorFilters.size > 0) {
+      const matchNone = _bpColorFilters.has('none') && !hex;
+      const matchHex = hex && _bpColorFilters.has(hex);
+      if (!matchNone && !matchHex) return false;
+    }
     if (greenOnly && !isGreenTabHex(sh.tab_color)) return false;
-    if (tm) {
-      const hint = matchTabTermHint(nm, tStart, tEnd);
-      if (hint === 'no') return false;
-    }
-    if (catVal !== 'ALL') {
-      const cat = reorgGetCategory(nm).name;
-      if (cat !== catVal) return false;
-    }
     return true;
   });
   list.sort((a, b) => extractTabSortTs(a.name) - extractTabSortTs(b.name));
@@ -9654,17 +9660,9 @@ function openBatchPrintMlvbModal() {
     openModal('modalGSheets');
     return;
   }
-  const selCat = document.getElementById('selBatchPrintCat');
-  if (selCat && !selCat.options.length) {
-    const opts = [`<option value="ALL">Tất cả chủ đề</option>`]
-      .concat((typeof DEFAULT_REORG_CATEGORIES !== 'undefined' ? DEFAULT_REORG_CATEGORIES : []).map(
-        c => `<option value="${esc(c)}" ${c === 'QUYẾT ĐỊNH' ? 'selected' : ''}>${esc(c)}</option>`
-      ));
-    selCat.innerHTML = opts.join('');
-  }
   bpSetBuildProgress(false);
   bpState.layoutDirty = false;
-  _bpColorFilter = 'all';
+  _bpColorFilters.clear();
   bpSetStep(1);
   bpSyncPageSetupUI();
   renderBatchPrintTabList();
@@ -10210,7 +10208,7 @@ async function executeBatchPrintBuildDocx() {
   const hintEl = document.getElementById('batchPrintStatusHint');
   const startPage = Math.max(1, parseInt(document.getElementById('inpBatchStartPage')?.value || '1', 10) || 1);
   const termVal = document.getElementById('selBatchPrintTerm')?.value || '2020-2025';
-  const catVal = document.getElementById('selBatchPrintCat')?.value || 'ALL';
+  const catVal = 'ALL';
 
   bpState.busy = true;
   const origBtnHtml = btnGo ? btnGo.innerHTML : '';
@@ -10358,17 +10356,23 @@ async function executeBatchPrintMlvbBrowserFallback() {
 
 document.getElementById('btnBatchPrintMlvb')?.addEventListener('click', openBatchPrintMlvbModal);
 document.getElementById('selBatchPrintTerm')?.addEventListener('change', renderBatchPrintTabList);
-document.getElementById('selBatchPrintCat')?.addEventListener('change', renderBatchPrintTabList);
 document.getElementById('bpColorBar')?.addEventListener('click', (e) => {
   const pill = e.target.closest('.ds-color-pill');
   if (!pill) return;
-  _bpColorFilter = pill.dataset.color || 'all';
+  const color = pill.dataset.color || 'all';
+  if (color === 'all') {
+    _bpColorFilters.clear();
+  } else if (_bpColorFilters.has(color)) {
+    _bpColorFilters.delete(color);
+  } else {
+    _bpColorFilters.add(color);
+  }
   const chkGreen = document.getElementById('chkBatchPrintGreenOnly');
   if (chkGreen) chkGreen.checked = false;
   renderBatchPrintTabList();
 });
 document.getElementById('chkBatchPrintGreenOnly')?.addEventListener('change', (e) => {
-  if (e.target?.checked) _bpColorFilter = 'all';
+  if (e.target?.checked) _bpColorFilters.clear();
   renderBatchPrintTabList();
 });
 document.getElementById('btnBatchPrintCheckAll')?.addEventListener('click', () => {
