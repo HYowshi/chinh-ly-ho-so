@@ -9155,6 +9155,8 @@ const bpState = {
   chunks: [],
   fetchedTabs: [],
   tabItems: [],
+  failedTabs: [],
+  docxBuilding: false,
   layoutDirty: false,
 };
 
@@ -9686,28 +9688,60 @@ function bpGetCheckedTabs() {
 
 async function bpFetchSelectedTabsChrono(selected, onProgress) {
   const fetched = [];
-  const fetchOneWithRetry = async (sh) => {
-    for (let attempt = 0; attempt < 2; attempt++) {
+  const failed = [];
+  const total = selected.length;
+  let nextIdx = 0;
+  let doneCount = 0;
+  let retryCount = 0;
+  let maxConcurrency = total >= 4 ? 2 : 1;
+  let activeWorkers = 0;
+
+  const fetchOneSmart = async (sh) => {
+    const delays = [0, 700, 1800];
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (delays[attempt] > 0) {
+        retryCount++;
+        await new Promise(r => setTimeout(r, delays[attempt]));
+      }
       try {
         const d = await gsCallApi({ action: 'load_sheet', sheet_name: sh.name, sheet_id: sh.sheet_id });
-        if (d && d.ok && d.payload) return { sh, data: d };
+        if (d && d.ok && d.payload) return { ok: true, sh, data: d };
+        // Explicit server error: throttle down to 1 worker to avoid GAS queueing
+        maxConcurrency = 1;
       } catch (err) {
-        if (attempt === 1) {
-          console.warn('bpFetchSelectedTabsChrono failed for tab:', sh.name, err);
+        maxConcurrency = 1;
+        if (attempt === delays.length - 1) {
+          console.warn('bpFetchSelectedTabsChrono failed:', sh.name, err);
         }
       }
-      if (attempt === 0) await new Promise(r => setTimeout(r, 600));
     }
-    return { sh, data: null };
+    return { ok: false, sh };
   };
 
-  for (let i = 0; i < selected.length; i += 2) {
-    const slice = selected.slice(i, i + 2);
-    const resArr = await Promise.all(slice.map(fetchOneWithRetry));
-    resArr.forEach(x => { if (x.data && x.data.ok && x.data.payload) fetched.push(x); });
-    const done = Math.min(selected.length, i + 2);
-    if (typeof onProgress === 'function') onProgress(done, selected.length, fetched.length);
-  }
+  await new Promise((resolve) => {
+    const launchNext = () => {
+      if (nextIdx >= total && activeWorkers === 0) {
+        resolve();
+        return;
+      }
+      while (activeWorkers < maxConcurrency && nextIdx < total) {
+        const sh = selected[nextIdx++];
+        activeWorkers++;
+        fetchOneSmart(sh).then((res) => {
+          if (res.ok) fetched.push({ sh: res.sh, data: res.data });
+          else failed.push(res.sh);
+          doneCount++;
+          if (typeof onProgress === 'function') {
+            onProgress(doneCount, total, fetched.length, failed.length, maxConcurrency, retryCount);
+          }
+        }).finally(() => {
+          activeWorkers--;
+          launchNext();
+        });
+      }
+    };
+    launchNext();
+  });
 
   // Sort fetched tabs chronologically ascending by earliest document date inside each tab
   fetched.forEach(item => {
@@ -9721,7 +9755,85 @@ async function bpFetchSelectedTabsChrono(selected, onProgress) {
     item._sortTs = (minTs < Number.MAX_SAFE_INTEGER) ? minTs : extractTabSortTs(item.sh.name);
   });
   fetched.sort((a, b) => a._sortTs - b._sortTs);
-  return fetched;
+  return { fetched, failed };
+}
+
+function bpRenderFailedTabsBanner() {
+  const box = document.getElementById('bpFailedTabsBox');
+  const titleEl = document.getElementById('bpFailedTabsTitle');
+  const listEl = document.getElementById('bpFailedTabsList');
+  if (!box) return;
+  const failed = Array.isArray(bpState.failedTabs) ? bpState.failedTabs : [];
+  if (!failed.length) {
+    box.classList.add('hidden');
+    return;
+  }
+  if (titleEl) titleEl.textContent = `Chưa tải được ${failed.length} tab (đã thử lại 3 lần)`;
+  if (listEl) listEl.textContent = failed.map(s => s.name).join(' · ');
+  box.classList.remove('hidden');
+}
+
+function bpSyncDownloadDocxBtn() {
+  const btn = document.getElementById('btnBpDownloadDocx');
+  if (!btn) return;
+  if (bpState.docxBuilding) {
+    btn.disabled = true;
+    btn.textContent = 'Đang tạo .docx...';
+  } else if (bpState.docxBlob) {
+    btn.disabled = false;
+    btn.textContent = 'Tải .docx';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'Tạo & tải .docx';
+  }
+}
+
+async function bpRetryFailedTabs() {
+  const failed = Array.isArray(bpState.failedTabs) ? [...bpState.failedTabs] : [];
+  if (!failed.length || bpState.busy) return;
+  const btn = document.getElementById('btnBpRetryFailedTabs');
+  const hint = document.getElementById('bpStep2StatusHint');
+  bpState.busy = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang thử lại...'; }
+  try {
+    const res = await bpFetchSelectedTabsChrono(failed, (done, total, okCnt) => {
+      if (hint) hint.textContent = `Đang tải lại tab lỗi ${done}/${total} (thành công ${okCnt})...`;
+    });
+    if (res.fetched.length) {
+      const merged = [...(bpState.fetchedTabs || []), ...res.fetched];
+      merged.sort((a, b) => (a._sortTs || 0) - (b._sortTs || 0));
+      bpState.fetchedTabs = merged;
+      bpState.tabNames = merged.map(x => x.sh.name);
+      bpBuildBrowserTabItems(merged);
+      bpRebuildChunks();
+      bpUpdateStep2HeaderUI();
+      bpStartBackgroundDocxBuild(merged);
+      toast(`Đã tải bổ sung thành công ${res.fetched.length} tab!`);
+    } else {
+      toast('Vẫn chưa tải được tab lỗi. Hãy thử lại sau vài giây.');
+    }
+    bpState.failedTabs = res.failed;
+    bpRenderFailedTabsBanner();
+  } finally {
+    bpState.busy = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Thử lại tab lỗi'; }
+  }
+}
+
+function bpStartBackgroundDocxBuild(fetched) {
+  bpState.docxBlob = null;
+  bpState.docxBuilding = true;
+  bpSyncDownloadDocxBtn();
+  bpRenderDocxFromFetched(fetched, {
+    termVal: bpState.term,
+    catVal: bpState.cat,
+    startPage: bpState.startPage,
+  }).catch((err) => {
+    console.warn('Background docx build failed:', err);
+  }).finally(() => {
+    bpState.docxBuilding = false;
+    bpSyncDownloadDocxBtn();
+  });
 }
 
 function bpBuildBrowserTabItems(fetched) {
@@ -10010,7 +10122,10 @@ function bpRenderChunkList() {
       btnsHtml = `<button type="button" class="btn ${btnCls} btn-xs bp-btn-chunk-run" data-idx="${c.idx}" ${isAnyPrinting ? 'disabled' : ''}>${btnLbl}</button>`;
     }
 
-    return `<div class="bp-chunk-row ${rowCls}">
+    const tabNamesTooltip = (Array.isArray(c.tabNames) && c.tabNames.length)
+      ? c.tabNames.join('\n')
+      : '';
+    return `<div class="bp-chunk-row ${rowCls}" title="${esc(tabNamesTooltip)}">
       <div class="bp-chunk-meta">
         <div class="bp-chunk-label">${esc(mainLabel)}</div>
         <div class="bp-chunk-sub">${esc(subText)}</div>
@@ -10386,35 +10501,29 @@ async function executeBatchPrintBuildDocx() {
   bpSetBuildProgress(true, 5, `Đang tải 0/${selected.length} Tab từ Google Sheets...`);
 
   try {
-    const fetched = await bpFetchSelectedTabsChrono(selected, (done, total, valid) => {
-      const pct = Math.round((done / Math.max(1, total)) * 75);
-      if (btnGo) btnGo.textContent = `Đang tải ${done}/${total} Tab...`;
-      if (hintEl) hintEl.textContent = `Đã tải ${done}/${total} Tab (${valid} hợp lệ)...`;
-      bpSetBuildProgress(true, pct, `Đang tải ${done}/${total} Tab từ Google Sheets (${valid} hợp lệ)...`);
+    const { fetched, failed } = await bpFetchSelectedTabsChrono(selected, (done, total, valid, failCnt, conc, retries) => {
+      const pct = Math.round((done / Math.max(1, total)) * 88);
+      if (btnGo) btnGo.textContent = `Đang tải ${done}/${total}...`;
+      const extra = `${conc} luồng${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`;
+      if (hintEl) hintEl.textContent = `Đã tải ${done}/${total} tab (${extra})`;
+      bpSetBuildProgress(true, pct, `Đang tải ${done}/${total} tab (${extra})`);
     });
 
     if (!fetched.length) {
-      return toast('Không tải được dữ liệu từ các Tab đã chọn!');
+      return toast('Không tải được dữ liệu từ các Tab đã chọn! Vui lòng thử lại.');
     }
 
-    bpSetBuildProgress(true, 80, `Đang dựng bản in & chia lô (${fetched.length} Tab)...`);
+    bpSetBuildProgress(true, 94, `Đang dựng bản in & chia lô (${fetched.length} tab)...`);
     if (btnGo) btnGo.textContent = 'Đang chia lô...';
 
     bpState.term = termVal;
     bpState.cat = catVal;
     bpState.startPage = startPage;
     bpState.fetchedTabs = fetched;
+    bpState.failedTabs = failed;
     bpState.tabNames = fetched.map(x => x.sh.name);
     bpState.bridgeConnected = false;
     bpBuildBrowserTabItems(fetched);
-
-    // Optional: also build combined .docx for download without blocking browser batch printing
-    bpSetBuildProgress(true, 90, 'Đang tạo file Word (.docx) dự phòng để tải...');
-    try {
-      await bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage });
-    } catch (docxErr) {
-      console.warn('Optional docx export failed (browser batch print still ready):', docxErr);
-    }
 
     bpSetBuildProgress(false);
     bpSetStep(2);
@@ -10422,22 +10531,26 @@ async function executeBatchPrintBuildDocx() {
     bpEnforceChunkSizeInput(false);
     bpRebuildChunks();
     bpUpdateStep2HeaderUI();
+    bpRenderFailedTabsBanner();
 
-    const offlineBox = document.getElementById('bpBridgeOfflineBox');
+    // Non-blocking background Word (.docx) build for optional download
+    bpStartBackgroundDocxBuild(fetched);
+
     const onlineBox = document.getElementById('bpBridgeOnlineBox');
     const hint = document.getElementById('bpStep2StatusHint');
-    if (offlineBox) offlineBox.classList.add('hidden');
     if (onlineBox) onlineBox.classList.remove('hidden');
     if (hint) {
-      hint.textContent = `Sẵn sàng in trình duyệt (${bpState.chunks.length} lô · ~${bpState.totalPages} trang). Bấm "In lô này" từng lô y hệt nút In ở app.`;
+      hint.textContent = failed.length
+        ? `Sẵn sàng ${bpState.chunks.length} lô (~${bpState.totalPages} trang). Có ${failed.length} tab lỗi cần thử lại.`
+        : `Sẵn sàng ${bpState.chunks.length} lô (~${bpState.totalPages} trang). Nhấp "In lô này" để in lần lượt.`;
     }
   } catch (err) {
     console.error('executeBatchPrintBuildDocx error:', err);
-    toast('Lỗi tạo bản in Word hàng loạt: ' + (err.message || err));
+    toast('Lỗi tạo bản in chia lô: ' + (err.message || err));
     bpSetBuildProgress(false);
   } finally {
     bpState.busy = false;
-    if (btnGo) { btnGo.disabled = false; btnGo.innerHTML = origBtnHtml || 'Tạo bản in Word &amp; Chia lô'; }
+    if (btnGo) { btnGo.disabled = false; btnGo.innerHTML = origBtnHtml || 'Chia lô &amp; In'; }
     if (btnFallback) btnFallback.disabled = false;
   }
 }
@@ -10579,6 +10692,7 @@ document.getElementById('btnBatchPrintUncheckAll')?.addEventListener('click', ()
 document.getElementById('btnBatchPrintGo')?.addEventListener('click', executeBatchPrintBuildDocx);
 document.getElementById('btnBatchPrintBrowser')?.addEventListener('click', executeBatchPrintMlvbBrowserFallback);
 document.getElementById('btnBpBackStep1')?.addEventListener('click', () => bpSetStep(1));
+document.getElementById('btnBpRetryFailedTabs')?.addEventListener('click', bpRetryFailedTabs);
 document.getElementById('btnBpRetryBridge')?.addEventListener('click', bpInitBridgeAndCount);
 document.getElementById('btnBpDownloadDocx')?.addEventListener('click', () => {
   if (!bpState.docxBlob) return toast('Chưa có file Word tổng để tải!');
