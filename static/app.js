@@ -1384,7 +1384,11 @@ function switchMold(mold) {
   if (btnOpenBoxSummaryToolbar) btnOpenBoxSummaryToolbar.style.display = (mold === 'mlhs') ? 'inline-flex' : 'none';
   if (btnBulkSheet) btnBulkSheet.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
   if (btnSortBkCat) btnSortBkCat.style.display = (mold === 'bangke') ? 'inline-flex' : 'none';
-  if (btnBatchPrint) btnBatchPrint.style.display = (mold === 'mlvb') ? 'inline-flex' : 'none';
+  if (btnBatchPrint) {
+    btnBatchPrint.style.display = (mold === 'mlvb' || mold === 'mlhs') ? 'inline-flex' : 'none';
+    const sp = btnBatchPrint.querySelector('span');
+    if (sp) sp.textContent = mold === 'mlhs' ? 'In Mục lục VB' : 'In theo lô';
+  }
   if (nh2CmpWrap) nh2CmpWrap.style.display = isFramedMold ? 'inline-flex' : 'none';
   if (nh2SizeCtrl) nh2SizeCtrl.style.display = (mold === 'nhanhop2') ? 'inline-flex' : 'none';
   if (isFramedMold && typeof syncCompoundRibbonUI === 'function') syncCompoundRibbonUI(mold);
@@ -9158,6 +9162,9 @@ const bpState = {
   failedTabs: [],
   docxBuilding: false,
   layoutDirty: false,
+  mlhsMode: false,
+  mlhsMatchedTabs: [],
+  mlhsUnmatched: [],
 };
 
 function bpSyncPageSetupUI() {
@@ -9612,7 +9619,138 @@ function renderBatchPrintColorBar() {
   bar.innerHTML = html;
 }
 
+function bpResolveTabsFromMlhs() {
+  const eligible = (gsState.sheets || []).filter(sh => {
+    const nm = String(sh.name || '').trim();
+    return nm && !nm.startsWith('_META') && !nm.startsWith('__') && nm.toUpperCase() !== 'KHUÔN MẪU';
+  });
+
+  const stripTermSuffix = (s) => String(s || '')
+    .replace(/\s*[-–,]?\s*nhi[eệ]m\s*k[yỳ]\s*\d{4}\s*[-–]\s*\d{4}\s*$/i, '')
+    .trim();
+  const stripParens = (s) => String(s || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const exactByName = new Map();
+  const normByName = new Map();
+  const normByStrippedName = new Map();
+  const normBySummaryTitle = new Map();
+
+  eligible.forEach(sh => {
+    const nm = String(sh.name || '').trim();
+    exactByName.set(nm, sh);
+    const nk = normTabMatchKey(nm);
+    if (nk && !normByName.has(nk)) normByName.set(nk, sh);
+    const sk = normTabMatchKey(stripParens(nm));
+    if (sk && !normByStrippedName.has(sk)) normByStrippedName.set(sk, sh);
+    const cache = (typeof gsTabSummaryCache !== 'undefined' && typeof gsSummaryCacheKey === 'function')
+      ? gsTabSummaryCache.get(gsSummaryCacheKey(nm))
+      : null;
+    if (cache && cache.sheet_title) {
+      const tk = normTabMatchKey(cache.sheet_title);
+      if (tk && !normBySummaryTitle.has(tk)) normBySummaryTitle.set(tk, sh);
+      const tsk = normTabMatchKey(stripTermSuffix(cache.sheet_title));
+      if (tsk && !normBySummaryTitle.has(tsk)) normBySummaryTitle.set(tsk, sh);
+    }
+  });
+
+  const matchedTabs = [];
+  const seenNames = new Set();
+  const unmatchedRows = [];
+  let totalRows = 0;
+
+  document.querySelectorAll('#mlhsBody tr:not(.group-row)').forEach(tr => {
+    const soHop = String(tr.querySelector('[data-k="so_hop"]')?.value || '').trim();
+    const soDvbq = String(tr.querySelector('[data-k="so_dvbq"]')?.value || '').trim();
+    const tieuDe = String(tr.querySelector('[data-k="tieu_de"]')?.value || '').trim();
+    const srcTab = String(tr.dataset.srcTab || '').trim();
+    if (!tieuDe && !srcTab) return;
+    totalRows++;
+
+    let hit = null;
+    // a) Exact or normalized match on srcTab vs sh.name
+    if (srcTab) {
+      hit = exactByName.get(srcTab) || normByName.get(normTabMatchKey(srcTab)) || null;
+    }
+    // b) Normalized match on tieu_de (and stripped trailing "nhiệm kỳ YYYY-YYYY")
+    if (!hit && tieuDe) {
+      const tdNorm = normTabMatchKey(tieuDe);
+      const tdStripNorm = normTabMatchKey(stripTermSuffix(tieuDe));
+      hit = normByName.get(tdNorm)
+        || normByName.get(tdStripNorm)
+        || normByStrippedName.get(tdNorm)
+        || normByStrippedName.get(tdStripNorm)
+        || normBySummaryTitle.get(tdNorm)
+        || normBySummaryTitle.get(tdStripNorm)
+        || null;
+    }
+
+    if (hit) {
+      if (!seenNames.has(hit.name)) {
+        seenNames.add(hit.name);
+        matchedTabs.push(hit);
+      }
+    } else {
+      unmatchedRows.push({
+        stt: soDvbq || soHop,
+        title: tieuDe || srcTab,
+      });
+    }
+  });
+
+  return { matchedTabs, unmatchedRows, totalRows };
+}
+
+function bpRenderMlhsUnmatchedBox() {
+  const box = document.getElementById('bpMlhsUnmatchedBox');
+  if (!box) return;
+  if (!bpState.mlhsMode || !bpState.mlhsUnmatched.length) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  const items = bpState.mlhsUnmatched.map(u => {
+    const label = u.stt ? `[${esc(u.stt)}] ${esc(u.title)}` : esc(u.title);
+    return `<div>• ${label}</div>`;
+  }).join('');
+  box.innerHTML = `<div class="bp-failed-head"><span>Có ${bpState.mlhsUnmatched.length} hồ sơ trong Mục lục HS chưa khớp được Tab:</span></div><div class="bp-failed-list">${items}</div>`;
+  box.classList.remove('hidden');
+}
+
+function bpClearMlhsMode() {
+  bpState.mlhsMode = false;
+  bpState.mlhsMatchedTabs = [];
+  bpState.mlhsUnmatched = [];
+  bpRenderMlhsUnmatchedBox();
+}
+
+function bpApplyMlhsMode(showToast = true) {
+  const { matchedTabs, unmatchedRows, totalRows } = bpResolveTabsFromMlhs();
+  if (!totalRows) {
+    bpClearMlhsMode();
+    if (showToast) toast('Mục lục HS hiện chưa có hồ sơ nào!');
+    return false;
+  }
+  bpState.mlhsMode = true;
+  bpState.mlhsMatchedTabs = matchedTabs;
+  bpState.mlhsUnmatched = unmatchedRows;
+  _bpColorFilters.clear();
+  const chkGreen = document.getElementById('chkBatchPrintGreenOnly');
+  if (chkGreen) chkGreen.checked = false;
+  renderBatchPrintTabList();
+  if (showToast) {
+    const msg = unmatchedRows.length
+      ? `Đã khớp ${matchedTabs.length}/${totalRows} hồ sơ từ Mục lục HS (${unmatchedRows.length} chưa khớp)`
+      : `Đã khớp ${matchedTabs.length}/${totalRows} hồ sơ từ Mục lục HS`;
+    toast(msg);
+  }
+  return true;
+}
+
 function getBatchPrintFilteredTabs() {
+  if (bpState.mlhsMode) return bpState.mlhsMatchedTabs.slice();
   const greenOnly = document.getElementById('chkBatchPrintGreenOnly')?.checked ?? true;
   const list = getBatchPrintBaseTabs().filter(sh => {
     const hex = gsNormHex(sh.tab_color);
@@ -9630,6 +9768,7 @@ function getBatchPrintFilteredTabs() {
 
 function renderBatchPrintTabList() {
   renderBatchPrintColorBar();
+  bpRenderMlhsUnmatchedBox();
   const listEl = document.getElementById('batchPrintTabList');
   const badge = document.getElementById('batchPrintCountBadge');
   const hintEl = document.getElementById('batchPrintStatusHint');
@@ -9637,8 +9776,10 @@ function renderBatchPrintTabList() {
   const tabs = getBatchPrintFilteredTabs();
   if (badge) badge.textContent = `${tabs.length} Tab`;
   if (!tabs.length) {
-    listEl.innerHTML = '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Không tìm thấy Tab nào khớp bộ lọc này.</div>';
-    if (hintEl) hintEl.textContent = 'Thử đổi Nhiệm kỳ hoặc Chủ đề khác';
+    listEl.innerHTML = bpState.mlhsMode
+      ? '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Không khớp được Tab nào từ Mục lục HS.</div>'
+      : '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px">Không tìm thấy Tab nào khớp bộ lọc này.</div>';
+    if (hintEl) hintEl.textContent = bpState.mlhsMode ? 'Kiểm tra lại tiêu đề hồ sơ trong Mục lục HS' : 'Thử đổi Nhiệm kỳ hoặc Chủ đề khác';
     return;
   }
   listEl.innerHTML = tabs.map((sh, i) => {
@@ -9651,7 +9792,11 @@ function renderBatchPrintTabList() {
   }).join('');
   const syncCnt = () => {
     const checked = listEl.querySelectorAll('.bp-tab-chk:checked').length;
-    if (hintEl) hintEl.textContent = `Đã chọn ${checked}/${tabs.length} Tab để tạo bản in Word`;
+    if (hintEl) {
+      hintEl.textContent = bpState.mlhsMode
+        ? `Đã chọn ${checked}/${tabs.length} Tab theo đúng thứ tự Mục lục HS`
+        : `Đã chọn ${checked}/${tabs.length} Tab để tạo bản in Word`;
+    }
   };
   listEl.querySelectorAll('.bp-tab-chk').forEach(c => c.addEventListener('change', syncCnt));
   syncCnt();
@@ -9668,7 +9813,11 @@ function openBatchPrintMlvbModal() {
   _bpColorFilters.clear();
   bpSetStep(1);
   bpSyncPageSetupUI();
-  renderBatchPrintTabList();
+  const hasMlhsRows = currentMold === 'mlhs' && bpApplyMlhsMode(false);
+  if (!hasMlhsRows) {
+    bpClearMlhsMode();
+    renderBatchPrintTabList();
+  }
   openModal('modalBatchPrintMlvb');
 }
 
@@ -9686,7 +9835,7 @@ function bpGetCheckedTabs() {
   return selected;
 }
 
-async function bpFetchSelectedTabsChrono(selected, onProgress) {
+async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = false) {
   const fetched = [];
   const failed = [];
   const total = selected.length;
@@ -9743,18 +9892,23 @@ async function bpFetchSelectedTabsChrono(selected, onProgress) {
     launchNext();
   });
 
-  // Sort fetched tabs chronologically ascending by earliest document date inside each tab
-  fetched.forEach(item => {
-    const rows = (item.data.payload && Array.isArray(item.data.payload.rows)) ? item.data.payload.rows : [];
-    let minTs = Number.MAX_SAFE_INTEGER;
-    rows.forEach(r => {
-      if (!r || r.is_group) return;
-      const ds = extractDatesFromCellText(r.ngay_thang || r.ngay || r.thoi_gian || '');
-      ds.forEach(d => { if (d.ts < minTs) minTs = d.ts; });
+  if (preserveOrder) {
+    const orderIdx = new Map(selected.map((s, i) => [s.name, i]));
+    fetched.sort((a, b) => (orderIdx.get(a.sh.name) ?? 0) - (orderIdx.get(b.sh.name) ?? 0));
+  } else {
+    // Sort fetched tabs chronologically ascending by earliest document date inside each tab
+    fetched.forEach(item => {
+      const rows = (item.data.payload && Array.isArray(item.data.payload.rows)) ? item.data.payload.rows : [];
+      let minTs = Number.MAX_SAFE_INTEGER;
+      rows.forEach(r => {
+        if (!r || r.is_group) return;
+        const ds = extractDatesFromCellText(r.ngay_thang || r.ngay || r.thoi_gian || '');
+        ds.forEach(d => { if (d.ts < minTs) minTs = d.ts; });
+      });
+      item._sortTs = (minTs < Number.MAX_SAFE_INTEGER) ? minTs : extractTabSortTs(item.sh.name);
     });
-    item._sortTs = (minTs < Number.MAX_SAFE_INTEGER) ? minTs : extractTabSortTs(item.sh.name);
-  });
-  fetched.sort((a, b) => a._sortTs - b._sortTs);
+    fetched.sort((a, b) => a._sortTs - b._sortTs);
+  }
   return { fetched, failed };
 }
 
@@ -10584,7 +10738,7 @@ async function executeBatchPrintBuildDocx() {
       const extra = `${conc} luồng${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`;
       if (hintEl) hintEl.textContent = `Đã tải ${done}/${total} tab (${extra})`;
       bpSetBuildProgress(true, pct, `Đang tải ${done}/${total} tab (${extra})`);
-    });
+    }, bpState.mlhsMode);
 
     if (!fetched.length) {
       return toast('Không tải được dữ liệu từ các Tab đã chọn! Vui lòng thử lại.');
@@ -10738,10 +10892,15 @@ async function executeBatchPrintMlvbBrowserFallback() {
 }
 
 document.getElementById('btnBatchPrintMlvb')?.addEventListener('click', openBatchPrintMlvbModal);
-document.getElementById('selBatchPrintTerm')?.addEventListener('change', renderBatchPrintTabList);
+document.getElementById('btnBpFromMlhs')?.addEventListener('click', () => bpApplyMlhsMode(true));
+document.getElementById('selBatchPrintTerm')?.addEventListener('change', () => {
+  bpClearMlhsMode();
+  renderBatchPrintTabList();
+});
 document.getElementById('bpColorBar')?.addEventListener('click', (e) => {
   const pill = e.target.closest('.ds-color-pill');
   if (!pill) return;
+  bpClearMlhsMode();
   const color = pill.dataset.color || 'all';
   if (color === 'all') {
     _bpColorFilters.clear();
@@ -10755,7 +10914,10 @@ document.getElementById('bpColorBar')?.addEventListener('click', (e) => {
   renderBatchPrintTabList();
 });
 document.getElementById('chkBatchPrintGreenOnly')?.addEventListener('change', (e) => {
-  if (e.target?.checked) _bpColorFilters.clear();
+  if (e.target?.checked) {
+    bpClearMlhsMode();
+    _bpColorFilters.clear();
+  }
   renderBatchPrintTabList();
 });
 document.getElementById('btnBatchPrintCheckAll')?.addEventListener('click', () => {
