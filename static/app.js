@@ -9285,7 +9285,8 @@ function extractTabSortTs(tabName) {
 
 // ---- Batch Print Mục lục VB by Term & Topic (PA 3: 2-Step Word + Chunked Print Studio) ----
 const BP_PROGRESS_KEY = 'chinhly_batch_print_progress_v1';
-const bpTabDataCache = new Map(); // key: `${scriptUrl}::${sheetName}` -> { data, ts }
+const bpTabDataCache = new Map(); // key: `${spreadsheetId||url}::${sheetName}` -> { data, ts }
+let _gasSupportsLoadBatchApi = null; // null = unknown, true = v3.16+, false = legacy GAS (< v3.16)
 
 const bpState = {
   step: 1,
@@ -9323,7 +9324,7 @@ function bpComputePageAndColsSig() {
   const cols = (tableColumns.mlvb || []).map(c => `${c.key}:${Number(c.width_pct) || 0}`).join(',');
   const m = getPageMarginsCm();
   return [
-    gsState.scriptUrl || '',
+    gsState.spreadsheetId || gsState.url || '',
     getMoldOrientation('mlvb'),
     getPagePaperSizeKey(),
     `${m.top}/${m.bottom}/${m.left}/${m.right}`,
@@ -10282,7 +10283,7 @@ async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = f
   const failed = [];
   const toFetch = [];
   const total = selected.length;
-  const urlPrefix = `${gsState.scriptUrl || ''}::`;
+  const urlPrefix = `${gsState.spreadsheetId || gsState.url || ''}::`;
   let doneCount = 0;
 
   selected.forEach(sh => {
@@ -10299,55 +10300,142 @@ async function bpFetchSelectedTabsChrono(selected, onProgress, preserveOrder = f
   });
 
   if (doneCount > 0 && typeof onProgress === 'function') {
-    onProgress(doneCount, total, fetched.length, 0, 0, 0);
+    onProgress(doneCount, total, fetched.length, 0, 0, 0, 'từ bộ nhớ đệm');
   }
 
-  let nextIdx = 0;
   let retryCount = 0;
-  let maxConcurrency = toFetch.length >= 4 ? 2 : 1;
-  let activeWorkers = 0;
+  const fallbackQueue = [];
 
-  const fetchOneSmart = async (sh) => {
-    const delays = [0, 700, 1800];
-    for (let attempt = 0; attempt < delays.length; attempt++) {
-      if (delays[attempt] > 0) {
-        retryCount++;
-        await new Promise(r => setTimeout(r, delays[attempt]));
-      }
+  // Gói 1 (v3.16 Fast Path): Đọc gộp 16 tab/lượt bằng Sheets.Spreadsheets.Values.batchGet (0 lần gọi SpreadsheetApp!)
+  // Tự chia nhỏ cỡ lô (16 -> 8 -> 4 -> 1) nếu gặp lô quá lớn (>4.5MB Vercel) hoặc quá thời gian (55s)
+  if (toFetch.length > 0 && _gasSupportsLoadBatchApi !== false) {
+    const queue = [...toFetch];
+    let currentBatchSize = 16;
+
+    while (queue.length > 0) {
+      const slice = queue.splice(0, Math.min(currentBatchSize, queue.length));
       try {
-        const d = await gsCallApi({ action: 'load_sheet', sheet_name: sh.name, sheet_id: sh.sheet_id });
-        if (d && d.ok && d.payload) {
-          bpTabDataCache.set(`${urlPrefix}${sh.name}`, { data: d, ts: Date.now() });
-          return { ok: true, sh, data: d };
+        const res = await gsCallApi({
+          action: 'load_sheets_batch',
+          spreadsheet_id: gsState.spreadsheetId || '',
+          tabs: slice.map(s => ({ name: s.name, sheet_id: s.sheet_id })),
+        });
+        if (!res || !res.ok || !Array.isArray(res.items)) {
+          throw new Error(res?.error || 'load_sheets_batch không trả về danh sách hợp lệ');
         }
-        // Explicit server error: throttle down to 1 worker to avoid GAS queueing
-        maxConcurrency = 1;
+        _gasSupportsLoadBatchApi = true;
+        const byReqName = new Map();
+        res.items.forEach(it => {
+          if (!it) return;
+          if (it.requested_name) byReqName.set(it.requested_name, it);
+          if (it.sheet_name && !byReqName.has(it.sheet_name)) byReqName.set(it.sheet_name, it);
+        });
+
+        slice.forEach(sh => {
+          const item = byReqName.get(sh.name);
+          if (item && item.ok && item.payload) {
+            bpTabDataCache.set(`${urlPrefix}${sh.name}`, { data: item, ts: Date.now() });
+            fetched.push({ sh, data: item });
+          } else {
+            // Đưa riêng tab lỗi về hàng fallback thử lại lẻ (không rớt oan cả lô!)
+            fallbackQueue.push(sh);
+          }
+          doneCount++;
+        });
+        const modeLabel = res.used_sheets_api
+          ? `API đọc gộp ${slice.length} tab/lượt`
+          : `đọc gộp ${slice.length} tab/lượt`;
+        if (typeof onProgress === 'function') {
+          onProgress(Math.min(total, doneCount), total, fetched.length, failed.length, slice.length, retryCount, modeLabel);
+        }
       } catch (err) {
-        maxConcurrency = 1;
-        if (attempt === delays.length - 1) {
-          console.warn('bpFetchSelectedTabsChrono failed:', sh.name, err);
+        if (isGasUnknownActionError(err)) {
+          _gasSupportsLoadBatchApi = false;
+          fallbackQueue.push(...slice, ...queue);
+          queue.length = 0;
+          break;
         }
+        // Lô quá nặng (>4.5MB / HTTP 413) hoặc timeout -> chia nhỏ cỡ lô tự động (16 -> 8 -> 4 -> 1)
+        const errMsg = String(err?.message || '').toLowerCase();
+        const isRetryableBatch = slice.length > 1 && (
+          err?.status === 413 || err?.status === 500 || err?.status === 502 || err?.status === 504
+          || (typeof isGsTimeoutOrNetworkError === 'function' && isGsTimeoutOrNetworkError(err))
+          || errMsg.includes('413') || errMsg.includes('too large') || errMsg.includes('timeout') || errMsg.includes('55')
+        );
+        if (isRetryableBatch) {
+          retryCount++;
+          const nextSize = slice.length > 8 ? 8 : (slice.length > 4 ? 4 : 1);
+          currentBatchSize = Math.min(currentBatchSize, nextSize);
+          queue.unshift(...slice);
+          if (typeof onProgress === 'function') {
+            onProgress(Math.min(total, doneCount), total, fetched.length, failed.length, nextSize, retryCount, `tự chia nhỏ còn ${nextSize} tab/lượt`);
+          }
+          await new Promise(r => setTimeout(r, 700));
+          continue;
+        }
+        // Lỗi với 1 tab đơn lẻ hoặc lỗi không thể chia thêm -> đẩy qua fallback thử lại lẻ
+        fallbackQueue.push(...slice);
       }
     }
-    return { ok: false, sh };
-  };
+  } else if (toFetch.length > 0) {
+    fallbackQueue.push(...toFetch);
+  }
 
-  if (toFetch.length > 0) {
+  // Fallback path (chưa cập nhật GAS v3.16 hoặc retry vài tab lẻ lỗi): đa luồng tự hồi phục (3 -> 2 -> 1 -> tự tăng lại sau 3 tab OK)
+  if (fallbackQueue.length > 0) {
+    // Điều chỉnh lại doneCount nếu có tab bị đẩy từ batch sang fallback
+    doneCount = fetched.length + failed.length;
+    let nextIdx = 0;
+    let maxConcurrency = fallbackQueue.length >= 6 ? 3 : (fallbackQueue.length >= 2 ? 2 : 1);
+    let consecutiveOk = 0;
+    let activeWorkers = 0;
+
+    const fetchOneSmart = async (sh) => {
+      const delays = [0, 700, 1800];
+      for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (delays[attempt] > 0) {
+          retryCount++;
+          await new Promise(r => setTimeout(r, delays[attempt]));
+        }
+        try {
+          const d = await gsCallApi({ action: 'load_sheet', sheet_name: sh.name, sheet_id: sh.sheet_id });
+          if (d && d.ok && d.payload) {
+            bpTabDataCache.set(`${urlPrefix}${sh.name}`, { data: d, ts: Date.now() });
+            consecutiveOk++;
+            if (consecutiveOk >= 3 && maxConcurrency < 3) {
+              maxConcurrency++;
+              consecutiveOk = 0;
+            }
+            return { ok: true, sh, data: d };
+          }
+          consecutiveOk = 0;
+          maxConcurrency = Math.max(1, maxConcurrency - 1);
+        } catch (err) {
+          consecutiveOk = 0;
+          maxConcurrency = Math.max(1, maxConcurrency - 1);
+          if (attempt === delays.length - 1) {
+            console.warn('bpFetchSelectedTabsChrono failed:', sh.name, err);
+          }
+        }
+      }
+      return { ok: false, sh };
+    };
+
     await new Promise((resolve) => {
       const launchNext = () => {
-        if (nextIdx >= toFetch.length && activeWorkers === 0) {
+        if (nextIdx >= fallbackQueue.length && activeWorkers === 0) {
           resolve();
           return;
         }
-        while (activeWorkers < maxConcurrency && nextIdx < toFetch.length) {
-          const sh = toFetch[nextIdx++];
+        while (activeWorkers < maxConcurrency && nextIdx < fallbackQueue.length) {
+          const sh = fallbackQueue[nextIdx++];
           activeWorkers++;
           fetchOneSmart(sh).then((res) => {
             if (res.ok) fetched.push({ sh: res.sh, data: res.data });
             else failed.push(res.sh);
-            doneCount++;
+            doneCount = fetched.length + failed.length;
             if (typeof onProgress === 'function') {
-              onProgress(doneCount, total, fetched.length, failed.length, maxConcurrency, retryCount);
+              onProgress(Math.min(total, doneCount), total, fetched.length, failed.length, maxConcurrency, retryCount);
             }
           }).finally(() => {
             activeWorkers--;
@@ -12096,12 +12184,14 @@ async function executeBatchPrintBuildDocx(forceRefreshArg = false) {
   if (forceRefresh && step2Hint) step2Hint.textContent = `Đang tải lại mới 0/${selected.length} tab từ Google Sheets...`;
 
   try {
-    const { fetched, failed } = await bpFetchSelectedTabsChrono(selected, (done, total, valid, failCnt, conc, retries) => {
+    const { fetched, failed } = await bpFetchSelectedTabsChrono(selected, (done, total, valid, failCnt, conc, retries, modeLabel) => {
       const pct = Math.round((done / Math.max(1, total)) * 88);
       if (btnGo) btnGo.textContent = `Đang tải ${done}/${total}...`;
-      const extra = conc === 0
-        ? 'từ bộ nhớ đệm'
-        : `${conc} luồng${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`;
+      const extra = modeLabel
+        ? `${modeLabel}${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`
+        : (conc === 0
+          ? 'từ bộ nhớ đệm'
+          : `${conc} luồng${retries ? ` · thử lại ${retries}` : ''}${failCnt ? ` · lỗi ${failCnt}` : ''}`);
       const msg = `Đã tải ${done}/${total} tab (${extra})`;
       if (hintEl) hintEl.textContent = msg;
       if (forceRefresh && step2Hint) step2Hint.textContent = msg;
@@ -14161,6 +14251,7 @@ function gsClearTabSummaryCache() {
   gsTabSummaryCache.clear();
   _gasVersion = '';
   _gasSupportsSummaryApi = null;
+  _gasSupportsLoadBatchApi = null;
   _gasLastUsedSheetsApi = null;
   try { sessionStorage.removeItem(GS_SUMMARY_SESSION_KEY); } catch (_) {}
 }

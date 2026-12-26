@@ -11,7 +11,7 @@
  * - Kế thừa trọn vẹn v3.13 (`readSheetData` 1 RPC + `mlhs` 8 cột), v3.12 (tự đọc tiêu đề Sheet), v3.11 (lọc trùng thông minh), v3.10 (gộp 200+ Tab siêu tốc), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
-var GAS_VERSION = '3.15';
+var GAS_VERSION = '3.16';
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
 var DUP_SIMILARITY_THRESHOLD = 0.9;
@@ -301,6 +301,7 @@ function doPost(e) {
     if (action === 'ping' || action === 'list_sheets') return jsonOut(handleListSheets({ refresh: Boolean(body.refresh), spreadsheet_id: body.spreadsheet_id }));
     if (action === 'create_sheet') return jsonOut(handleCreateSheet(body));
     if (action === 'load_sheet') return jsonOut(handleLoadSheet(body.sheet_name || '', Boolean(body.with_dup), body.sheet_id));
+    if (action === 'load_sheets_batch') return jsonOut(handleLoadSheetsBatch(body));
     if (action === 'get_tab_summary') return jsonOut(handleGetTabSummary(body));
     if (action === 'get_tabs_summary_batch') return jsonOut(handleGetTabsSummaryBatch(body));
     if (action === 'sync_sheet') return jsonOut(handleSyncSheet(body));
@@ -1269,9 +1270,10 @@ function extractTabSummaryFromMatrix(matrix, sheetName, tz) {
   };
 }
 
-function fetchRangesBatchSafe(ssId, names) {
+function fetchRangesBatchSafe(ssId, names, colRange) {
   if (!names || !names.length) return [];
-  var ranges = names.map(function(n) { return "'" + escapeSheetNameA1(n) + "'!A1:L"; });
+  var rngSuffix = colRange || 'A1:L';
+  var ranges = names.map(function(n) { return "'" + escapeSheetNameA1(n) + "'!" + rngSuffix; });
   try {
     var batchResp = Sheets.Spreadsheets.Values.batchGet(ssId, {
       ranges: ranges,
@@ -1287,8 +1289,8 @@ function fetchRangesBatchSafe(ssId, names) {
   } catch (err) {
     if (names.length > 1) {
       var mid = Math.floor(names.length / 2);
-      var left = fetchRangesBatchSafe(ssId, names.slice(0, mid));
-      var right = fetchRangesBatchSafe(ssId, names.slice(mid));
+      var left = fetchRangesBatchSafe(ssId, names.slice(0, mid), rngSuffix);
+      var right = fetchRangesBatchSafe(ssId, names.slice(mid), rngSuffix);
       return left.concat(right);
     }
     var errMsg = (err && err.message) ? err.message : String(err);
@@ -1856,6 +1858,271 @@ function handleLoadSheet(sheetName, withDup, sheetId) {
     data.cross_conflicts = [];
   }
   return data;
+}
+
+/**
+ * v3.16: Parse ma trận ô thô (từ Sheets.Spreadsheets.Values.batchGet FORMATTED_VALUE)
+ * thành đúng cấu trúc trả về của readSheetData(sh) mà KHÔNG cần gọi SpreadsheetApp!
+ */
+function normalizeFormattedCellForBatch(v, tz) {
+  var s = formatCellValueFast(v, tz);
+  // Chuẩn hóa nhẹ ngày ISO yyyy-mm-dd -> dd/mm/yyyy nếu Sheet để định dạng ISO
+  var mIso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (mIso) {
+    var dd = ('0' + mIso[3]).slice(-2);
+    var mm = ('0' + mIso[2]).slice(-2);
+    return dd + '/' + mm + '/' + mIso[1];
+  }
+  return s;
+}
+
+function parseSheetMatrixData(grid, sheetName, sheetId, meta, tz) {
+  meta = (meta && typeof meta === 'object') ? meta : {};
+  var mold = (meta.mold && MOLD_SCHEMAS[meta.mold]) ? meta.mold : 'mlvb';
+  var schema = MOLD_SCHEMAS[mold];
+  var isEmptyGrid = !grid || grid.length === 0 || (grid.length === 1 && (!grid[0] || grid[0].length === 0 || (grid[0].length === 1 && grid[0][0] === '')));
+  var lastRow = isEmptyGrid ? 0 : grid.length;
+  var lastCol = 0;
+  for (var lc = 0; lc < Math.min(lastRow, 15); lc++) {
+    if (grid[lc] && grid[lc].length > lastCol) lastCol = grid[lc].length;
+  }
+
+  var maxScan = Math.min(10, lastRow);
+  var bestRow = 2;
+  var bestHits = 0;
+  var bestMap = null;
+  for (var hr = 0; hr < maxScan; hr++) {
+    var hVals = grid[hr] || [];
+    var hMap = {};
+    var contentHits = 0;
+    for (var hc = 0; hc < hVals.length; hc++) {
+      var hk = mapHeaderToKey(normalizeFormattedCellForBatch(hVals[hc], tz), mold);
+      if (hk && hMap[hk] === undefined) {
+        hMap[hk] = hc;
+        if (hk.indexOf('_') !== 0) contentHits++;
+      }
+    }
+    if (contentHits > bestHits) {
+      bestHits = contentHits;
+      bestRow = hr + 1;
+      bestMap = hMap;
+    }
+  }
+
+  var headerRow = bestHits >= 2 ? bestRow : 2;
+  var colMap = bestHits >= 2 ? bestMap : null;
+  if (!colMap) {
+    colMap = {};
+    for (var i = 0; i < schema.keys.length; i++) colMap[schema.keys[i]] = i;
+  }
+
+  var sheetColumns = [];
+  if (lastRow >= headerRow && lastCol > 0) {
+    var hdrRowRaw = grid[headerRow - 1] || [];
+    var colEntries = [];
+    for (var ck in colMap) {
+      if (ck === '_row_id' || ck === '_updated_by' || ck === '_updated_at' || ck === '_row_type') continue;
+      colEntries.push({ key: ck, idx: colMap[ck] });
+    }
+    colEntries.sort(function(a, b) { return a.idx - b.idx; });
+    for (var ce = 0; ce < colEntries.length; ce++) {
+      var entry = colEntries[ce];
+      var lbl = (entry.idx < hdrRowRaw.length) ? normalizeFormattedCellForBatch(hdrRowRaw[entry.idx], tz) : entry.key;
+      var kOut = (entry.key === '_stt') ? 'stt' : entry.key;
+      sheetColumns.push({
+        key: kOut,
+        label: (kOut === 'stt' && (!lbl || normVN(lbl).indexOf('thu tu') >= 0)) ? 'Số\nTT' : (lbl || kOut),
+        align: (kOut === 'trich_yeu' || kOut === 'noi_dung' || kOut === 'ten_dvbq') ? 'left' : 'center',
+        is_stt: kOut === 'stt'
+      });
+    }
+  }
+
+  var rows = [];
+  var shIdStr = (sheetId !== undefined && sheetId !== null && String(sheetId) !== '') ? String(sheetId) : '0';
+  if (lastRow > headerRow && lastCol > 0) {
+    for (var r = headerRow; r < lastRow; r++) {
+      var rawArr = grid[r] || [];
+      var arr = [];
+      for (var ci = 0; ci < rawArr.length; ci++) arr.push(normalizeFormattedCellForBatch(rawArr[ci], tz));
+      if (r === headerRow && isColIndexRow(arr)) continue;
+      var obj = { _sheet_row: r + 1 };
+      var hasContent = false;
+      for (var key in colMap) {
+        if (key === '_stt') continue;
+        var colIdx = colMap[key];
+        var val = (colIdx < arr.length) ? arr[colIdx] : '';
+        if (key === '_row_type') {
+          obj.is_group = (val.toUpperCase() === 'MỤC' || val.toUpperCase() === 'GROUP');
+        } else {
+          obj[key] = val;
+          if (val && key.indexOf('_') !== 0) hasContent = true;
+        }
+      }
+      if (!hasContent) continue;
+      if (!String(obj.tong_trang || '').trim()) {
+        var stR = parseLeadingInt(obj.so_trang);
+        var sbR = parseLeadingInt(obj.so_ban);
+        if (stR > 0 && sbR > 0) obj.tong_trang = String(stR * sbR);
+      }
+      if (!obj._row_id) obj._row_id = 'sr_' + shIdStr + '_' + (r + 1);
+      rows.push(obj);
+    }
+  }
+
+  var payload = {};
+  for (var mk in meta) {
+    if (mk !== 'mold' && mk !== 'version' && mk !== 'last_sync' && mk !== 'header_row' && mk !== 'row_count' && mk !== 'is_clone_master') {
+      payload[mk] = meta[mk];
+    }
+  }
+
+  if (mold === 'bia' && rows.length > 0) {
+    for (var b = 0; b < rows.length; b++) {
+      var fName = normVN(rows[b].field);
+      var fVal = rows[b].value || '';
+      if (fName.indexOf('phong so') >= 0) payload.phong_so = fVal;
+      else if (fName.indexOf('muc luc') >= 0 || fName.indexOf('mlhs') >= 0) payload.mlhs = fVal;
+      else if (fName.indexOf('so trang') >= 0) payload.so_trang = fVal;
+      else if (fName.indexOf('thoi han') >= 0) payload.thoi_han = fVal;
+    }
+  }
+
+  var detectedTitle = '';
+  if (headerRow >= 2 && lastRow >= 1) {
+    var topLimit = Math.min(headerRow - 1, lastRow);
+    for (var trI = 0; trI < topLimit && !detectedTitle; trI++) {
+      var topRow = grid[trI] || [];
+      var topCols = Math.min(12, topRow.length);
+      for (var tcI = 0; tcI < topCols; tcI++) {
+        var tv = normalizeFormattedCellForBatch(topRow[tcI], tz);
+        if (tv && tv.indexOf('MOLD:') !== 0 && !/^Bảng_\d+$/i.test(tv)) {
+          detectedTitle = tv;
+          break;
+        }
+      }
+    }
+  }
+  if (detectedTitle) payload.sheet_title = detectedTitle;
+  if (!payload.titles && detectedTitle) {
+    payload.titles = [
+      { text: 'MỤC LỤC TÀI LIỆU VĂN BẢN', bold: true, size: 14, align: 'center' },
+      { text: detectedTitle, bold: true, size: 14, align: 'center' }
+    ];
+  }
+
+  if (mold === 'dangay' || mold === 'nhanhop') payload.labels = rows;
+  else if (mold !== 'bia') payload.rows = rows;
+
+  return {
+    ok: true,
+    sheet_name: sheetName,
+    sheet_id: sheetId,
+    mold: mold,
+    version: meta.version || 0,
+    last_sync: meta.last_sync || '',
+    has_so_ban: colMap.so_ban !== undefined,
+    sheet_columns: sheetColumns,
+    payload: payload
+  };
+}
+
+/**
+ * v3.16: Đọc gộp tối đa 30 Tab đầy đủ trong 1 RPC Sheets.Spreadsheets.Values.batchGet (A1:P)
+ * - 0 lần gọi SpreadsheetApp khi bật Google Sheets API (nhanh gấp 30-40 lần cho 286+ hồ sơ!)
+ * - Tự chia đôi nhị phân khi có tab lỗi tên + tự fallback theo sheet_id cho đúng tab lỗi đó.
+ */
+function handleLoadSheetsBatch(body) {
+  var rawTabs = (body && Array.isArray(body.tabs)) ? body.tabs : [];
+  var apiEnabled = hasSheetsAdvancedApi();
+  if (!rawTabs.length) {
+    return { ok: true, gas_version: GAS_VERSION, sheets_api_enabled: apiEnabled, used_sheets_api: false, items: [] };
+  }
+
+  var tabs = [];
+  var cap = Math.min(30, rawTabs.length);
+  for (var i = 0; i < cap; i++) {
+    var it = rawTabs[i];
+    if (typeof it === 'string') tabs.push({ name: it.trim(), sheet_id: null });
+    else if (it && typeof it === 'object') tabs.push({ name: String(it.name || it.sheet_name || '').trim(), sheet_id: it.sheet_id });
+  }
+
+  var ssId = getCachedSpreadsheetId(body);
+  var tz = getCachedTimeZone();
+  var allProps = {};
+  try { allProps = getSheetMetaStore().getProperties() || {}; } catch (_) {}
+
+  var getMetaForTab = function(name, sid) {
+    var raw = '';
+    if (sid !== undefined && sid !== null && String(sid) !== '') raw = allProps['META_ID_' + String(sid)] || '';
+    if (!raw && name) raw = allProps['META_' + name] || '';
+    if (!raw) return {};
+    try { return JSON.parse(raw) || {}; } catch (_) { return {}; }
+  };
+
+  var items = [];
+  var usedApi = false;
+  var fallbackTabs = [];
+
+  if (apiEnabled && ssId) {
+    var names = [];
+    var tabByPos = [];
+    for (var k = 0; k < tabs.length; k++) {
+      if (tabs[k].name) {
+        names.push(tabs[k].name);
+        tabByPos.push(tabs[k]);
+      } else {
+        fallbackTabs.push(tabs[k]);
+      }
+    }
+    if (names.length) {
+      var batchRes = fetchRangesBatchSafe(ssId, names, 'A1:P');
+      usedApi = true;
+      for (var b = 0; b < batchRes.length; b++) {
+        var br = batchRes[b];
+        var tInfo = tabByPos[b];
+        if (br && br.ok) {
+          var parsed = parseSheetMatrixData(br.values || [], tInfo.name, tInfo.sheet_id, getMetaForTab(tInfo.name, tInfo.sheet_id), tz);
+          parsed.requested_name = tInfo.name;
+          items.push(parsed);
+        } else {
+          fallbackTabs.push(tInfo);
+        }
+      }
+    }
+  } else {
+    fallbackTabs = tabs;
+  }
+
+  // Fallback chỉ cho các tab lỗi tên (đổi tên trên Sheet) hoặc khi chưa bật Sheets API
+  if (fallbackTabs.length) {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    for (var f = 0; f < fallbackTabs.length; f++) {
+      var ft = fallbackTabs[f];
+      try {
+        var sh = findSheetSmart(ss, ft.name, ft.sheet_id);
+        if (!sh) {
+          items.push({ ok: false, requested_name: ft.name, sheet_name: ft.name, error: 'Không tìm thấy Tab "' + ft.name + '"' });
+          continue;
+        }
+        var d = readSheetData(sh);
+        d.requested_name = ft.name;
+        d.sheet_id = sh.getSheetId();
+        items.push(d);
+      } catch (err) {
+        items.push({ ok: false, requested_name: ft.name, sheet_name: ft.name, error: String(err) });
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    gas_version: GAS_VERSION,
+    sheets_api_enabled: apiEnabled,
+    used_sheets_api: usedApi,
+    spreadsheet_id: ssId,
+    items: items
+  };
 }
 
 /**
