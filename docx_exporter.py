@@ -279,7 +279,10 @@ _VI_SLASH_ABBR_RE = re.compile(
     re.IGNORECASE,
 )
 _VI_YEAR_RANGE_RE = re.compile(
-    r'(?<![0-9])((?:19|20)\d{2})[-–]((?:19|20)\d{2})(?![0-9])'
+    r'(?<![0-9])((?:19|20)\d{2})\s*[-–—\u2011]\s*((?:19|20)\d{2})(?![0-9])'
+)
+_VI_DATE_RANGE_RE = re.compile(
+    r'(?<![0-9/])(\d{1,2}/\d{2,4}(?:/\d{2,4})?)\s*[-–—\u2011]\s*(\d{1,2}/\d{2,4}(?:/\d{2,4})?)(?![0-9/])'
 )
 _VI_PREFIX_NUM_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ\u00A0])'
@@ -509,6 +512,7 @@ def protect_vi_text_breaks(text):
     s = _VI_ROMAN_YEAR_RE.sub(lambda m: m.group(1) + '/\u2060' + m.group(2), s)
     s = _VI_SLASH_ABBR_RE.sub(lambda m: m.group(1)[0] + '/\u2060' + m.group(1)[2], s)
     s = _VI_YEAR_RANGE_RE.sub(lambda m: m.group(1) + '\u2011' + m.group(2), s)
+    s = _VI_DATE_RANGE_RE.sub(lambda m: m.group(1).replace('/', '/\u2060') + '\u2011' + m.group(2).replace('/', '/\u2060'), s)
     # Layer 2: prefixes + numbers/Roman, number + time units, enterprise/bank abbreviations
     s = _VI_PREFIX_NUM_RE.sub(lambda m: re.sub(r'\s+', '\u00A0', m.group(1)) + '\u00A0', s)
     s = _VI_NUM_UNIT_RE.sub(lambda m: m.group(1) + '\u00A0' + m.group(2), s)
@@ -696,9 +700,13 @@ def _smart_wrap_mlvb_title(raw_text, is_landscape=True):
             out_lines.extend(best_lines)
         else:
             out_lines.append(para)
-    # Keep year ranges (2015 – 2020, 2015-2020) glued on one line inside Word
+    # Keep year ranges (2015 – 2020, 2015 - 2020, 2015-2020) glued on one line inside Word
     joined = '\n'.join(out_lines)
-    joined = re.sub(r'(\b\d{4})\s*([–\-])\s*(\d{4}\b)', lambda m: f'{m.group(1)}\u00A0{m.group(2)}\u00A0{m.group(3)}' if ' ' in m.group(0) else f'{m.group(1)}\u2011{m.group(3)}', joined)
+    joined = re.sub(
+        r'(\b(?:19|20)\d{2})\s*([–—\-])\s*((?:19|20)\d{2}\b)',
+        lambda m: f'{m.group(1)}\u2011{m.group(3)}',
+        joined,
+    )
     return joined
 
 

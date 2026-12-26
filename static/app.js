@@ -9039,16 +9039,14 @@ function protectVietnameseTextBreaks(text) {
     /(?<![A-Za-zÀ-ỹ0-9])(\d+[A-Za-zÀ-ỹ]*(?:\/\d{4})?\/[A-ZÀ-Ỹa-zà-ỹĐđ][A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]*(?:\/[A-ZÀ-Ỹa-zà-ỹĐđ0-9\-]+)*)/g,
     (match) => match.replace(/\//g, '/\u2060').replace(/-/g, '\u2011')
   );
-  // Layer 1d. Keep 4-digit year ranges intact on one line (2020-2025, 2020 - 2025, 2020 – 2025, 2020–2025, 2020 — 2025)
+  // Layer 1d. Keep 4-digit year ranges & date ranges tightly glued on one line (2010 - 2015 -> 2010‑2015, 01/2020 - 12/2024 -> 01/2020‑12/2024)
   s = s.replace(
-    /(?<![A-Za-zÀ-ỹ0-9])((?:19|20)\d{2})([ \t]*[-–—\u2011][ \t]*)((?:19|20)\d{2})(?![A-Za-zÀ-ỹ0-9])/g,
-    (_, y1, sep, y2) => {
-      const safeSep = sep
-        .replace(/[ \t]+/g, '\u00A0')
-        .replace(/-/g, '\u2011')
-        .replace(/([–—])/g, '\u2060$1\u2060');
-      return `${y1}${safeSep}${y2}`;
-    }
+    /(?<![A-Za-zÀ-ỹ0-9])((?:19|20)\d{2})[ \t]*[-–—\u2011][ \t]*((?:19|20)\d{2})(?![A-Za-zÀ-ỹ0-9])/g,
+    '$1\u2011$2'
+  );
+  s = s.replace(
+    /(?<![0-9\/])(\d{1,2}\/\d{2,4}(?:\/\d{2,4})?)[ \t]*[-–—\u2011][ \t]*(\d{1,2}\/\d{2,4}(?:\/\d{2,4})?)(?![0-9\/])/g,
+    (_, d1, d2) => `${d1.replace(/\//g, '/\u2060')}\u2011${d2.replace(/\//g, '/\u2060')}`
   );
   // Layer 1d. Uppercase Roman numeral + 4-digit year (I/2004, II/2017, III/2020, IV/2021)
   s = s.replace(
