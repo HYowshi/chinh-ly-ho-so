@@ -1798,7 +1798,7 @@
           <div class="bp-foot-actions">
             <button type="button" class="btn btn-ghost btn-xs bp-fallback-btn" id="btnBatchPrintBrowser" title="In trực tiếp toàn bộ qua hộp thoại trình duyệt (dự phòng)">In nhanh trình duyệt</button>
             <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('modalBatchPrintMlvb')">Đóng</button>
-            <button type="button" class="btn btn-primary btn-xs" id="btnBatchPrintGo">Tạo bản in Word &amp; Chia lô</button>
+            <button type="button" class="btn btn-primary btn-xs" id="btnBatchPrintGo">Chia lô &amp; In</button>
           </div>
         </div>
       </div>
@@ -1812,7 +1812,7 @@
               <span id="bpTotalPagesBadge" class="bp-pages-pill">Đang đếm trang...</span>
               <span id="bpStartPagePill" class="bp-start-pill hidden"></span>
             </div>
-            <div class="bp-summary-sub" id="bpSummarySub">Số trang liên tục được khóa chuẩn Word cho toàn bộ chủ đề</div>
+            <div class="bp-summary-sub" id="bpSummarySub">Nhấp từng lô để mở hộp thoại In y hệt nút In ở app (nghỉ máy giữa các lô chống nóng)</div>
           </div>
           <div class="bp-summary-actions">
             <button type="button" class="btn btn-outline btn-xs" id="btnBpDownloadDocx" title="Tải file Word (.docx) tổng đã gộp sẵn số trang liên tục">Tải file .docx tổng</button>
@@ -1850,7 +1850,7 @@
               </select>
             </div>
             <div class="bp-field">
-              <label for="inpBpChunkSize">Số trang mỗi lô</label>
+              <label for="inpBpChunkSize">Số trang tối đa mỗi lô</label>
               <input type="number" id="inpBpChunkSize" class="bp-select bp-num-inp" value="20" min="2" max="100" step="2" />
             </div>
           </div>

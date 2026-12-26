@@ -9154,6 +9154,7 @@ const bpState = {
   chunkSize: 20,
   chunks: [],
   fetchedTabs: [],
+  tabItems: [],
   layoutDirty: false,
 };
 
@@ -9685,18 +9686,26 @@ function bpGetCheckedTabs() {
 
 async function bpFetchSelectedTabsChrono(selected, onProgress) {
   const fetched = [];
-  for (let i = 0; i < selected.length; i += 3) {
-    const slice = selected.slice(i, i + 3);
-    const resArr = await Promise.all(slice.map(async (sh) => {
+  const fetchOneWithRetry = async (sh) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const d = await gsCallApi({ action: 'load_sheet', sheet_name: sh.name, sheet_id: sh.sheet_id });
-        return { sh, data: d };
-      } catch (_) {
-        return { sh, data: null };
+        if (d && d.ok && d.payload) return { sh, data: d };
+      } catch (err) {
+        if (attempt === 1) {
+          console.warn('bpFetchSelectedTabsChrono failed for tab:', sh.name, err);
+        }
       }
-    }));
+      if (attempt === 0) await new Promise(r => setTimeout(r, 600));
+    }
+    return { sh, data: null };
+  };
+
+  for (let i = 0; i < selected.length; i += 2) {
+    const slice = selected.slice(i, i + 2);
+    const resArr = await Promise.all(slice.map(fetchOneWithRetry));
     resArr.forEach(x => { if (x.data && x.data.ok && x.data.payload) fetched.push(x); });
-    const done = Math.min(selected.length, i + 3);
+    const done = Math.min(selected.length, i + 2);
     if (typeof onProgress === 'function') onProgress(done, selected.length, fetched.length);
   }
 
@@ -9713,6 +9722,117 @@ async function bpFetchSelectedTabsChrono(selected, onProgress) {
   });
   fetched.sort((a, b) => a._sortTs - b._sortTs);
   return fetched;
+}
+
+function bpBuildBrowserTabItems(fetched) {
+  const useLiveLayout = Boolean(document.getElementById('chkBatchUseCurrentLayout')?.checked ?? true);
+  const liveLayout = useLiveLayout ? bpCaptureLiveMlvbLayout() : null;
+  const origPayload = collectPayload('mlvb');
+  const isLand = getMoldOrientation('mlvb') === 'landscape';
+  const pKey = getPagePaperSizeKey();
+  const m = getPageMarginsCm();
+
+  const paperMm = (pKey === 'A3') ? [297, 420] : (pKey === 'A5' ? [148, 210] : [210, 297]);
+  const pageWmm = isLand ? paperMm[1] : paperMm[0];
+  const pageHmm = isLand ? paperMm[0] : paperMm[1];
+  const pxPerMm = 96 / 25.4;
+  const usableWpx = Math.max(200, (pageWmm - (Number(m.left) || 1.4) * 10 - (Number(m.right) || 1.4) * 10) * pxPerMm);
+  const usableHpx = Math.max(250, (pageHmm - (Number(m.top) || 1.5) * 10 - (Number(m.bottom) || 1.5) * 10) * pxPerMm);
+
+  const meas = document.createElement('div');
+  meas.style.cssText = `position:fixed;left:-99999px;top:0;width:${usableWpx}px;visibility:hidden;pointer-events:none;background:#fff;`;
+  document.body.appendChild(meas);
+
+  const tabItems = [];
+  let totalPages = 0;
+  gsState.isApplyingRemote = true;
+  try {
+    for (const { sh, data } of fetched) {
+      const tabPayload = liveLayout
+        ? bpApplyLiveLayoutToTab(bpBuildCompactTabPayload(sh.name, data.payload), liveLayout)
+        : data.payload;
+      applyPayload('mlvb', tabPayload);
+      const clone = buildCleanPrintClone('mlvb');
+      if (!clone) continue;
+      meas.innerHTML = '';
+      meas.appendChild(clone.cloneNode(true));
+      const h = meas.scrollHeight || usableHpx;
+      const pageCount = Math.max(1, Math.ceil(h / usableHpx));
+      totalPages += pageCount;
+      tabItems.push({ name: sh.name, pageCount, clone });
+    }
+  } finally {
+    document.body.removeChild(meas);
+    applyPayload('mlvb', origPayload);
+    gsState.isApplyingRemote = false;
+  }
+
+  bpState.tabItems = tabItems;
+  bpState.totalPages = totalPages;
+  return tabItems;
+}
+
+function bpPrintChunkViaBrowser(chunkIdx) {
+  const c = bpState.chunks[chunkIdx];
+  if (!c) return;
+  const items = Array.isArray(c.tabIndices) && c.tabIndices.length
+    ? c.tabIndices.map(i => bpState.tabItems[i]).filter(Boolean)
+    : bpState.tabItems;
+  if (!items.length) {
+    return toast('Không có nội dung tab hợp lệ cho lô này!');
+  }
+
+  const isLand = getMoldOrientation('mlvb') === 'landscape';
+  let stage = document.getElementById('printStageRoot');
+  if (!stage) {
+    stage = document.createElement('div');
+    stage.id = 'printStageRoot';
+    document.body.appendChild(stage);
+  }
+  stage.innerHTML = '';
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const tsText = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+  items.forEach(item => {
+    const wrap = document.createElement('div');
+    wrap.className = 'batch-print-doc';
+    const tsDiv = document.createElement('div');
+    tsDiv.className = 'print-timestamp';
+    tsDiv.textContent = tsText;
+    wrap.appendChild(tsDiv);
+    wrap.appendChild(item.clone.cloneNode(true));
+    stage.appendChild(wrap);
+  });
+
+  setPrintPageOrientation(isLand, !getMoldPageNumbers('mlvb'));
+  document.body.classList.add('printing-stage');
+
+  const origTitle = document.title;
+  document.title = ' ';
+  const cleanup = () => {
+    document.title = origTitle;
+    document.body.classList.remove('printing-stage');
+    if (stage) stage.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+
+  c.status = 'done';
+  bpSaveCurrentProgress();
+  bpRenderChunkList();
+  bpShowCooldownBanner(
+    `Đã mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} tab · ~${c.pageCount || (c.to - c.from + 1)} trang). In xong hãy nghỉ máy 1–2 phút trước khi bấm in lô kế tiếp.`
+  );
+  const hint = document.getElementById('bpStep2StatusHint');
+  if (hint) hint.textContent = `Đã mở In cho Lô ${c.idx + 1}. Chờ máy nguội rồi bấm in lô kế tiếp.`;
+  toast(`Đang mở hộp thoại In cho Lô ${c.idx + 1} (${items.length} tab)...`);
+
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 3000);
+  }, 120);
 }
 
 function bpEnforceChunkSizeInput(showToast = false) {
@@ -9739,24 +9859,69 @@ function bpEnforceChunkSizeInput(showToast = false) {
 }
 
 function bpRebuildChunks() {
-  const total = Math.max(0, Number(bpState.totalPages) || 0);
   const size = Math.max(2, Number(bpState.chunkSize) || 20);
   const startPg = Math.max(1, Number(bpState.startPage) || 1);
   const chunks = [];
-  if (total > 0) {
+
+  if (!bpState.bridgeConnected && Array.isArray(bpState.tabItems) && bpState.tabItems.length > 0) {
+    // Browser print mode: group complete tabs into batches <= chunkSize pages
+    let curTabs = [];
+    let curNames = [];
+    let curPages = 0;
+    let cursorPage = 1;
     let idx = 0;
-    for (let from = 1; from <= total; from += size) {
-      const to = Math.min(total, from + size - 1);
+
+    const flush = () => {
+      if (!curTabs.length) return;
+      const from = cursorPage;
+      const to = cursorPage + curPages - 1;
       chunks.push({
         idx,
         from,
         to,
         printedFrom: startPg + from - 1,
         printedTo: startPg + to - 1,
+        tabIndices: curTabs,
+        tabNames: curNames,
+        pageCount: curPages,
         status: 'pending',
         errorMsg: '',
       });
+      cursorPage = to + 1;
       idx++;
+      curTabs = [];
+      curNames = [];
+      curPages = 0;
+    };
+
+    bpState.tabItems.forEach((item, tIdx) => {
+      const pc = Math.max(1, Number(item.pageCount) || 1);
+      if (curTabs.length > 0 && curPages + pc > size) {
+        flush();
+      }
+      curTabs.push(tIdx);
+      curNames.push(item.name);
+      curPages += pc;
+      if (pc >= size) flush();
+    });
+    flush();
+  } else {
+    const total = Math.max(0, Number(bpState.totalPages) || 0);
+    if (total > 0) {
+      let idx = 0;
+      for (let from = 1; from <= total; from += size) {
+        const to = Math.min(total, from + size - 1);
+        chunks.push({
+          idx,
+          from,
+          to,
+          printedFrom: startPg + from - 1,
+          printedTo: startPg + to - 1,
+          status: 'pending',
+          errorMsg: '',
+        });
+        idx++;
+      }
     }
   }
   bpState.chunks = chunks;
@@ -9823,13 +9988,14 @@ function bpRenderChunkList() {
     const mainLabel = bpState.startPage > 1
       ? `Lô ${c.idx + 1}: Tờ Word ${c.from} – ${c.to} · Trang in ${c.printedFrom} – ${c.printedTo}`
       : `Lô ${c.idx + 1}: Trang ${c.from} – ${c.to}`;
-    const pageCount = c.to - c.from + 1;
+    const pageCount = c.pageCount || (c.to - c.from + 1);
+    const tabCntTxt = (Array.isArray(c.tabIndices) && c.tabIndices.length) ? ` · ${c.tabIndices.length} tab` : '';
     const subText = c.status === 'error' && c.errorMsg
       ? c.errorMsg
-      : `${pageCount} trang${isManual && !isSinglePage && c.status === 'odd_done' ? ' · Hãy lật xấp giấy rồi bấm bước 2' : ''}`;
+      : `~${pageCount} trang${tabCntTxt}${bpState.bridgeConnected && isManual && !isSinglePage && c.status === 'odd_done' ? ' · Hãy lật xấp giấy rồi bấm bước 2' : ''}`;
 
     let btnsHtml = '';
-    if (isManual && !isSinglePage) {
+    if (bpState.bridgeConnected && isManual && !isSinglePage) {
       const oddCls = c.status === 'pending' || c.status === 'error' ? 'btn-primary' : 'btn-outline';
       const evenCls = c.status === 'odd_done' ? 'btn-primary' : 'btn-outline';
       btnsHtml = `
@@ -9897,11 +10063,11 @@ function bpUpdateStep2HeaderUI() {
   const startPill = document.getElementById('bpStartPagePill');
   const btnPrev = document.getElementById('btnBpPreviewPdf');
 
-  if (sumTitle) sumTitle.textContent = `Đã tạo bản in Word (${bpState.tabNames.length} tab)`;
+  if (sumTitle) sumTitle.textContent = `Đã chia lô bản in (${bpState.tabNames.length} tab)`;
   if (pagesBadge) {
     pagesBadge.textContent = bpState.totalPages > 0
-      ? `Tổng số trang: ${bpState.totalPages} trang`
-      : (bpState.bridgeConnected ? 'Đang đếm trang...' : 'Chưa kết nối cầu nối in');
+      ? `Ước tính: ${bpState.totalPages} trang`
+      : 'Chưa có dữ liệu trang';
   }
   if (startPill) {
     if (bpState.startPage > 1) {
@@ -9983,6 +10149,9 @@ async function bpInitBridgeAndCount() {
 }
 
 async function bpPrintChunk(chunkIdx, subStep = null) {
+  if (!bpState.bridgeConnected) {
+    return bpPrintChunkViaBrowser(chunkIdx);
+  }
   if (bpState.printingChunkIdx >= 0) return;
   const c = bpState.chunks[chunkIdx];
   if (!c) return;
@@ -10228,16 +10397,40 @@ async function executeBatchPrintBuildDocx() {
       return toast('Không tải được dữ liệu từ các Tab đã chọn!');
     }
 
-    bpSetBuildProgress(true, 82, `Đang gộp ${fetched.length} Tab thành file Word (.docx)...`);
-    if (btnGo) btnGo.textContent = 'Đang tạo file Word...';
+    bpSetBuildProgress(true, 80, `Đang dựng bản in & chia lô (${fetched.length} Tab)...`);
+    if (btnGo) btnGo.textContent = 'Đang chia lô...';
 
-    await bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage });
+    bpState.term = termVal;
+    bpState.cat = catVal;
+    bpState.startPage = startPage;
+    bpState.fetchedTabs = fetched;
+    bpState.tabNames = fetched.map(x => x.sh.name);
+    bpState.bridgeConnected = false;
+    bpBuildBrowserTabItems(fetched);
+
+    // Optional: also build combined .docx for download without blocking browser batch printing
+    bpSetBuildProgress(true, 90, 'Đang tạo file Word (.docx) dự phòng để tải...');
+    try {
+      await bpRenderDocxFromFetched(fetched, { termVal, catVal, startPage });
+    } catch (docxErr) {
+      console.warn('Optional docx export failed (browser batch print still ready):', docxErr);
+    }
 
     bpSetBuildProgress(false);
     bpSetStep(2);
     bpSyncPageSetupUI();
+    bpEnforceChunkSizeInput(false);
+    bpRebuildChunks();
     bpUpdateStep2HeaderUI();
-    await bpInitBridgeAndCount();
+
+    const offlineBox = document.getElementById('bpBridgeOfflineBox');
+    const onlineBox = document.getElementById('bpBridgeOnlineBox');
+    const hint = document.getElementById('bpStep2StatusHint');
+    if (offlineBox) offlineBox.classList.add('hidden');
+    if (onlineBox) onlineBox.classList.remove('hidden');
+    if (hint) {
+      hint.textContent = `Sẵn sàng in trình duyệt (${bpState.chunks.length} lô · ~${bpState.totalPages} trang). Bấm "In lô này" từng lô y hệt nút In ở app.`;
+    }
   } catch (err) {
     console.error('executeBatchPrintBuildDocx error:', err);
     toast('Lỗi tạo bản in Word hàng loạt: ' + (err.message || err));
