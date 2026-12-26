@@ -1556,19 +1556,24 @@ def render_bia(data):
             'single': ('single', '18'),
         }
         ctype = str(data.get('compound_type') or 'cornerFrame')
-        bv, bsz = cmp_map.get(ctype, ('thinThickMediumGap', '24'))
         pgBdr = sectPr.find(f'{W}pgBorders')
-        if pgBdr is None:
-            pgBdr = ET.SubElement(sectPr, f'{W}pgBorders')
-        pgBdr.set(f'{W}offsetFrom', 'page')
-        for side in ('top', 'left', 'bottom', 'right'):
-            el = pgBdr.find(f'{W}{side}')
-            if el is None:
-                el = ET.SubElement(pgBdr, f'{W}{side}')
-            el.set(f'{W}val', bv)
-            el.set(f'{W}sz', bsz)
-            el.set(f'{W}space', '24')
-            el.set(f'{W}color', '000000')
+        if ctype == 'cornerFrame':
+            # cornerFrame uses exact VML vector frame with 4 archival corner boxes (matching Web 1:1)
+            if pgBdr is not None:
+                sectPr.remove(pgBdr)
+        else:
+            bv, bsz = cmp_map.get(ctype, ('thinThickSmallGap', '24'))
+            if pgBdr is None:
+                pgBdr = ET.SubElement(sectPr, f'{W}pgBorders')
+            pgBdr.set(f'{W}offsetFrom', 'page')
+            for side in ('top', 'left', 'bottom', 'right'):
+                el = pgBdr.find(f'{W}{side}')
+                if el is None:
+                    el = ET.SubElement(pgBdr, f'{W}{side}')
+                el.set(f'{W}val', bv)
+                el.set(f'{W}sz', bsz)
+                el.set(f'{W}space', '24')
+                el.set(f'{W}color', '000000')
 
     usable_w = pg_w - mar_lr * 2          # 14118 twips
     usable_h = pg_h - mar_top - mar_bot   # 9706 twips
@@ -1748,6 +1753,95 @@ def render_bia(data):
     for s_tag in (f'{W}sz', f'{W}szCs'):
         s_el = ET.SubElement(tail_rPr, s_tag)
         s_el.set(f'{W}val', '2')
+
+    if str(data.get('compound_type') or 'cornerFrame') == 'cornerFrame':
+        # Draw crisp vector archival corner-box frame (4 góc vuông + viền mảnh ngoài + viền dày trong)
+        V_NS = NAMESPACES['v']
+        V = f'{{{V_NS}}}'
+        # A4 Landscape = 841.9pt x 595.3pt -> coordsize 8419 x 5953 (10 units = 1pt)
+        x0, y0 = 280, 280
+        fw, fh = 8419 - 560, 5953 - 560
+        inset_in = 42       # 4.2pt gap between outer thin & inner thick lines
+        box = 105           # 10.5pt corner square
+        gap = 28            # 2.8pt white cutout separating corner square from outer thin line
+        tick = 26           # 2.6pt inner corner cross-ticks
+
+        pict_r = ET.SubElement(tail_p, f'{W}r')
+        pict = ET.SubElement(pict_r, f'{W}pict')
+        grp = ET.SubElement(pict, f'{V}group')
+        grp.set('id', 'BiaCornerFrame')
+        grp.set(
+            'style',
+            'position:absolute;left:0;top:0;margin-left:0pt;margin-top:0pt;'
+            'width:841.9pt;height:595.3pt;z-index:-251658240;'
+            'mso-position-horizontal:absolute;mso-position-horizontal-relative:page;'
+            'mso-position-vertical:absolute;mso-position-vertical-relative:page'
+        )
+        grp.set('coordorigin', '0,0')
+        grp.set('coordsize', '8419,5953')
+
+        # 1. Outer thin border
+        r_out = ET.SubElement(grp, f'{V}rect')
+        r_out.set('style', f'position:absolute;left:{x0};top:{y0};width:{fw};height:{fh}')
+        r_out.set('filled', 'f')
+        r_out.set('strokecolor', '#000000')
+        r_out.set('strokeweight', '1.2pt')
+
+        # 2. Inner thick border
+        r_in = ET.SubElement(grp, f'{V}rect')
+        r_in.set('style', f'position:absolute;left:{x0 + inset_in};top:{y0 + inset_in};width:{fw - inset_in * 2};height:{fh - inset_in * 2}')
+        r_in.set('filled', 'f')
+        r_in.set('strokecolor', '#000000')
+        r_in.set('strokeweight', '2.75pt')
+
+        # 3. Four archival corner boxes (TL, TR, BL, BR)
+        corners = [
+            (x0, y0, 1, 1),
+            (x0 + fw, y0, -1, 1),
+            (x0, y0 + fh, 1, -1),
+            (x0 + fw, y0 + fh, -1, -1),
+        ]
+        for cx, cy, sx, sy in corners:
+            # 3a. Two small white masks breaking the outer thin line right next to the corner box
+            mx1 = cx + box if sx > 0 else cx - box - gap
+            my1 = cy - 14
+            m_h = ET.SubElement(grp, f'{V}rect')
+            m_h.set('style', f'position:absolute;left:{mx1};top:{my1};width:{gap};height:28')
+            m_h.set('filled', 't')
+            m_h.set('fillcolor', '#FFFFFF')
+            m_h.set('stroked', 'f')
+
+            mx2 = cx - 14
+            my2 = cy + box if sy > 0 else cy - box - gap
+            m_v = ET.SubElement(grp, f'{V}rect')
+            m_v.set('style', f'position:absolute;left:{mx2};top:{my2};width:28;height:{gap}')
+            m_v.set('filled', 't')
+            m_v.set('fillcolor', '#FFFFFF')
+            m_v.set('stroked', 'f')
+
+            # 3b. Corner square (hollow so the inner thick corner sits right inside it)
+            bx = cx if sx > 0 else cx - box
+            by = cy if sy > 0 else cy - box
+            c_box = ET.SubElement(grp, f'{V}rect')
+            c_box.set('style', f'position:absolute;left:{bx};top:{by};width:{box};height:{box}')
+            c_box.set('filled', 'f')
+            c_box.set('strokecolor', '#000000')
+            c_box.set('strokeweight', '1.2pt')
+
+            # 3c. Two short inner ticks extending from the corner square's inner vertex
+            ix, iy = cx + sx * box, cy + sy * box
+            l_h = ET.SubElement(grp, f'{V}line')
+            l_h.set('from', f'{ix},{iy}')
+            l_h.set('to', f'{ix + sx * tick},{iy}')
+            l_h.set('strokecolor', '#000000')
+            l_h.set('strokeweight', '1.2pt')
+
+            l_v = ET.SubElement(grp, f'{V}line')
+            l_v.set('from', f'{ix},{iy}')
+            l_v.set('to', f'{ix},{iy + sy * tick}')
+            l_v.set('strokecolor', '#000000')
+            l_v.set('strokeweight', '1.2pt')
+
     body.insert(1, tail_p)
 
     return _save_cloned_docx(entries, root)
