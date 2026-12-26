@@ -432,7 +432,8 @@ _VI_TITLE_PAIR_RE = re.compile(
 _VI_TRAILING_LETTER_RE = re.compile(
     r'(?<![A-Za-zÀ-ỹ])([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\u00A0]+) ([A-Z])(?![A-Za-zÀ-ỹ0-9])'
 )
-PROTECT_BREAK_KEYS = {'trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia'}
+# Keep narrow columns (tac_gia, ghi_chu) OUT of PROTECT_BREAK_KEYS so non-breaking spaces NEVER force Word to split mid-word (e.g. mộc đ/ỏ, DOANH NG/HIỆP, T/NHH)!
+PROTECT_BREAK_KEYS = {'trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung'}
 
 
 def strip_vi_break_chars(text):
@@ -1087,13 +1088,20 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
         else:
             k_col = col.get('key')
             disp_val = protect_vi_text_breaks(val) if k_col in PROTECT_BREAK_KEYS else val
-            if k_col in ('so_ky_hieu', 'tac_gia') and disp_val:
-                if k_col == 'tac_gia' and len(disp_val) <= 13 and '-' in disp_val:
-                    # Keep short hyphenated author codes (BTC-TU, UBKT-TU, BCĐ-07, BTC-ĐUKDN, TBNS-ĐUKDN) intact on 1 line!
+            if k_col == 'so_ky_hieu' and disp_val:
+                # Keep hyphens inside short doc codes / acronyms non-breaking so Word wraps cleanly after "/"
+                disp_val = re.sub(r'(\d+)\-([A-Za-zÀ-ỹ]+)', r'\1' + '\u2011' + r'\2', disp_val)
+            elif k_col == 'tac_gia' and disp_val:
+                if len(disp_val) <= 7 and '-' in disp_val:
+                    # Only glue ultra-short hyphenated codes (BTC-TU, UBKT-TU, BCĐ-07, BCĐ-35, VP-TU, BTG-TU, BCH-TW)
+                    # Longer codes (BCH-ĐUKDN, BTC-ĐUKDN, TBNS-ĐUKDN) keep regular '-' so Word breaks cleanly as BCH- / ĐUKDN, NEVER BCH-ĐUKD / N!
                     disp_val = disp_val.replace('-', '\u2011')
+            elif k_col == 'so_trang' and disp_val and '/' in disp_val and '\n' not in disp_val:
+                # Never split digits mid-number (140/15 / 0) -> break cleanly right after "/" (140/ \n 150) when >= 6 chars
+                if len(disp_val) >= 6:
+                    disp_val = re.sub(r'\s*/\s*', '/\n', disp_val)
                 else:
-                    # Keep hyphens inside short doc codes / acronyms non-breaking so Word wraps cleanly after "/"
-                    disp_val = re.sub(r'(\d+)\-([A-Za-zÀ-ỹ]+)', r'\1' + '\u2011' + r'\2', disp_val)
+                    disp_val = disp_val.replace('/', '/\u200B')
             _set_cell_text(tc, disp_val, strip_numpr=True)
             _set_tc_align(tc, col.get('align') or ('left' if k_col in TOP_VALIGN_KEYS else 'center'))
             default_va = 'top' if k_col in TOP_VALIGN_KEYS else 'middle'
@@ -1379,6 +1387,137 @@ _AUTHOR_EXACT_MAP = {
 }
 
 
+_AUTHOR_KEEP_UPPER = {
+    'BCH', 'BTV', 'BTC', 'BTG', 'UBKT', 'VP', 'TU', 'TW', 'ĐUKDN', 'ĐBKDN', 'ĐUKKT', 'ĐBKKT',
+    'ĐUK', 'ĐU', 'ĐN', 'TNHH', 'MTV', 'CP', 'TMCP', 'KCN', 'BQL', 'IDICO', 'BIBICA', 'NET',
+    'TTC', 'VN', 'UBND', 'NHNN', 'PTNT', 'ĐT', 'PTVN', 'DVTH', 'XSKT', 'KT', 'QCDC', 'CCB',
+    'BCĐ', 'ĐCSVN', 'CB', 'CFT', 'VTĐB', 'CPĐTPT', 'NH', 'BP', 'CNTP', 'PTKCN', 'ĐLĐN',
+    'CKCN', 'TTĐ', 'TBNS', 'TBDS', 'TBVK', 'CBCQ', 'CQ', 'ĐHĐB', 'TP', 'HĐND', 'MTTQ',
+    'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
+}
+_AUTHOR_LOWER_MID = {'và', 'của', 'các', 'tại', 'về', 'số', 'từ', 'đến', 'cho', 'trong', 'theo', 'với'}
+_AUTHOR_BRAND_CASE = {
+    'SONADEZI': 'Sonadezi',
+    'DONAFOODS': 'Donafoods',
+    'AJINOMOTO': 'Ajinomoto',
+    'VINACAFÉ': 'Vinacafé',
+    'VINACAFE': 'Vinacafé',
+    'BIBICA': 'Bibica',
+    'NHNO': 'NHNo',
+}
+
+
+def _smart_title_case_org(text):
+    """Convert ALL-CAPS Vietnamese organization author names to clean Title/Sentence case while preserving acronyms."""
+    # Only convert if string has spaces and is predominantly uppercase (not already mixed case)
+    letters = [c for c in text if c.isalpha()]
+    if len(letters) < 6:
+        return text
+    upper_ratio = sum(1 for c in letters if c.isupper()) / float(len(letters))
+    if upper_ratio < 0.85 or ' ' not in text:
+        return text
+
+    def _case_segment(seg, is_first_seg):
+        words = seg.split(' ')
+        out_w = []
+        for idx, w in enumerate(words):
+            if not w:
+                continue
+            # Split attached punctuation prefix/suffix (e.g. "TP.HỒ", "NHNN&PTNT", "CTY,")
+            if '&' in w:
+                parts = [_case_segment(p, idx == 0 and is_first_seg) for p in w.split('&')]
+                out_w.append('&'.join(parts))
+                continue
+            m_p = re.match(r'^([^A-Za-zÀ-ỹ0-9]*)([A-Za-zÀ-ỹ0-9.]+)([^A-Za-zÀ-ỹ0-9]*)$', w)
+            if not m_p:
+                out_w.append(w)
+                continue
+            pre, core, suf = m_p.group(1), m_p.group(2), m_p.group(3)
+            if '.' in core:
+                dot_parts = core.split('.')
+                cased_dots = []
+                for dp in dot_parts:
+                    du = dp.upper()
+                    if du in _AUTHOR_KEEP_UPPER or (len(du) <= 2 and du.isalpha()):
+                        cased_dots.append(du)
+                    else:
+                        cased_dots.append(dp[:1].upper() + dp[1:].lower() if dp else '')
+                out_w.append(pre + '.'.join(cased_dots) + suf)
+                continue
+            cu = core.upper()
+            cl = core.lower()
+            if cu in _AUTHOR_BRAND_CASE:
+                out_w.append(pre + _AUTHOR_BRAND_CASE[cu] + suf)
+            elif cu in _AUTHOR_KEEP_UPPER or (any(ch.isdigit() for ch in cu) and any(ch.isalpha() for ch in cu)):
+                out_w.append(pre + cu + suf)
+            elif cl in _AUTHOR_LOWER_MID and not (idx == 0 and is_first_seg):
+                out_w.append(pre + cl + suf)
+            else:
+                out_w.append(pre + core[:1].upper() + core[1:].lower() + suf)
+        return ' '.join(out_w)
+
+    segs = text.split('-')
+    res = '-'.join(_case_segment(sg, i == 0) for i, sg in enumerate(segs))
+    # Polish standard Vietnamese archival noun pairs (lowercase second syllable where standard)
+    polish_pairs = [
+        (r'\bĐảng Ủy\b', 'Đảng ủy'),
+        (r'\bĐảng Bộ\b', 'Đảng bộ'),
+        (r'\bChi Bộ\b', 'Chi bộ'),
+        (r'\bTỉnh Đoàn\b', 'Tỉnh đoàn'),
+        (r'\bBan Tổ Chức\b', 'Ban Tổ chức'),
+        (r'\bBan Tuyên Giáo\b', 'Ban Tuyên giáo'),
+        (r'\bBan Chỉ Đạo\b', 'Ban Chỉ đạo'),
+        (r'\bBan Quản Lý\b', 'Ban Quản lý'),
+        (r'\bBan Thẩm Tra\b', 'Ban Thẩm tra'),
+        (r'\bVăn Phòng\b', 'Văn phòng'),
+        (r'\bTổ Giúp Việc\b', 'Tổ Giúp việc'),
+        (r'\bTổ Kiểm Tra\b', 'Tổ Kiểm tra'),
+        (r'\bTổ Thẩm Tra\b', 'Tổ Thẩm tra'),
+        (r'\bTiểu Ban\b', 'Tiểu ban'),
+        (r'\bCông Ty\b', 'Công ty'),
+        (r'\bCty\b', 'Công ty'),
+        (r'\bTổng Công Ty\b', 'Tổng Công ty'),
+        (r'\bCổ Phần\b', 'Cổ phần'),
+        (r'\bDoanh Nghiệp\b', 'Doanh nghiệp'),
+        (r'\bCông Nghiệp\b', 'Công nghiệp'),
+        (r'\bThực Phẩm\b', 'Thực phẩm'),
+        (r'\bĐiện Lực\b', 'Điện lực'),
+        (r'\bViễn Thông\b', 'Viễn thông'),
+        (r'\bXăng Dầu\b', 'Xăng dầu'),
+        (r'\bPhát Triển\b', 'Phát triển'),
+        (r'\bĐô Thị\b', 'Đô thị'),
+        (r'\bKhu Công Nghiệp\b', 'Khu Công nghiệp'),
+        (r'\bCông Đoàn\b', 'Công đoàn'),
+        (r'\bĐầu Tư\b', 'Đầu tư'),
+        (r'\bXây Dựng\b', 'Xây dựng'),
+        (r'\bVật Liệu\b', 'Vật liệu'),
+        (r'\bChi Nhánh\b', 'Chi nhánh'),
+        (r'\bBến Xe\b', 'Bến xe'),
+        (r'\bDịch Vụ\b', 'Dịch vụ'),
+        (r'\bVận Tải\b', 'Vận tải'),
+        (r'\bBột Giặt\b', 'Bột giặt'),
+        (r'\bĐiện Tử\b', 'Điện tử'),
+        (r'\bÔ Tô\b', 'Ô tô'),
+        (r'\bXổ Số\b', 'Xổ số'),
+        (r'\bKiến Thiết\b', 'Kiến thiết'),
+        (r'\bTổng Hợp\b', 'Tổng hợp'),
+        (r'\bMột Thành Viên\b', 'Một Thành viên'),
+        (r'\bTrung Ương\b', 'Trung ương'),
+        (r'\bTrung Tâm\b', 'Trung tâm'),
+        (r'\bTư Cách\b', 'Tư cách'),
+        (r'\bĐại Biểu\b', 'Đại biểu'),
+        (r'\bXác Minh\b', 'Xác minh'),
+        (r'\bGiải Quyết\b', 'Giải quyết'),
+        (r'\bKhiếu Nại\b', 'Khiếu nại'),
+        (r'\bBưu Chính\b', 'Bưu chính'),
+        (r'\bTập Đoàn\b', 'Tập đoàn'),
+        (r'\bTỉnh Ủy\b', 'Tỉnh Ủy'),
+    ]
+    for pat, rep in polish_pairs:
+        res = re.sub(pat, rep, res)
+    return res
+
+
 def _normalize_mlvb_author(raw_val):
     """Standardize MLVB Author names: compact dashes (no spaces around '-'), unified casing & abbreviations."""
     s = unicodedata.normalize('NFC', str(raw_val or '')).strip()
@@ -1392,8 +1531,8 @@ def _normalize_mlvb_author(raw_val):
     if key in _AUTHOR_EXACT_MAP:
         return _AUTHOR_EXACT_MAP[key]
 
-    # General rule-based normalization for all other author strings
-    out = s
+    # Convert ALL-CAPS full organization names to clean Title/Sentence case matching user's standard
+    out = _smart_title_case_org(s)
     # Standardize recurring organizational phrases to Title/Sentence style
     out = re.sub(r'(?i)\btỉnh\s+[uủ][yỷ]\b', 'Tỉnh Ủy', out)
     out = re.sub(r'(?i)\bban\s+tuyên\s+giáo\b', 'Ban Tuyên giáo', out)

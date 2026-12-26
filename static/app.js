@@ -8811,7 +8811,8 @@ function optimizePrintTableColumns(clone, mold) {
 }
 
 // 5-layer idempotent Vietnamese line-break protector + cleaner (Web === Print === Word 1:1 parity)
-const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung', 'ghi_chu', 'tac_gia']);
+// Keep narrow columns (tac_gia, ghi_chu) OUT of PROTECT_BREAK_KEYS so non-breaking spaces never force mid-word splits (mộc đ/ỏ, DOANH NG/HIỆP, T/NHH)!
+const PROTECT_BREAK_KEYS = new Set(['trich_yeu', 'so_ky_hieu', 'tieu_de', 'ten_dvbq', 'noi_dung']);
 
 function stripBreakProtectChars(s) {
   return String(s ?? '')
@@ -9166,8 +9167,13 @@ function buildCleanPrintClone(mold = currentMold) {
       // Soft break opportunity after "/" as fallback if column is ever squeezed
       div.innerHTML = esc(rawVal).replace(/\//g, '/<wbr>');
     } else if (k === 'so_trang' && /[\/,\-]/.test(rawVal)) {
-      // Soft break after "/", "-", or "," in Trang số (e.g. 103/<wbr>104) so digits never clip
-      div.innerHTML = esc(rawVal).replace(/([\/,\-])/g, '$1<wbr>');
+      // Break cleanly after "/" on 6+ char page ranges (e.g. 140/\n150) so digits NEVER split as 140/15 / 0
+      const cleanPg = rawVal.trim();
+      if (cleanPg.includes('/') && cleanPg.length >= 6 && !cleanPg.includes('\n')) {
+        div.innerHTML = esc(cleanPg).replace(/\s*\/\s*/g, '/<br>');
+      } else {
+        div.innerHTML = esc(rawVal).replace(/([\/,\-])/g, '$1<wbr>');
+      }
     } else if (k === 'so_ky_hieu' || k === 'tac_gia') {
       // Break cleanly after "/" while keeping agency acronyms (BTCTU, ĐUKDN, ĐUK, UBKTTU, BTGTU...) intact on one line
       div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true);
@@ -9897,13 +9903,82 @@ const _MLVB_AUTHOR_EXACT_MAP = {
   'tổ giúp việc-tỉnh uỷ': 'Tổ Giúp việc-Tỉnh Ủy',
 };
 
+const _AUTHOR_KEEP_UPPER_JS = new Set([
+  'BCH', 'BTV', 'BTC', 'BTG', 'UBKT', 'VP', 'TU', 'TW', 'ĐUKDN', 'ĐBKDN', 'ĐUKKT', 'ĐBKKT',
+  'ĐUK', 'ĐU', 'ĐN', 'TNHH', 'MTV', 'CP', 'TMCP', 'KCN', 'BQL', 'IDICO', 'BIBICA', 'NET',
+  'TTC', 'VN', 'UBND', 'NHNN', 'PTNT', 'ĐT', 'PTVN', 'DVTH', 'XSKT', 'KT', 'QCDC', 'CCB',
+  'BCĐ', 'ĐCSVN', 'CB', 'CFT', 'VTĐB', 'CPĐTPT', 'NH', 'BP', 'CNTP', 'PTKCN', 'ĐLĐN',
+  'CKCN', 'TTĐ', 'TBNS', 'TBDS', 'TBVK', 'CBCQ', 'CQ', 'ĐHĐB', 'TP', 'HĐND', 'MTTQ',
+  'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
+]);
+const _AUTHOR_LOWER_MID_JS = new Set(['và', 'của', 'các', 'tại', 'về', 'số', 'từ', 'đến', 'cho', 'trong', 'theo', 'với']);
+const _AUTHOR_BRAND_CASE_JS = {
+  SONADEZI: 'Sonadezi',
+  DONAFOODS: 'Donafoods',
+  AJINOMOTO: 'Ajinomoto',
+  'VINACAFÉ': 'Vinacafé',
+  VINACAFE: 'Vinacafé',
+  BIBICA: 'Bibica',
+  NHNO: 'NHNo',
+};
+
+function smartTitleCaseAuthorOrg(text) {
+  const letters = text.match(/[A-Za-zÀ-ỹ]/g) || [];
+  if (letters.length < 6 || !text.includes(' ')) return text;
+  const upperCnt = letters.filter(c => c === c.toLocaleUpperCase('vi-VN') && c !== c.toLocaleLowerCase('vi-VN')).length;
+  if (upperCnt / letters.length < 0.85) return text;
+
+  const capFirst = (w) => w ? (w.slice(0, 1).toLocaleUpperCase('vi-VN') + w.slice(1).toLocaleLowerCase('vi-VN')) : '';
+  const caseSeg = (seg, isFirstSeg) => seg.split(' ').filter(Boolean).map((w, idx) => {
+    if (w.includes('&')) return w.split('&').map(p => caseSeg(p, idx === 0 && isFirstSeg)).join('&');
+    const m = w.match(/^([^A-Za-zÀ-ỹ0-9]*)([A-Za-zÀ-ỹ0-9.]+)([^A-Za-zÀ-ỹ0-9]*)$/);
+    if (!m) return w;
+    const [, pre, core, suf] = m;
+    if (core.includes('.')) {
+      return pre + core.split('.').map(dp => {
+        const du = dp.toLocaleUpperCase('vi-VN');
+        return (_AUTHOR_KEEP_UPPER_JS.has(du) || (du.length <= 2 && /^[A-Za-zÀ-ỹ]+$/.test(du))) ? du : capFirst(dp);
+      }).join('.') + suf;
+    }
+    const cu = core.toLocaleUpperCase('vi-VN');
+    const cl = core.toLocaleLowerCase('vi-VN');
+    if (_AUTHOR_BRAND_CASE_JS[cu]) return pre + _AUTHOR_BRAND_CASE_JS[cu] + suf;
+    if (_AUTHOR_KEEP_UPPER_JS.has(cu) || (/\d/.test(cu) && /[A-Za-zÀ-ỹ]/.test(cu))) return pre + cu + suf;
+    if (_AUTHOR_LOWER_MID_JS.has(cl) && !(idx === 0 && isFirstSeg)) return pre + cl + suf;
+    return pre + capFirst(core) + suf;
+  }).join(' ');
+
+  let res = text.split('-').map((sg, i) => caseSeg(sg, i === 0)).join('-');
+  const polish = [
+    [/Đảng Ủy/g, 'Đảng ủy'], [/Đảng Bộ/g, 'Đảng bộ'], [/Chi Bộ/g, 'Chi bộ'],
+    [/Tỉnh Đoàn/g, 'Tỉnh đoàn'], [/Ban Tổ Chức/g, 'Ban Tổ chức'], [/Ban Tuyên Giáo/g, 'Ban Tuyên giáo'],
+    [/Ban Chỉ Đạo/g, 'Ban Chỉ đạo'], [/Ban Quản Lý/g, 'Ban Quản lý'], [/Ban Thẩm Tra/g, 'Ban Thẩm tra'],
+    [/Văn Phòng/g, 'Văn phòng'], [/Tổ Giúp Việc/g, 'Tổ Giúp việc'], [/Tổ Kiểm Tra/g, 'Tổ Kiểm tra'],
+    [/Tổ Thẩm Tra/g, 'Tổ Thẩm tra'], [/Tiểu Ban/g, 'Tiểu ban'],
+    [/Tổng Công Ty/g, 'Tổng Công ty'], [/Công Ty/g, 'Công ty'], [/(?<![A-Za-zÀ-ỹ])Cty(?![A-Za-zÀ-ỹ])/g, 'Công ty'],
+    [/Cổ Phần/g, 'Cổ phần'], [/Doanh Nghiệp/g, 'Doanh nghiệp'], [/Công Nghiệp/g, 'Công nghiệp'],
+    [/Thực Phẩm/g, 'Thực phẩm'], [/Điện Lực/g, 'Điện lực'], [/Viễn Thông/g, 'Viễn thông'],
+    [/Xăng Dầu/g, 'Xăng dầu'], [/Phát Triển/g, 'Phát triển'], [/Đô Thị/g, 'Đô thị'],
+    [/Công Đoàn/g, 'Công đoàn'], [/Đầu Tư/g, 'Đầu tư'], [/Xây Dựng/g, 'Xây dựng'],
+    [/Vật Liệu/g, 'Vật liệu'], [/Chi Nhánh/g, 'Chi nhánh'], [/Bến Xe/g, 'Bến xe'],
+    [/Dịch Vụ/g, 'Dịch vụ'], [/Vận Tải/g, 'Vận tải'], [/Bột Giặt/g, 'Bột giặt'],
+    [/Điện Tử/g, 'Điện tử'], [/Ô Tô/g, 'Ô tô'], [/Xổ Số/g, 'Xổ số'],
+    [/Kiến Thiết/g, 'Kiến thiết'], [/Tổng Hợp/g, 'Tổng hợp'], [/Một Thành Viên/g, 'Một Thành viên'],
+    [/Trung Ương/g, 'Trung ương'], [/Trung Tâm/g, 'Trung tâm'], [/Tư Cách/g, 'Tư cách'],
+    [/Đại Biểu/g, 'Đại biểu'], [/Xác Minh/g, 'Xác minh'], [/Giải Quyết/g, 'Giải quyết'],
+    [/Khiếu Nại/g, 'Khiếu nại'], [/Bưu Chính/g, 'Bưu chính'], [/Tập Đoàn/g, 'Tập đoàn'],
+  ];
+  for (const [re, rep] of polish) res = res.replace(re, rep);
+  return res;
+}
+
 function normalizeMlvbAuthor(rawVal) {
   let s = String(rawVal || '').normalize('NFC').trim();
   if (!s || s === '//') return s;
   s = s.replace(/\s+/g, ' ').replace(/\s*[\-–—_]\s*/g, '-').replace(/\s*\?\s*/g, '-');
   const key = s.toLocaleLowerCase('vi-VN');
   if (_MLVB_AUTHOR_EXACT_MAP[key]) return _MLVB_AUTHOR_EXACT_MAP[key];
-  let out = s
+  let out = smartTitleCaseAuthorOrg(s)
     .replace(/(?<![A-Za-zÀ-ỹ])tỉnh\s+[uủ][yỷ](?![A-Za-zÀ-ỹ])/gi, 'Tỉnh Ủy')
     .replace(/(?<![A-Za-zÀ-ỹ])ban\s+tuyên\s+giáo(?![A-Za-zÀ-ỹ])/gi, 'Ban Tuyên giáo')
     .replace(/(?<![A-Za-zÀ-ỹ])ban\s+tổ\s+chức(?![A-Za-zÀ-ỹ])/gi, 'Ban Tổ chức')
