@@ -1427,8 +1427,8 @@ const DEFAULT_COLUMNS = {
     { key: 'stt', label: 'STT', width_pct: 4.0, align: 'center', is_stt: true },
     { key: 'so_ky_hieu', label: 'Số,\nký hiệu', width_pct: 11.5, align: 'center' },
     { key: 'ngay_thang', label: 'Ngày\ntháng', width_pct: 9.5, align: 'center' },
-    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 36.5, align: 'left' },
-    { key: 'tac_gia', label: 'Tác giả', width_pct: 9.5, align: 'center' },
+    { key: 'trich_yeu', label: 'Tên loại và trích yếu', width_pct: 35.5, align: 'left' },
+    { key: 'tac_gia', label: 'Tác giả', width_pct: 10.5, align: 'center' },
     { key: 'ban_goc_chinh', label: 'Bản gốc/\nBản chính', width_pct: 7.2, align: 'center' },
     { key: 'ban_sao', label: 'Bản\nsao', width_pct: 5.0, align: 'center' },
     { key: 'do_mat', label: 'Độ\nmật', width_pct: 4.8, align: 'center' },
@@ -9118,7 +9118,27 @@ function protectVietnameseTextBreaks(text) {
 
 const AGENCY_NO_SPLIT_RE = /(?<![A-Za-zÀ-ỹ0-9])(BTCĐUKDN|BTCĐUK|BTCĐU|UBKTĐUKDN|UBKTĐUK|UBKTĐU|UBKTTU|UBKTTW|BTCTU|BTCTW|BTGTU|BTGTW|VPĐUKDN|VPĐUK|VPTU|VPTW|ĐUKDN|ĐUKKT|ĐUKCQ|ĐUK|ĐBKDN|ĐBKKT|BCHTU|BTVTU|BCHTW|BTV|BCH|UBKT|UBND|HĐND|MTTQ|TCCSĐ|BCĐ35|BCĐ07|TBNS|TBVK|CBCQ|ĐCSVN|CTCP|TNHH|TMCP|CNTP|KCN|BTG|BTC|TCT|MTV|TW)(?![A-Za-zÀ-ỹ0-9])/gi;
 
-function formatSafeAgencyCodeHtml(rawVal, allowSlashBreak = true, isDocCodeCol = false) {
+const _AUTHOR_ATOMIC_PHRASES_JS = [
+  'Đảng ủy', 'Đảng uỷ', 'Đảng bộ', 'Chi bộ', 'Tỉnh Ủy', 'Tỉnh Uỷ', 'Tỉnh đoàn', 'Cơ quan',
+  'Tiểu ban', 'Nhân sự', 'Văn phòng', 'Tổ chức', 'Tuyên giáo', 'Chỉ đạo', 'Quản lý', 'Thẩm tra',
+  'Giúp việc', 'Kiểm tra', 'Thực hiện', 'Tư cách', 'Đại biểu', 'Xác minh',
+  'Giải quyết', 'Khiếu nại', 'Trung ương', 'Trung tâm', 'BCH Đoàn', 'Hội CCB', 'Đoàn KT',
+  'Công đoàn', 'Doanh nghiệp', 'Công ty', 'Cổ phần', 'Tín Nghĩa', 'Đô thị',
+  'Công nghiệp', 'Thực phẩm', 'Phát triển', 'Điện lực', 'Viễn thông', 'Xăng dầu',
+  'Đầu tư', 'Xây dựng', 'Vật liệu', 'Chi nhánh', 'Bến xe', 'Dịch vụ', 'Vận tải',
+  'Bột giặt', 'Điện tử', 'Ô tô', 'Xổ số', 'Kiến thiết', 'Tổng hợp', 'Thành viên',
+  'Bưu chính', 'Tập đoàn', 'TNHH MTV',
+  'Đồng Nai', 'Biên Hòa', 'Biên Hoà', 'Việt Nam', 'Chí Minh',
+  'Cường Thuận', 'Đinh Thuận', 'Trường Hải', 'Phú Cường',
+].sort((a, b) => b.length - a.length);
+const _AUTHOR_NO_SPLIT_TOKEN_RE = new RegExp(
+  `&[A-Za-zÀ-ỹ0-9]+|(?<![A-Za-zÀ-ỹ0-9])(?:${
+    _AUTHOR_ATOMIC_PHRASES_JS.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  }|(?:Chi bộ|Số|Đoàn)\\s+\\d+|BTCĐUKDN|BTCĐUK|BTCĐU|UBKTĐUKDN|UBKTĐUK|UBKTĐU|UBKTTU|UBKTTW|BTCTU|BTCTW|BTGTU|BTGTW|VPĐUKDN|VPĐUK|VPTU|VPTW|ĐUKDN|ĐUKKT|ĐUKCQ|ĐUK|ĐBKDN|ĐBKKT|BCHTU|BTVTU|BCHTW|BTV|BCH|UBKT|UBND|HĐND|MTTQ|TCCSĐ|BCĐ35|BCĐ07|TBNS|TBVK|CBCQ|ĐCSVN|CTCP|TNHH|TMCP|CNTP|KCN|BTG|BTC|TCT|MTV|TW|NHNN|NHNo|PTNT)(?![A-Za-zÀ-ỹ0-9])`,
+  'gi'
+);
+
+function formatSafeAgencyCodeHtml(rawVal, allowSlashBreak = true, isDocCodeCol = false, isAuthorCol = false) {
   const clean = stripBreakProtectChars(String(rawVal || ''));
   if (isDocCodeCol) {
     // Match Word standard: if long code (e.g. 6314-CV/BTCTU, 2048-CV/UBKTTU), break cleanly right after '-' (6314- / CV/BTCTU)
@@ -9130,6 +9150,38 @@ function formatSafeAgencyCodeHtml(rawVal, allowSlashBreak = true, isDocCodeCol =
         : esc(tail).replace(/\//g, '/<wbr>').replace(AGENCY_NO_SPLIT_RE, '<span class="no-split-code">$1</span>');
       return `${esc(head)}<wbr>${safeTail}`;
     }
+  }
+  if (isAuthorCol) {
+    // Single non-overlapping pass on plain normalized text: never nest <span> or match inside HTML tags!
+    const norm = normalizeMlvbAuthor(clean);
+    const out = [];
+    let last = 0;
+    const emitGap = (seg) => {
+      if (!seg) return;
+      out.push(
+        esc(seg)
+          .replace(/-/g, '-<wbr>')
+          .replace(/\//g, '/<wbr>')
+      );
+    };
+    _AUTHOR_NO_SPLIT_TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = _AUTHOR_NO_SPLIT_TOKEN_RE.exec(norm)) !== null) {
+      if (m.index > last) emitGap(norm.slice(last, m.index));
+      const tok = m[0];
+      const prefixWbr = tok.startsWith('&') ? '<wbr>' : '';
+      const afterCh = norm[m.index + tok.length] || '';
+      if (afterCh === '-') {
+        out.push(`${prefixWbr}<span class="no-split-code">${esc(tok)}-</span><wbr>`);
+        last = m.index + tok.length + 1;
+        _AUTHOR_NO_SPLIT_TOKEN_RE.lastIndex = last;
+      } else {
+        out.push(`${prefixWbr}<span class="no-split-code">${esc(tok)}</span>`);
+        last = m.index + tok.length;
+      }
+    }
+    if (last < norm.length) emitGap(norm.slice(last));
+    return out.join('');
   }
   let html = esc(clean);
   if (allowSlashBreak) {
@@ -9190,7 +9242,7 @@ function buildCleanPrintClone(mold = currentMold) {
       // Break cleanly right after '-' (6314- / CV/BTCTU) while keeping agency acronyms intact
       div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, true);
     } else if (k === 'tac_gia') {
-      div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, false);
+      div.innerHTML = formatSafeAgencyCodeHtml(rawVal, true, false, true);
     } else if (PROTECT_BREAK_KEYS.has(k)) {
       div.innerHTML = formatSafeAgencyCodeHtml(protectVietnameseTextBreaks(rawVal), false);
     } else {
@@ -9923,6 +9975,8 @@ const _AUTHOR_KEEP_UPPER_JS = new Set([
   'TTC', 'VN', 'UBND', 'NHNN', 'PTNT', 'ĐT', 'PTVN', 'DVTH', 'XSKT', 'KT', 'QCDC', 'CCB',
   'BCĐ', 'ĐCSVN', 'CB', 'CFT', 'VTĐB', 'CPĐTPT', 'NH', 'BP', 'CNTP', 'PTKCN', 'ĐLĐN',
   'CKCN', 'TTĐ', 'TBNS', 'TBDS', 'TBVK', 'CBCQ', 'CQ', 'ĐHĐB', 'TP', 'HĐND', 'MTTQ',
+  'VPĐUKDN', 'ĐUTCTCNTP', 'ĐUTCT', 'ĐUCT', 'CBCĐ', 'CBBQL', 'CBCTDĐ', 'CNTPĐN', 'ĐUBQL',
+  'TC', 'TG', 'TN', 'CT',
   'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
 ]);
 const _AUTHOR_LOWER_MID_JS = new Set(['và', 'của', 'các', 'tại', 'về', 'số', 'từ', 'đến', 'cho', 'trong', 'theo', 'với']);
@@ -9938,7 +9992,7 @@ const _AUTHOR_BRAND_CASE_JS = {
 
 function smartTitleCaseAuthorOrg(text) {
   const letters = text.match(/[A-Za-zÀ-ỹ]/g) || [];
-  if (letters.length < 6 || !text.includes(' ')) return text;
+  if (letters.length < 5 || !text.includes(' ')) return text;
   const upperCnt = letters.filter(c => c === c.toLocaleUpperCase('vi-VN') && c !== c.toLocaleLowerCase('vi-VN')).length;
   if (upperCnt / letters.length < 0.85) return text;
 
@@ -9951,7 +10005,7 @@ function smartTitleCaseAuthorOrg(text) {
     if (core.includes('.')) {
       return pre + core.split('.').map(dp => {
         const du = dp.toLocaleUpperCase('vi-VN');
-        return (_AUTHOR_KEEP_UPPER_JS.has(du) || (du.length <= 2 && /^[A-Za-zÀ-ỹ]+$/.test(du))) ? du : capFirst(dp);
+        return (_AUTHOR_KEEP_UPPER_JS.has(du) || (du.length <= 2 && /^[A-Za-z]+$/.test(du))) ? du : capFirst(dp);
       }).join('.') + suf;
     }
     const cu = core.toLocaleUpperCase('vi-VN');
@@ -9964,7 +10018,8 @@ function smartTitleCaseAuthorOrg(text) {
 
   let res = text.split('-').map((sg, i) => caseSeg(sg, i === 0)).join('-');
   const polish = [
-    [/Đảng Ủy/g, 'Đảng ủy'], [/Đảng Bộ/g, 'Đảng bộ'], [/Chi Bộ/g, 'Chi bộ'],
+    [/Đảng [ỦU][yỷ]/g, 'Đảng ủy'], [/Đảng Bộ/g, 'Đảng bộ'], [/Chi Bộ/g, 'Chi bộ'],
+    [/Cơ Quan/g, 'Cơ quan'], [/TP\.([A-ZÀ-Ỹ])/g, 'TP. $1'],
     [/Tỉnh Đoàn/g, 'Tỉnh đoàn'], [/Ban Tổ Chức/g, 'Ban Tổ chức'], [/Ban Tuyên Giáo/g, 'Ban Tuyên giáo'],
     [/Ban Chỉ Đạo/g, 'Ban Chỉ đạo'], [/Ban Quản Lý/g, 'Ban Quản lý'], [/Ban Thẩm Tra/g, 'Ban Thẩm tra'],
     [/Văn Phòng/g, 'Văn phòng'], [/Tổ Giúp Việc/g, 'Tổ Giúp việc'], [/Tổ Kiểm Tra/g, 'Tổ Kiểm tra'],

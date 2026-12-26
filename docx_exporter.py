@@ -436,22 +436,205 @@ _VI_TRAILING_LETTER_RE = re.compile(
 PROTECT_BREAK_KEYS = {'trich_yeu', 'tieu_de', 'ten_dvbq', 'noi_dung'}
 
 
-def _est_code_width_twips(text, font_pt=12.5):
-    """Estimate rendered width (twips) of an uppercase/digit archival doc code in Times New Roman."""
-    scale = float(font_pt or 12.5) / 12.0
+_TNR_12_TWIPS = {
+    ' ': 60, '!': 80, '"': 98, '#': 120, '$': 120, '%': 200, '&': 187, "'": 43,
+    '(': 80, ')': 80, '*': 120, '+': 135, ',': 60, '-': 80, '.': 60, '/': 67,
+    '0': 120, '1': 120, '2': 120, '3': 120, '4': 120, '5': 120, '6': 120, '7': 120, '8': 120, '9': 120,
+    ':': 67, ';': 67, '<': 135, '=': 135, '>': 135, '?': 107, '@': 221,
+    'A': 173, 'B': 160, 'C': 160, 'D': 173, 'E': 147, 'F': 133, 'G': 173, 'H': 173,
+    'I': 80,  'J': 93,  'K': 173, 'L': 147, 'M': 213, 'N': 173, 'O': 173, 'P': 133,
+    'Q': 173, 'R': 160, 'S': 133, 'T': 147, 'U': 173, 'V': 173, 'W': 227, 'X': 173,
+    'Y': 173, 'Z': 147, '_': 120,
+    'a': 107, 'b': 120, 'c': 107, 'd': 120, 'e': 107, 'f': 80,  'g': 120, 'h': 120,
+    'i': 67,  'j': 67,  'k': 120, 'l': 67,  'm': 184, 'n': 120, 'o': 120, 'p': 120,
+    'q': 120, 'r': 80,  's': 93,  't': 67,  'u': 120, 'v': 120, 'w': 173, 'x': 120,
+    'y': 120, 'z': 107,
+    'Đ': 173, 'đ': 120, 'Ơ': 173, 'ơ': 127, 'Ư': 186, 'ư': 130,
+}
+
+
+def _est_code_width_twips(text, font_pt=12.0):
+    """Exact Times New Roman rendered width (twips) calibrated against Win32 GDI times.ttf."""
+    scale = float(font_pt or 12.0) / 12.0
     w = 0.0
     for ch in text:
-        if ch in 'MWĐ':
-            w += 155.0
-        elif ch in 'IJl1/.,:- ':
-            w += 78.0
-        elif ch.isupper():
-            w += 136.0
-        elif ch.isdigit():
-            w += 116.0
+        if ch in _TNR_12_TWIPS:
+            w += _TNR_12_TWIPS[ch]
+        elif ch == '\u00A0':
+            w += 60.0
+        elif ch == '\u2011':
+            w += 80.0
+        elif ch in ('\u200B', '\u2060'):
+            continue
         else:
-            w += 102.0
+            decomp = unicodedata.normalize('NFD', ch)
+            base = decomp[0] if decomp else ch
+            if '\u031B' in decomp:
+                base = {'o': 'ơ', 'O': 'Ơ', 'u': 'ư', 'U': 'Ư'}.get(base, base)
+            w += _TNR_12_TWIPS.get(base, 160.0 if ch.isupper() else 115.0)
     return w * scale
+
+
+_BASE_AUTHOR_ATOMIC_PHRASES = (
+    # Party / governance / archival roles (strictly 2-word atomic units so narrow columns never split the core!)
+    'Đảng ủy', 'Đảng bộ', 'Chi bộ', 'Tỉnh Ủy', 'Tỉnh đoàn', 'Cơ quan', 'Tiểu ban',
+    'Nhân sự', 'Văn phòng', 'Tổ chức', 'Tuyên giáo', 'Chỉ đạo', 'Quản lý', 'Thẩm tra',
+    'Giúp việc', 'Kiểm tra', 'Thực hiện', 'Tư cách', 'Đại biểu', 'Xác minh',
+    'Giải quyết', 'Khiếu nại', 'Trung ương', 'Trung tâm', 'BCH Đoàn', 'Hội CCB', 'Đoàn KT',
+    # Organizations & user-mandated semantic pairs
+    'Công đoàn', 'Doanh nghiệp', 'Công ty', 'Cổ phần', 'Tín Nghĩa', 'Đô thị',
+    'Công nghiệp', 'Thực phẩm', 'Phát triển', 'Điện lực', 'Viễn thông', 'Xăng dầu',
+    'Đầu tư', 'Xây dựng', 'Vật liệu', 'Chi nhánh', 'Bến xe', 'Dịch vụ', 'Vận tải',
+    'Bột giặt', 'Điện tử', 'Ô tô', 'Xổ số', 'Kiến thiết', 'Tổng hợp', 'Thành viên',
+    'Bưu chính', 'Tập đoàn', 'TNHH MTV',
+    # Places & proper brands
+    'Đồng Nai', 'Biên Hòa', 'Việt Nam', 'Chí Minh',
+    'Cường Thuận', 'Đinh Thuận', 'Trường Hải', 'Phú Cường',
+)
+_EXPANDED_AUTHOR_ATOMIC = set()
+for _ap in _BASE_AUTHOR_ATOMIC_PHRASES:
+    _EXPANDED_AUTHOR_ATOMIC |= expand_vi_tone_variants(_ap)
+_AUTHOR_ATOMIC_PHRASES = sorted(_EXPANDED_AUTHOR_ATOMIC, key=len, reverse=True)
+_AUTHOR_ATOMIC_RE = re.compile(
+    r'(?<![A-Za-zÀ-ỹ])('
+    + '|'.join(re.escape(p) for p in _AUTHOR_ATOMIC_PHRASES)
+    + r'|(?:Chi bộ|Số|Đoàn)\s+\d+'
+    + r')(?![A-Za-zÀ-ỹ])',
+    re.IGNORECASE,
+)
+_AUTHOR_FORWARD_MODIFIERS = {
+    'tổng', 'ban', 'tổ', 'khối', 'quỹ', 'khu', 'một', 'nam', 'các', 'và', 'tại',
+}
+
+
+def _format_author_for_word(author_text, col_w_twips, font_pt=12.0):
+    """
+    Wrap normalized Author column by Vietnamese semantic phrases so 2-word pairs like
+    'Công đoàn', 'Doanh nghiệp', 'Tỉnh đoàn', 'Đồng Nai', 'Công ty', 'Tín Nghĩa',
+    'Đô thị', 'Công nghiệp', 'Thực phẩm' NEVER split across lines, '&' breaks as
+    'NHNN / &PTNT', '-' breaks cleanly right after '-' ('BCH- / ĐUKDN', 'KCN- / ĐBKDN'),
+    and forward modifiers ('Tổng', 'Ban', 'Khối', 'Khu', 'và', ...) never dangle at line-end.
+    """
+    s = strip_vi_break_chars(author_text).strip()
+    if not s or '\n' in s:
+        return s
+    avail_w = max(720.0, float(col_w_twips or 1500) - 96.0)
+    pack_w = avail_w * 0.94  # slight safety margin so Word never unexpectedly re-wraps a packed line
+
+    # Always glue 2-word atomic phrases with NBSP first (never split inside a semantic pair)
+    glued = _AUTHOR_ATOMIC_RE.sub(lambda m: re.sub(r'\s+', '\u00A0', m.group(1)), s)
+
+    if _est_code_width_twips(glued, font_pt) <= pack_w:
+        if len(s) <= 8 and '-' in glued:
+            return glued.replace('-', '\u2011')
+        return glued
+
+    # Tokenize into wrappable units respecting '-', '&', and regular spaces (keeping \u00A0 glued inside phrases)
+    raw_units = []
+    for sp_tok in glued.split(' '):
+        if not sp_tok:
+            continue
+        dash_parts = sp_tok.split('-')
+        for di, dp in enumerate(dash_parts):
+            piece = dp + ('-' if di < len(dash_parts) - 1 else '')
+            if not piece:
+                continue
+            if '&' in piece and _est_code_width_twips(piece, font_pt) > avail_w * 0.80:
+                amp_parts = piece.split('&')
+                for ai, ap in enumerate(amp_parts):
+                    sub = ('&' if ai > 0 else '') + ap
+                    if sub:
+                        raw_units.append((sub, ai > 0))
+            else:
+                raw_units.append((piece, di > 0))
+
+    # Greedy semantic phrase-packing with forward-modifier lookahead
+    lines = []
+    cur = ''
+    n_u = len(raw_units)
+    for idx_u, (unit_txt, attached_prev) in enumerate(raw_units):
+        if not cur:
+            cur = unit_txt
+            continue
+        is_tight_join = attached_prev and (cur.endswith('-') or unit_txt.startswith('&'))
+        sep = '' if is_tight_join else ' '
+        cand = cur + sep + unit_txt
+        limit_w = (avail_w * 0.88) if is_tight_join else pack_w
+
+        # Never strand a forward-binding modifier (Tổng, Ban, Khối, Khu, và, ...) at the end of a non-empty line,
+        # UNLESS `cur` itself is a short connector ('và', 'các', 'tại') so 'và Khu' / 'các Khu' / 'tại TP.' stay paired!
+        cur_low = cur.replace('\u00A0', ' ').rstrip(',:;.').lower()
+        unit_low = unit_txt.replace('\u00A0', ' ').rstrip(',:;.').lower()
+        if (not is_tight_join) and (cur_low not in ('và', 'các', 'tại')) and (unit_low in _AUTHOR_FORWARD_MODIFIERS or unit_low == 'hồ') and (idx_u + 1 < n_u):
+            nxt_txt, nxt_att = raw_units[idx_u + 1]
+            nxt_sep = '' if (nxt_att and (unit_txt.endswith('-') or nxt_txt.startswith('&'))) else ' '
+            if _est_code_width_twips(cand + nxt_sep + nxt_txt, font_pt) > pack_w:
+                lines.append(cur)
+                cur = unit_txt
+                continue
+
+        if _est_code_width_twips(cand, font_pt) <= limit_w:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = unit_txt
+    if cur:
+        lines.append(cur)
+    return '\n'.join(lines)
+
+
+def _fit_cell_lines_to_width(tc_elem, col_w_twips, font_pt=12.0):
+    """
+    Safety guard for narrow columns (`tac_gia`, `so_ky_hieu`): if any single explicit line
+    (such as an atomic 2-word phrase `Doanh\u00A0nghiệp-` when user narrows the column) slightly
+    exceeds the inner cell width, split into 1 `<w:r>` per line and apply subtle OOXML `<w:w>`
+    horizontal scale (clamped 80–97%) ONLY on the overflowing line so Word NEVER splits mid-phrase.
+    """
+    p_el = tc_elem.find(f'{W}p')
+    if p_el is None:
+        return
+    runs = p_el.findall(f'{W}r')
+    if len(runs) != 1:
+        return
+    src_r = runs[0]
+    t_elems = src_r.findall(f'{W}t')
+    if not t_elems:
+        return
+    lines = [(t.text or '') for t in t_elems]
+    avail_w = max(720.0, float(col_w_twips or 1500) - 94.0)
+    scales = []
+    needs_split = False
+    for ln in lines:
+        lw = _est_code_width_twips(ln, font_pt)
+        if lw > avail_w and lw > 0:
+            pct = max(80, min(97, int((avail_w / lw) * 99.0)))
+            scales.append(pct)
+            needs_split = True
+        else:
+            scales.append(100)
+    if not needs_split:
+        return
+    base_rpr = src_r.find(f'{W}rPr')
+    p_el.remove(src_r)
+    for idx_l, (ln, pct) in enumerate(zip(lines, scales)):
+        new_r = ET.SubElement(p_el, f'{W}r')
+        rpr = copy.deepcopy(base_rpr) if base_rpr is not None else ET.Element(f'{W}rPr')
+        new_r.append(rpr)
+        if pct < 100:
+            w_el = rpr.find(f'{W}w')
+            if w_el is None:
+                w_el = ET.Element(f'{W}w')
+                sz_el = rpr.find(f'{W}sz')
+                if sz_el is not None:
+                    rpr.insert(list(rpr).index(sz_el), w_el)
+                else:
+                    rpr.append(w_el)
+            w_el.set(f'{W}val', str(pct))
+        t_el = ET.SubElement(new_r, f'{W}t')
+        t_el.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+        t_el.text = ln
+        if idx_l < len(lines) - 1:
+            ET.SubElement(new_r, f'{W}br')
 
 
 def _format_doc_code_for_word(raw_code, col_w_twips, font_pt=12.5):
@@ -1155,13 +1338,11 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
             k_col = col.get('key')
             disp_val = protect_vi_text_breaks(val) if k_col in PROTECT_BREAK_KEYS else val
             if k_col == 'so_ky_hieu' and disp_val:
-                cell_sz = float((cell_styles.get(k_col) or {}).get('size') or 12.5)
+                cell_sz = float((cell_styles.get(k_col) or {}).get('size') or 12.0)
                 disp_val = _format_doc_code_for_word(disp_val, w, font_pt=cell_sz)
             elif k_col == 'tac_gia' and disp_val:
-                if len(disp_val) <= 7 and '-' in disp_val:
-                    # Only glue ultra-short hyphenated codes (BTC-TU, UBKT-TU, BCĐ-07, BCĐ-35, VP-TU, BTG-TU, BCH-TW)
-                    # Longer codes (BCH-ĐUKDN, BTC-ĐUKDN, TBNS-ĐUKDN) keep regular '-' so Word breaks cleanly as BCH- / ĐUKDN, NEVER BCH-ĐUKD / N!
-                    disp_val = disp_val.replace('-', '\u2011')
+                cell_sz = float((cell_styles.get(k_col) or {}).get('size') or 12.0)
+                disp_val = _format_author_for_word(disp_val, w, font_pt=cell_sz)
             elif k_col == 'so_trang' and disp_val and '/' in disp_val and '\n' not in disp_val:
                 # Never split digits mid-number (140/15 / 0) -> break cleanly right after "/" (140/ \n 150) when >= 6 chars
                 if len(disp_val) >= 6:
@@ -1175,6 +1356,9 @@ def _build_dynamic_data_row(proto_tr, columns, col_widths, cell_values, keep_stt
             _set_tc_valign(tc, custom_va or default_va)
             if k_col in cell_styles:
                 _apply_cell_style_docx(tc, cell_styles[k_col])
+            if k_col in ('tac_gia', 'so_ky_hieu') and disp_val:
+                cell_sz = float((cell_styles.get(k_col) or {}).get('size') or 12.0)
+                _fit_cell_lines_to_width(tc, w, font_pt=cell_sz)
         row_el.append(tc)
     return row_el
 
@@ -1188,8 +1372,8 @@ DEFAULT_MLVB_COLS = [
     {'key': 'stt', 'label': 'STT', 'width_pct': 4.0, 'align': 'center', 'is_stt': True},
     {'key': 'so_ky_hieu', 'label': 'Số,\nký hiệu', 'width_pct': 11.5, 'align': 'center'},
     {'key': 'ngay_thang', 'label': 'Ngày\ntháng', 'width_pct': 9.5, 'align': 'center'},
-    {'key': 'trich_yeu', 'label': 'Tên loại và trích yếu', 'width_pct': 36.5, 'align': 'left'},
-    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 9.5, 'align': 'center'},
+    {'key': 'trich_yeu', 'label': 'Tên loại và trích yếu', 'width_pct': 35.5, 'align': 'left'},
+    {'key': 'tac_gia', 'label': 'Tác giả', 'width_pct': 10.5, 'align': 'center'},
     {'key': 'ban_goc_chinh', 'label': 'Bản gốc/\nBản chính', 'width_pct': 7.2, 'align': 'center'},
     {'key': 'ban_sao', 'label': 'Bản\nsao', 'width_pct': 5.0, 'align': 'center'},
     {'key': 'do_mat', 'label': 'Độ\nmật', 'width_pct': 4.8, 'align': 'center'},
@@ -1459,6 +1643,8 @@ _AUTHOR_KEEP_UPPER = {
     'TTC', 'VN', 'UBND', 'NHNN', 'PTNT', 'ĐT', 'PTVN', 'DVTH', 'XSKT', 'KT', 'QCDC', 'CCB',
     'BCĐ', 'ĐCSVN', 'CB', 'CFT', 'VTĐB', 'CPĐTPT', 'NH', 'BP', 'CNTP', 'PTKCN', 'ĐLĐN',
     'CKCN', 'TTĐ', 'TBNS', 'TBDS', 'TBVK', 'CBCQ', 'CQ', 'ĐHĐB', 'TP', 'HĐND', 'MTTQ',
+    'VPĐUKDN', 'ĐUTCTCNTP', 'ĐUTCT', 'ĐUCT', 'CBCĐ', 'CBBQL', 'CBCTDĐ', 'CNTPĐN', 'ĐUBQL',
+    'TC', 'TG', 'TN', 'CT',
     'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
 }
 _AUTHOR_LOWER_MID = {'và', 'của', 'các', 'tại', 'về', 'số', 'từ', 'đến', 'cho', 'trong', 'theo', 'với'}
@@ -1477,7 +1663,7 @@ def _smart_title_case_org(text):
     """Convert ALL-CAPS Vietnamese organization author names to clean Title/Sentence case while preserving acronyms."""
     # Only convert if string has spaces and is predominantly uppercase (not already mixed case)
     letters = [c for c in text if c.isalpha()]
-    if len(letters) < 6:
+    if len(letters) < 5:
         return text
     upper_ratio = sum(1 for c in letters if c.isupper()) / float(len(letters))
     if upper_ratio < 0.85 or ' ' not in text:
@@ -1504,7 +1690,7 @@ def _smart_title_case_org(text):
                 cased_dots = []
                 for dp in dot_parts:
                     du = dp.upper()
-                    if du in _AUTHOR_KEEP_UPPER or (len(du) <= 2 and du.isalpha()):
+                    if du in _AUTHOR_KEEP_UPPER or (len(du) <= 2 and du.isalpha() and dp.isascii()):
                         cased_dots.append(du)
                     else:
                         cased_dots.append(dp[:1].upper() + dp[1:].lower() if dp else '')
@@ -1526,9 +1712,11 @@ def _smart_title_case_org(text):
     res = '-'.join(_case_segment(sg, i == 0) for i, sg in enumerate(segs))
     # Polish standard Vietnamese archival noun pairs (lowercase second syllable where standard)
     polish_pairs = [
-        (r'\bĐảng Ủy\b', 'Đảng ủy'),
+        (r'\bĐảng [ỦU][yỷ]\b', 'Đảng ủy'),
         (r'\bĐảng Bộ\b', 'Đảng bộ'),
         (r'\bChi Bộ\b', 'Chi bộ'),
+        (r'\bCơ Quan\b', 'Cơ quan'),
+        (r'\bTP\.([A-ZÀ-Ỹ])', r'TP. \1'),
         (r'\bTỉnh Đoàn\b', 'Tỉnh đoàn'),
         (r'\bBan Tổ Chức\b', 'Ban Tổ chức'),
         (r'\bBan Tuyên Giáo\b', 'Ban Tuyên giáo'),
