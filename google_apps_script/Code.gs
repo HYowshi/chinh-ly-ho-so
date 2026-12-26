@@ -1,7 +1,12 @@
 /**
  * ============================================================================
- * GOOGLE APPS SCRIPT BRIDGE v3.17 — TOOL CHỈNH LÝ HỒ SƠ (ZERO-SPREADSHEETAPP SIÊU TỐC 375+ TAB)
+ * GOOGLE APPS SCRIPT BRIDGE v3.18 — TOOL CHỈNH LÝ HỒ SƠ (ZERO-SPREADSHEETAPP SIÊU TỐC 375+ TAB)
  * ============================================================================
+ * CẢI TIẾN BẢN v3.18:
+ * - Nâng cấp toàn diện tab `TONG_KET_HOP` thành bảng điều khiển trực quan giống giao diện Web App:
+ *   4 thẻ KPI (Tổng số hộp, Tổng hồ sơ, Tổng số trang nổi bật, Tổng tài liệu) + bảng Tổng quan theo Nhiệm kỳ & phân bổ Mục La Mã (I, II, III)
+ *   + bảng chi tiết gom theo từng Nhiệm kỳ -> từng Mục La Mã (I, II, III) kèm dòng `Tổng mục I/II/III` và `TỔNG CỘNG` dùng công thức `=SUM(...)` sống.
+ * - Tương thích ngược 100% khi đọc lại dữ liệu cũ hoặc mới trong `handleGetBoxSummary` / `handleUpsertBoxSummary`.
  * CẢI TIẾN BẢN v3.17:
  * - Giữ nguyên tên Tab gốc (không `.trim()` làm mất dấu cách thừa đầu/cuối khiến `batchGet` báo `Unable to parse range`).
  * - `fetchRangesBatchSafe`: khi 1 Tab lỗi `batchGet` (ví dụ tên có dấu phẩy `,`), tự thử lại bằng `Sheets.Spreadsheets.Values.get` (0 SpreadsheetApp).
@@ -17,7 +22,7 @@
  * - Kế thừa trọn vẹn v3.13 (`readSheetData` 1 RPC + `mlhs` 8 cột), v3.12 (tự đọc tiêu đề Sheet), v3.11 (lọc trùng thông minh), v3.10 (gộp 200+ Tab siêu tốc), v3.9 (Backup ZIP), v3.8 (bảng đẹp + ẩn cột hệ thống).
  */
 
-var GAS_VERSION = '3.17';
+var GAS_VERSION = '3.18';
 
 // Ngưỡng giống nhau của Trích yếu để báo trùng (0.9 = > 90%; có thể chỉnh thành 0.5 nếu muốn > 50%)
 var DUP_SIMILARITY_THRESHOLD = 0.9;
@@ -3046,7 +3051,7 @@ function menuScanAllDuplicates() {
 }
 
 var BOX_SUMMARY_SHEET_NAME = 'TONG_KET_HOP';
-var BOX_SUMMARY_HEADERS = ['Nhiệm kỳ', 'Hộp/Cặp số', 'Số HS', 'Tổng trang', 'Tổng TL', 'Chi tiết trang', 'Ghi chú / Nguồn', 'Cập nhật lúc'];
+var BOX_SUMMARY_HEADERS = ['Nhiệm kỳ', 'Hộp/Cặp số', 'Số HS', 'Tổng trang', 'Tổng TL', 'Chi tiết trang từng hồ sơ', 'Mục / Nguồn', 'Cập nhật lúc'];
 
 function normalizeBoxKey_(val) {
   var s = String(val === undefined || val === null ? '' : val).trim();
@@ -3059,28 +3064,106 @@ function normalizeBoxKey_(val) {
   return s.toUpperCase();
 }
 
+function isPureBoxCode_(val) {
+  var s = String(val === undefined || val === null ? '' : val).trim();
+  return /^\d{1,3}[A-Za-z]?$/.test(s);
+}
+
 function formatBoxUpdatedAt_() {
   var tz = 'Asia/Ho_Chi_Minh';
   try { tz = Session.getScriptTimeZone() || tz; } catch (_) {}
   return Utilities.formatDate(new Date(), tz, 'dd/MM/yyyy HH:mm');
 }
 
-function ensureBoxSummaryHeader_(sh) {
-  if (sh.getMaxColumns() < BOX_SUMMARY_HEADERS.length) {
-    sh.insertColumnsAfter(sh.getMaxColumns(), BOX_SUMMARY_HEADERS.length - sh.getMaxColumns());
+function boxSecRomanKey_(label) {
+  var s = String(label || '').trim();
+  if (!s) return { rank: 99, key: '', shortLbl: 'Chung' };
+  var m = s.match(/^(?:Mục\s+)?(VIII|VII|III|VI|IV|IX|II|V|X|I)(?:$|\s|[\.\:\-–—])/i);
+  if (m) {
+    var r = m[1].toUpperCase();
+    var order = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+    return { rank: order[r] || 50, key: 'Mục ' + r, roman: r, shortLbl: 'Mục ' + r };
   }
-  sh.getRange(1, 1, 1, BOX_SUMMARY_HEADERS.length)
-    .setValues([BOX_SUMMARY_HEADERS])
-    .setFontWeight('bold')
-    .setBackground('#EFF6FF')
-    .setHorizontalAlignment('center')
-    .setVerticalAlignment('middle');
-  sh.setFrozenRows(1);
-  sh.getRange(1, 1, Math.max(2, sh.getMaxRows()), 2).setNumberFormat('@');
-  var widths = [180, 100, 80, 95, 85, 260, 180, 140];
-  for (var c = 0; c < widths.length; c++) {
-    try { sh.setColumnWidth(c + 1, widths[c]); } catch (_) {}
+  return { rank: 90, key: s, roman: '', shortLbl: s };
+}
+
+function boxTermSortScore_(term) {
+  var s = String(term || '').trim().toUpperCase();
+  if (!s || /^NĂM\s*\.+/.test(s)) return 999999;
+  var m = s.match(/(19|20)\d{2}/);
+  return m ? parseInt(m[0], 10) : 500000;
+}
+
+function parseSheetNum_(rawCell, dispCell) {
+  if (typeof rawCell === 'number' && !isNaN(rawCell)) return rawCell;
+  var s = String(dispCell !== undefined && dispCell !== null ? dispCell : (rawCell || '0')).trim();
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  else s = s.replace(/,/g, '');
+  return Number(s.replace(/[^\d.-]/g, '')) || 0;
+}
+
+function readExistingBoxSummaryData_(sh) {
+  var rowMap = {};
+  var sectionTitles = {};
+  if (!sh || sh.getLastRow() <= 1) return { rowMap: rowMap, sectionTitles: sectionTitles };
+
+  var lastRow = sh.getLastRow();
+  var rng = sh.getRange(1, 1, lastRow, BOX_SUMMARY_HEADERS.length);
+  var rawVals = rng.getValues();
+  var vals = rng.getDisplayValues();
+  // Locate the detail table header row (works on both old row-1 flat layout and new dashboard layout)
+  var detailStart = 1; // 0-indexed row after header
+  for (var h = 0; h < vals.length; h++) {
+    var c0 = String(vals[h][0] || '').trim().toLowerCase();
+    var c1 = String(vals[h][1] || '').trim().toLowerCase();
+    if (c0 === 'nhiệm kỳ' && c1.indexOf('hộp') !== -1) {
+      detailStart = h + 1;
+    }
   }
+
+  var activeTermNorm = '';
+  for (var i = detailStart; i < vals.length; i++) {
+    var er = vals[i];
+    var rr = rawVals[i] || [];
+    if (!er) continue;
+    var eTerm = String(er[0] || '').trim();
+    var eHop = String(er[1] || '').trim();
+    if (!eTerm && !eHop) continue;
+
+    // Capture full Roman section banner titles if present ("▸ MỤC I — ...")
+    if (eTerm.indexOf('■') === 0) {
+      var tm = eTerm.replace(/^■\s*/, '').split('(')[0].split('—')[0].trim();
+      if (tm) activeTermNorm = tm.toUpperCase();
+      continue;
+    }
+    if (eTerm.indexOf('▸') === 0) {
+      var cleanSec = eTerm.replace(/^▸\s*/, '').trim();
+      var secInfo = boxSecRomanKey_(cleanSec);
+      if (activeTermNorm && secInfo.roman && cleanSec.length > 8) {
+        sectionTitles[activeTermNorm + '||' + secInfo.key] = cleanSec;
+      }
+      continue;
+    }
+    // Skip summary / grand total / header rows
+    if (/^(tổng\s+mục|tổng\s+cộng|bảng\s+tổng\s+kết|nhiệm\s+kỳ$)/i.test(eTerm)) continue;
+    if (!isPureBoxCode_(eHop)) continue;
+
+    var normHop = normalizeBoxKey_(eHop);
+    var eTermKey = eTerm.toUpperCase();
+    activeTermNorm = eTermKey;
+    var eKey = eTermKey + '||' + normHop;
+    rowMap[eKey] = {
+      term: eTerm,
+      hop: normHop,
+      so_hs: parseSheetNum_(rr[2], er[2]),
+      tong_trang: parseSheetNum_(rr[3], er[3]),
+      tong_tl: parseSheetNum_(rr[4], er[4]),
+      chi_tiet: String(er[5] || '').trim().replace(/\s*\+\s*/g, '+'),
+      ghi_chu: String(er[6] || '').trim(),
+      updated_at: String(er[7] || '').trim()
+    };
+  }
+  return { rowMap: rowMap, sectionTitles: sectionTitles };
 }
 
 function handleGetBoxSummary(body) {
@@ -3089,24 +3172,328 @@ function handleGetBoxSummary(body) {
   if (!sh || sh.getLastRow() <= 1) {
     return { ok: true, sheet_name: BOX_SUMMARY_SHEET_NAME, rows: [] };
   }
-  var numRows = sh.getLastRow() - 1;
-  var vals = sh.getRange(2, 1, numRows, BOX_SUMMARY_HEADERS.length).getDisplayValues();
-  var rows = [];
-  for (var i = 0; i < vals.length; i++) {
-    var r = vals[i];
-    if (!r || (!String(r[0] || '').trim() && !String(r[1] || '').trim())) continue;
-    rows.push({
-      term: String(r[0] || '').trim(),
-      hop: String(r[1] || '').trim(),
-      so_hs: Number(String(r[2] || '0').replace(/[^\d.-]/g, '')) || 0,
-      tong_trang: Number(String(r[3] || '0').replace(/[^\d.-]/g, '')) || 0,
-      tong_tl: Number(String(r[4] || '0').replace(/[^\d.-]/g, '')) || 0,
-      chi_tiet: String(r[5] || '').trim(),
-      ghi_chu: String(r[6] || '').trim(),
-      updated_at: String(r[7] || '').trim()
-    });
-  }
+  var parsed = readExistingBoxSummaryData_(sh);
+  var rows = Object.keys(parsed.rowMap).map(function(k) { return parsed.rowMap[k]; });
+  rows.sort(function(a, b) {
+    var sa = boxTermSortScore_(a.term), sb = boxTermSortScore_(b.term);
+    if (sa !== sb) return sa - sb;
+    var tc = String(a.term).localeCompare(String(b.term));
+    if (tc !== 0) return tc;
+    var na = parseInt(a.hop, 10), nb = parseInt(b.hop, 10);
+    if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+    return String(a.hop).localeCompare(String(b.hop));
+  });
   return { ok: true, sheet_name: BOX_SUMMARY_SHEET_NAME, rows: rows };
+}
+
+function renderBoxSummaryDashboard_(sh, rowMap, sectionTitles) {
+  var numCols = BOX_SUMMARY_HEADERS.length;
+  var prevMaxR = Math.max(sh.getLastRow(), 20);
+  var prevMaxC = Math.max(sh.getMaxColumns(), numCols);
+  if (sh.getMaxColumns() < numCols) {
+    sh.insertColumnsAfter(sh.getMaxColumns(), numCols - sh.getMaxColumns());
+  }
+
+  // Group rows by Term -> Section
+  var termsObj = {};
+  Object.keys(rowMap).forEach(function(k) {
+    var item = rowMap[k];
+    if (!item || !item.term || !item.hop) return;
+    var tKey = item.term.toUpperCase();
+    if (!termsObj[tKey]) termsObj[tKey] = { term: item.term, termNorm: tKey, items: [] };
+    termsObj[tKey].items.push(item);
+  });
+
+  var termList = Object.keys(termsObj).map(function(k) { return termsObj[k]; });
+  termList.sort(function(a, b) {
+    var sa = boxTermSortScore_(a.term), sb = boxTermSortScore_(b.term);
+    if (sa !== sb) return sa - sb;
+    return String(a.term).localeCompare(String(b.term));
+  });
+
+  // Sort items & build per-term section breakdown
+  termList.forEach(function(t) {
+    t.items.sort(function(a, b) {
+      var na = parseInt(a.hop, 10), nb = parseInt(b.hop, 10);
+      if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+      return String(a.hop).localeCompare(String(b.hop));
+    });
+    var secMap = {};
+    var romanCount = 0;
+    t.items.forEach(function(it) {
+      var si = boxSecRomanKey_(it.ghi_chu);
+      if (si.roman) romanCount++;
+      var sKey = si.roman ? si.key : '__ALL__';
+      if (!secMap[sKey]) {
+        secMap[sKey] = {
+          key: sKey,
+          rank: si.roman ? si.rank : 99,
+          roman: si.roman || '',
+          shortLbl: si.roman ? si.shortLbl : '',
+          fullTitle: (si.roman && sectionTitles[t.termNorm + '||' + sKey]) || (si.roman ? si.shortLbl.toUpperCase() : ''),
+          items: []
+        };
+      }
+      secMap[sKey].items.push(it);
+    });
+    t.hasRomanSections = romanCount > 0;
+    t.sections = Object.keys(secMap).map(function(k) { return secMap[k]; });
+    t.sections.sort(function(a, b) { return a.rank - b.rank; });
+    t.latestUpdated = t.items.reduce(function(acc, it) {
+      return (it.updated_at && it.updated_at > acc) ? it.updated_at : acc;
+    }, '');
+  });
+
+  // Layout matrix (1-indexed row tracker)
+  var grid = [];
+  var styles = []; // { row, type, ... }
+  var addRow = function(arr, meta) {
+    while (arr.length < numCols) arr.push('');
+    grid.push(arr.slice(0, numCols));
+    var r1 = grid.length;
+    if (meta) { meta.row = r1; styles.push(meta); }
+    return r1;
+  };
+
+  // Row 1: Main Executive Title Banner
+  addRow(['BẢNG TỔNG KẾT SỐ TRANG THEO HỘP / CẶP SỐ'], { type: 'title' });
+  // Row 2: Spacer
+  addRow([], { type: 'spacer', height: 10 });
+  // Row 3-4: 4 KPI Cards (matching Web App KPI bar 1:1!)
+  var kpiLblRow = addRow(['TỔNG SỐ HỘP', '', 'TỔNG HỒ SƠ', '', 'TỔNG SỐ TRANG', '', 'TỔNG TÀI LIỆU', ''], { type: 'kpi_lbl' });
+  var kpiValRow = addRow([0, '', 0, '', 0, '', 0, ''], { type: 'kpi_val' });
+  // Row 5: Spacer
+  addRow([], { type: 'spacer', height: 12 });
+  // Row 6: Overview Section Title
+  addRow(['TỔNG QUAN THEO NHIỆM KỲ & PHÂN BỔ MỤC LA MÃ'], { type: 'ov_banner' });
+  // Row 7: Overview Table Header
+  addRow(['Nhiệm kỳ', 'Số hộp', 'Số HS', 'Tổng trang', 'Tổng TL', 'Phân bổ theo Mục La Mã (I · II · III)', 'Khoảng hộp', 'Cập nhật lúc'], { type: 'ov_hdr' });
+
+  // Reserve 1 overview row per term (we fill formulas after building detail rows!)
+  var ovStartRow = grid.length + 1;
+  termList.forEach(function(t) {
+    t.ovRow = addRow([t.term, t.items.length, 0, 0, 0, '', '', t.latestUpdated], { type: 'ov_row' });
+  });
+  var ovEndRow = grid.length;
+
+  // Fill top KPI live SUM formulas pointing to Overview rows
+  if (termList.length > 0) {
+    grid[kpiValRow - 1][0] = '=SUM(B' + ovStartRow + ':B' + ovEndRow + ')';
+    grid[kpiValRow - 1][2] = '=SUM(C' + ovStartRow + ':C' + ovEndRow + ')';
+    grid[kpiValRow - 1][4] = '=SUM(D' + ovStartRow + ':D' + ovEndRow + ')';
+    grid[kpiValRow - 1][6] = '=SUM(E' + ovStartRow + ':E' + ovEndRow + ')';
+  }
+
+  // Spacer before Detail Table
+  addRow([], { type: 'spacer', height: 14 });
+  // Detail Table Header
+  var detailHdrRow = addRow(BOX_SUMMARY_HEADERS.slice(), { type: 'detail_hdr' });
+
+  // Detail sections per Term -> Roman section -> Box rows -> Subtotals -> Term Grand Total
+  termList.forEach(function(t) {
+    var firstHop = t.items.length ? t.items[0].hop : '';
+    var lastHop = t.items.length ? t.items[t.items.length - 1].hop : '';
+    var termRangeLbl = firstHop ? (firstHop === lastHop ? ('Hộp ' + firstHop) : ('Hộp ' + firstHop + ' → ' + lastHop)) : '';
+    var totalPgStatic = t.items.reduce(function(s, x) { return s + (Number(x.tong_trang) || 0); }, 0);
+    var totalHsStatic = t.items.reduce(function(s, x) { return s + (Number(x.so_hs) || 0); }, 0);
+
+    addRow(['■  ' + t.term + '   (' + t.items.length + ' hộp  ·  ' + totalHsStatic + ' HS  ·  ' + totalPgStatic.toLocaleString('en-US').replace(/,/g, '.') + ' trang)'], { type: 'term_banner' });
+
+    var subRows = [];
+    var dataRanges = [];
+    var secOvParts = [];
+
+    t.sections.forEach(function(sec) {
+      if (t.hasRomanSections) {
+        var secBannerText = sec.fullTitle && sec.fullTitle.toUpperCase() !== sec.shortLbl.toUpperCase()
+          ? ('▸  ' + sec.fullTitle)
+          : ('▸  ' + (sec.roman ? ('MỤC ' + sec.roman) : 'CHƯA PHÂN MỤC'));
+        addRow([secBannerText], { type: 'sec_banner' });
+      }
+      var rStart = grid.length + 1;
+      sec.items.forEach(function(it, idxItem) {
+        var prettyDetail = String(it.chi_tiet || '').replace(/\s*\+\s*/g, ' + ');
+        addRow([
+          t.term,
+          it.hop,
+          Number(it.so_hs) || 0,
+          Number(it.tong_trang) || 0,
+          Number(it.tong_tl) || 0,
+          prettyDetail,
+          it.ghi_chu || 'Mục lục HS',
+          it.updated_at || ''
+        ], { type: 'data', alt: (idxItem % 2 === 1) });
+      });
+      var rEnd = grid.length;
+      dataRanges.push({ start: rStart, end: rEnd });
+
+      if (t.hasRomanSections) {
+        var fH = sec.items[0].hop, lH = sec.items[sec.items.length - 1].hop;
+        var sRange = (fH === lH) ? ('Hộp ' + fH) : ('Hộp ' + fH + ' → ' + lH);
+        var subLbl = sec.roman ? ('Tổng mục ' + sec.roman) : 'Tổng chưa phân mục';
+        var subR = addRow([
+          subLbl,
+          sec.items.length + ' hộp',
+          '=SUM(C' + rStart + ':C' + rEnd + ')',
+          '=SUM(D' + rStart + ':D' + rEnd + ')',
+          '=SUM(E' + rStart + ':E' + rEnd + ')',
+          sRange,
+          sec.shortLbl || '',
+          ''
+        ], { type: 'sec_sub' });
+        subRows.push(subR);
+        if (sec.roman) {
+          secOvParts.push('"Mục ' + sec.roman + ': "&D' + subR + '&" tr"');
+        }
+      }
+    });
+
+    var grandC, grandD, grandE;
+    if (subRows.length > 0) {
+      grandC = '=' + subRows.map(function(r) { return 'C' + r; }).join('+');
+      grandD = '=' + subRows.map(function(r) { return 'D' + r; }).join('+');
+      grandE = '=' + subRows.map(function(r) { return 'E' + r; }).join('+');
+    } else if (dataRanges.length > 0) {
+      var dr0 = dataRanges[0];
+      grandC = '=SUM(C' + dr0.start + ':C' + dr0.end + ')';
+      grandD = '=SUM(D' + dr0.start + ':D' + dr0.end + ')';
+      grandE = '=SUM(E' + dr0.start + ':E' + dr0.end + ')';
+    } else {
+      grandC = 0; grandD = 0; grandE = 0;
+    }
+
+    var grandNote = t.hasRomanSections
+      ? (t.sections.length + ' mục La Mã  (' + termRangeLbl + ')')
+      : termRangeLbl;
+    var grandR = addRow([
+      'TỔNG CỘNG — ' + t.term,
+      t.items.length + ' hộp',
+      grandC,
+      grandD,
+      grandE,
+      grandNote,
+      '',
+      t.latestUpdated
+    ], { type: 'term_grand' });
+
+    // Wire live formulas back into the Overview row
+    grid[t.ovRow - 1][1] = t.items.length;
+    grid[t.ovRow - 1][2] = '=C' + grandR;
+    grid[t.ovRow - 1][3] = '=D' + grandR;
+    grid[t.ovRow - 1][4] = '=E' + grandR;
+    grid[t.ovRow - 1][5] = secOvParts.length > 0 ? ('=' + secOvParts.join('&"  ·  "&')) : 'Toàn nhiệm kỳ (chưa tách mục La Mã)';
+    grid[t.ovRow - 1][6] = termRangeLbl;
+
+    addRow([], { type: 'spacer', height: 12 });
+  });
+
+  // Clear previous sheet area cleanly before writing dashboard
+  var clearRows = Math.max(prevMaxR, grid.length + 5);
+  var fullClear = sh.getRange(1, 1, clearRows, Math.min(prevMaxC, 12));
+  fullClear.breakApart();
+  fullClear.clearContent();
+  fullClear.clearFormat();
+
+  if (grid.length === 0) return;
+
+  var totalR = grid.length;
+  var allRng = sh.getRange(1, 1, totalR, numCols);
+  allRng.setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle').setBackground('#FFFFFF').setFontColor('#0F172A');
+
+  // Preserve leading zeros on Col B box numbers BEFORE setValues
+  sh.getRange(detailHdrRow + 1, 2, Math.max(1, totalR - detailHdrRow), 1).setNumberFormat('@');
+  allRng.setValues(grid);
+
+  // Column widths & clean gridless dashboard look
+  var widths = [220, 105, 85, 115, 95, 315, 145, 140];
+  for (var c = 0; c < widths.length; c++) {
+    try { sh.setColumnWidth(c + 1, widths[c]); } catch (_) {}
+  }
+  try { sh.setHiddenGridlines(true); } catch (_) {}
+  try { sh.setFrozenRows(0); } catch (_) {}
+
+  // Apply crisp visual formatting per row role
+  styles.forEach(function(st) {
+    var r = st.row;
+    var rowRng = sh.getRange(r, 1, 1, numCols);
+    if (st.type === 'title') {
+      rowRng.merge().setBackground('#0F172A').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(13).setHorizontalAlignment('center');
+      sh.setRowHeight(r, 38);
+    } else if (st.type === 'spacer') {
+      sh.setRowHeight(r, st.height || 10);
+    } else if (st.type === 'kpi_lbl') {
+      sh.setRowHeight(r, 22);
+      [[1, '#F8FAFC', '#64748B', '#CBD5E1'], [3, '#F8FAFC', '#64748B', '#CBD5E1'], [5, '#EFF6FF', '#1E40AF', '#93C5FD'], [7, '#F8FAFC', '#64748B', '#CBD5E1']].forEach(function(cfg) {
+        sh.getRange(r, cfg[0], 1, 2).merge().setBackground(cfg[1]).setFontColor(cfg[2]).setFontWeight('bold').setFontSize(9).setHorizontalAlignment('center').setVerticalAlignment('bottom')
+          .setBorder(true, true, false, true, false, false, cfg[3], SpreadsheetApp.BorderStyle.SOLID);
+      });
+    } else if (st.type === 'kpi_val') {
+      sh.setRowHeight(r, 36);
+      [[1, '#F8FAFC', '#0F172A', '#CBD5E1'], [3, '#F8FAFC', '#0F172A', '#CBD5E1'], [5, '#EFF6FF', '#1D4ED8', '#93C5FD'], [7, '#F8FAFC', '#0F172A', '#CBD5E1']].forEach(function(cfg) {
+        sh.getRange(r, cfg[0], 1, 2).merge().setBackground(cfg[1]).setFontColor(cfg[2]).setFontWeight('bold').setFontSize(17).setHorizontalAlignment('center').setVerticalAlignment('top').setNumberFormat('#,##0')
+          .setBorder(false, true, true, true, false, false, cfg[3], SpreadsheetApp.BorderStyle.SOLID);
+      });
+    } else if (st.type === 'ov_banner') {
+      rowRng.merge().setBackground('#EEF2FF').setFontColor('#1E3A8A').setFontWeight('bold').setFontSize(10.5).setHorizontalAlignment('left')
+        .setBorder(true, true, true, true, false, false, '#C7D2FE', SpreadsheetApp.BorderStyle.SOLID);
+      sh.setRowHeight(r, 28);
+    } else if (st.type === 'ov_hdr') {
+      rowRng.setBackground('#F1F5F9').setFontColor('#0F172A').setFontWeight('bold').setFontSize(9.5).setHorizontalAlignment('center')
+        .setBorder(true, true, true, true, true, false, '#CBD5E1', SpreadsheetApp.BorderStyle.SOLID);
+      sh.setRowHeight(r, 26);
+    } else if (st.type === 'ov_row') {
+      rowRng.setBackground('#FFFFFF').setBorder(true, true, true, true, true, false, '#E2E8F0', SpreadsheetApp.BorderStyle.SOLID);
+      sh.getRange(r, 1).setFontWeight('bold').setHorizontalAlignment('left');
+      sh.getRange(r, 2, 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0');
+      sh.getRange(r, 4).setFontWeight('bold').setFontColor('#1D4ED8').setFontSize(11);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#1E40AF').setFontWeight('bold').setFontSize(9.5);
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#475569').setFontSize(9.5);
+      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#64748B').setFontSize(9);
+      sh.setRowHeight(r, 26);
+    } else if (st.type === 'detail_hdr') {
+      rowRng.setBackground('#1E293B').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10).setHorizontalAlignment('center')
+        .setBorder(true, true, true, true, true, false, '#334155', SpreadsheetApp.BorderStyle.SOLID);
+      sh.setRowHeight(r, 30);
+    } else if (st.type === 'term_banner') {
+      rowRng.merge().setBackground('#1E3A8A').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10.5).setHorizontalAlignment('left');
+      sh.setRowHeight(r, 30);
+    } else if (st.type === 'sec_banner') {
+      rowRng.merge().setBackground('#DBEAFE').setFontColor('#1E40AF').setFontWeight('bold').setFontSize(10).setHorizontalAlignment('left')
+        .setBorder(true, true, true, true, false, false, '#93C5FD', SpreadsheetApp.BorderStyle.SOLID);
+      sh.setRowHeight(r, 26);
+    } else if (st.type === 'data') {
+      var bg = st.alt ? '#F8FAFC' : '#FFFFFF';
+      rowRng.setBackground(bg).setBorder(true, true, true, true, true, false, '#E2E8F0', SpreadsheetApp.BorderStyle.SOLID);
+      sh.getRange(r, 1).setHorizontalAlignment('left').setFontColor('#475569').setFontSize(9.5);
+      sh.getRange(r, 2).setHorizontalAlignment('center').setFontWeight('bold').setFontColor('#0F172A');
+      sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
+      sh.getRange(r, 4).setFontWeight('bold').setFontColor('#0F172A');
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#334155').setFontSize(9.5).setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#1E40AF').setFontSize(9.5);
+      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#64748B').setFontSize(9);
+      sh.setRowHeight(r, 23);
+    } else if (st.type === 'sec_sub') {
+      rowRng.setBackground('#EFF6FF').setFontWeight('bold').setFontColor('#1E3A8A')
+        .setBorder(true, true, true, true, true, false, '#93C5FD', SpreadsheetApp.BorderStyle.SOLID);
+      sh.getRange(r, 1).setHorizontalAlignment('left');
+      sh.getRange(r, 2).setHorizontalAlignment('center');
+      sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
+      sh.getRange(r, 4).setFontColor('#1D4ED8').setFontSize(11);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#475569').setFontSize(9.5);
+      sh.getRange(r, 7).setHorizontalAlignment('center').setFontColor('#1E40AF');
+      sh.setRowHeight(r, 27);
+    } else if (st.type === 'term_grand') {
+      rowRng.setBackground('#0F172A').setFontWeight('bold').setFontColor('#FFFFFF').setFontSize(10.5)
+        .setBorder(true, true, true, true, true, false, '#0F172A', SpreadsheetApp.BorderStyle.SOLID);
+      sh.getRange(r, 1).setHorizontalAlignment('left');
+      sh.getRange(r, 2).setHorizontalAlignment('center');
+      sh.getRange(r, 3, 1, 3).setHorizontalAlignment('center').setNumberFormat('#,##0');
+      sh.getRange(r, 4).setFontColor('#93C5FD').setFontSize(11.5);
+      sh.getRange(r, 6).setHorizontalAlignment('left').setFontColor('#CBD5E1').setFontSize(9.5);
+      sh.getRange(r, 8).setHorizontalAlignment('center').setFontColor('#94A3B8').setFontSize(9);
+      sh.setRowHeight(r, 30);
+    }
+  });
 }
 
 function handleUpsertBoxSummary(body) {
@@ -3116,6 +3503,7 @@ function handleUpsertBoxSummary(body) {
   var source = String(b.source || 'Mục lục HS').trim() || 'Mục lục HS';
   var replaceTerm = Boolean(b.replace_term);
   var boxes = Array.isArray(b.boxes) ? b.boxes : [];
+  var sectionsMeta = Array.isArray(b.sections_meta) ? b.sections_meta : [];
   if (!term) return { ok: false, error: 'Thiếu trường term (Nhiệm kỳ)' };
   if (!boxes.length && !replaceTerm) {
     return { ok: false, error: 'Không có dữ liệu hộp/cặp số để đồng bộ' };
@@ -3126,36 +3514,18 @@ function handleUpsertBoxSummary(body) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName(BOX_SUMMARY_SHEET_NAME);
-    if (!sh) {
-      sh = ss.insertSheet(BOX_SUMMARY_SHEET_NAME);
-      ensureBoxSummaryHeader_(sh);
-    } else if (sh.getLastRow() === 0) {
-      ensureBoxSummaryHeader_(sh);
-    } else {
-      ensureBoxSummaryHeader_(sh);
-    }
+    if (!sh) sh = ss.insertSheet(BOX_SUMMARY_SHEET_NAME);
 
-    var rowMap = {};
-    var lastRow = sh.getLastRow();
-    if (lastRow > 1) {
-      var existing = sh.getRange(2, 1, lastRow - 1, BOX_SUMMARY_HEADERS.length).getDisplayValues();
-      for (var i = 0; i < existing.length; i++) {
-        var er = existing[i];
-        var eTerm = String(er[0] || '').trim();
-        var eHop = String(er[1] || '').trim();
-        if (!eTerm && !eHop) continue;
-        var eKey = eTerm.toUpperCase() + '||' + normalizeBoxKey_(eHop);
-        rowMap[eKey] = [
-          eTerm,
-          normalizeBoxKey_(eHop) || eHop,
-          Number(String(er[2] || '0').replace(/[^\d.-]/g, '')) || 0,
-          Number(String(er[3] || '0').replace(/[^\d.-]/g, '')) || 0,
-          Number(String(er[4] || '0').replace(/[^\d.-]/g, '')) || 0,
-          String(er[5] || '').trim(),
-          String(er[6] || '').trim(),
-          String(er[7] || '').trim()
-        ];
-      }
+    var parsed = readExistingBoxSummaryData_(sh);
+    var rowMap = parsed.rowMap;
+    var sectionTitles = parsed.sectionTitles;
+
+    // Register incoming full Roman section titles (e.g. "I. TÀI LIỆU ĐẠI HỘI...")
+    for (var s = 0; s < sectionsMeta.length; s++) {
+      var sm = sectionsMeta[s] || {};
+      var rm = String(sm.roman || '').trim().toUpperCase();
+      var fullT = String(sm.title || '').trim();
+      if (rm && fullT) sectionTitles[termNorm + '||Mục ' + rm] = fullT;
     }
 
     var incomingKeys = {};
@@ -3171,19 +3541,18 @@ function handleUpsertBoxSummary(body) {
       var k = termNorm + '||' + hopNorm;
       incomingKeys[k] = true;
       var ghiChu = String(bx.ghi_chu !== undefined && bx.ghi_chu !== null ? bx.ghi_chu : '').trim() || source;
-      var rowArr = [
-        term,
-        hopNorm,
-        Number(bx.so_hs) || 0,
-        Number(bx.tong_trang) || 0,
-        Number(bx.tong_tl) || 0,
-        String(bx.chi_tiet || '').trim(),
-        ghiChu,
-        nowText
-      ];
       if (rowMap[k]) updatedCount++;
       else insertedCount++;
-      rowMap[k] = rowArr;
+      rowMap[k] = {
+        term: term,
+        hop: hopNorm,
+        so_hs: Number(bx.so_hs) || 0,
+        tong_trang: Number(bx.tong_trang) || 0,
+        tong_tl: Number(bx.tong_tl) || 0,
+        chi_tiet: String(bx.chi_tiet || '').trim(),
+        ghi_chu: ghiChu,
+        updated_at: nowText
+      };
     }
 
     if (replaceTerm) {
@@ -3197,27 +3566,7 @@ function handleUpsertBoxSummary(body) {
       }
     }
 
-    var finalRows = Object.keys(rowMap).map(function(key) { return rowMap[key]; });
-    finalRows.sort(function(a, bRow) {
-      var tCmp = String(a[0] || '').localeCompare(String(bRow[0] || ''));
-      if (tCmp !== 0) return tCmp;
-      var na = parseInt(String(a[1] || ''), 10);
-      var nb = parseInt(String(bRow[1] || ''), 10);
-      var va = isNaN(na) ? 999999 : na;
-      var vb = isNaN(nb) ? 999999 : nb;
-      if (va !== vb) return va - vb;
-      return String(a[1] || '').localeCompare(String(bRow[1] || ''));
-    });
-
-    var prevLast = sh.getLastRow();
-    if (finalRows.length > 0) {
-      sh.getRange(2, 1, finalRows.length, 2).setNumberFormat('@');
-      sh.getRange(2, 1, finalRows.length, BOX_SUMMARY_HEADERS.length).setValues(finalRows);
-    }
-    var newLast = 1 + finalRows.length;
-    if (prevLast > newLast) {
-      sh.getRange(newLast + 1, 1, prevLast - newLast, BOX_SUMMARY_HEADERS.length).clearContent();
-    }
+    renderBoxSummaryDashboard_(sh, rowMap, sectionTitles);
 
     return {
       ok: true,
@@ -3225,7 +3574,7 @@ function handleUpsertBoxSummary(body) {
       updated_count: updatedCount,
       inserted_count: insertedCount,
       deleted_count: deletedCount,
-      total_rows: finalRows.length
+      total_rows: Object.keys(rowMap).length
     };
   } finally {
     lock.releaseLock();

@@ -13818,14 +13818,22 @@ async function syncMlhsBoxSummaryToSheet(opts = {}) {
     if (!silent) toast('Chưa có hộp nào có số Hộp/Cặp để đồng bộ lên Sheet!');
     return null;
   }
+  const cleanTerm = String(sum.term || '').trim();
+  if (silent && (!cleanTerm || /^NĂM\s*\.+$/i.test(cleanTerm))) {
+    return null;
+  }
+  const sectionsMeta = sum.hasSections
+    ? sum.sections.filter(s => s.roman).map(s => ({ roman: s.roman, title: s.title, shortLabel: s.shortLabel }))
+    : [];
   const statusEl = document.getElementById('boxSumStatus');
   try {
     const res = await gsCallApi({
       action: 'upsert_box_summary',
-      term: sum.term || 'CHUNG',
+      term: cleanTerm || 'CHUNG',
       source: 'Mục lục HS',
       replace_term: replaceTerm,
       boxes: boxedOnly,
+      sections_meta: sectionsMeta,
     });
     const totalBoxPages = boxedOnly.reduce((s, b) => s + (Number(b.tong_trang) || 0), 0);
     const msg = `Đã lưu tổng kết ${boxedOnly.length} hộp (${_fmtBoxNum(totalBoxPages)} trang) vào tab TONG_KET_HOP`;

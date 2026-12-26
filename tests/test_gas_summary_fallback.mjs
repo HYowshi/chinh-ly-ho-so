@@ -179,7 +179,7 @@ assert.equal(gasSrc, staticGasSrc, 'Code.gs and static/google_apps_script.gs mus
   // Test 2A: Trailing-space tab succeeds directly via batchGet with 0 SpreadsheetApp calls
   {
     const { sandbox, calls } = createGasSandbox({ sheetsData });
-    assert.equal(sandbox.GAS_VERSION, '3.17');
+    assert.equal(sandbox.GAS_VERSION, '3.18');
     const res = sandbox.handleGetTabsSummaryBatch({
       sheet_names: [TAB_NORMAL, TAB_TRAILING_SPACE],
       sheet_ids: [101, 102],
