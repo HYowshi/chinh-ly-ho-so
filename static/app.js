@@ -13401,9 +13401,10 @@ document.getElementById('btnPrintBrowser').onclick = () => {
   triggerBrowserPrint();
 };
 
-// ---- Box Page Summary (Tổng kết số trang theo Hộp/Cặp số — Upsert to TONG_KET_HOP) ----
+// ---- Box Page Summary (Tổng kết số trang theo Hộp/Cặp số — tách theo mục La Mã I, II, III + Upsert to TONG_KET_HOP) ----
 const BOX_SUMMARY_LOCAL_KEY = 'chinhly_box_summary_local_v1';
 let _lastBoxSummarySyncTs = 0;
+let _boxSummaryActiveSec = 'all';
 
 function normalizeBoxSummaryKey(raw) {
   const s = String(raw ?? '').trim();
@@ -13425,37 +13426,135 @@ function extractMlhsTermForSummary() {
   return titles[1] || titles[0] || '';
 }
 
+function _fmtBoxNum(n) {
+  const num = Number(n) || 0;
+  return num.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+}
+
+function _extractMlhsSectionHeaderText(tr) {
+  const isGroupFlag = tr.classList.contains('group-row') || tr.dataset?.group === '1';
+  const visibleTds = [...tr.children].filter(td => td.tagName === 'TD' && !td.classList.contains('merged-hidden') && !td.classList.contains('col-act'));
+  const wideMergedTd = visibleTds.find(td => (td.colSpan || 1) >= 2);
+  if (isGroupFlag || wideMergedTd) {
+    const targetTd = wideMergedTd || tr.querySelector('td [data-k="tieu_de"]')?.closest('td') || visibleTds[0];
+    const inp = targetTd ? targetTd.querySelector('textarea, input') : null;
+    const raw = String(inp ? inp.value : (targetTd ? targetTd.textContent : '')).replace(/\s+/g, ' ').trim();
+    return { isHeader: true, text: raw };
+  }
+  // Also detect an unmerged Roman-numeral heading row (e.g. "I. TÀI LIỆU ĐẠI HỘI..." with empty hop/pages/docs)
+  const hopVal = String(tr.querySelector('[data-k="hop"]')?.value || '').trim();
+  const tdVal = String(tr.querySelector('[data-k="tieu_de"]')?.value || '').replace(/\s+/g, ' ').trim();
+  const pgVal = String(tr.querySelector('[data-k="so_trang"]')?.value || '').trim();
+  const tlVal = String(tr.querySelector('[data-k="so_tailieu"]')?.value || '').trim();
+  const cand = tdVal || hopVal;
+  if (!pgVal && !tlVal && !/\d/.test(hopVal) && /^(?:VIII|VII|III|VI|IV|IX|II|V|X|I)\s*[\.\:\-–]\s*\S/i.test(cand)) {
+    return { isHeader: true, text: cand };
+  }
+  return { isHeader: false, text: '' };
+}
+
+function _parseRomanSectionInfo(rawText, fallbackIdx) {
+  const title = String(rawText || '').replace(/\s+/g, ' ').trim();
+  const m = title.match(/^(VIII|VII|III|VI|IV|IX|II|V|X|I)(?:\s*[\.\:\-–]\s*|\s+)(.*)$/i);
+  if (m) {
+    const roman = m[1].toUpperCase();
+    const rest = (m[2] || '').trim();
+    return {
+      roman,
+      title,
+      shortLabel: `Mục ${roman}`,
+      subtotalLabel: `Tổng mục ${roman}`,
+      tabLabel: rest ? `${roman}. ${rest.length > 22 ? rest.slice(0, 22).trim() + '…' : rest}` : `Mục ${roman}`,
+    };
+  }
+  return {
+    roman: '',
+    title: title || `Nhóm ${fallbackIdx}`,
+    shortLabel: title ? (title.length > 26 ? title.slice(0, 26).trim() + '…' : title) : `Nhóm ${fallbackIdx}`,
+    subtotalLabel: `Tổng nhóm ${fallbackIdx}`,
+    tabLabel: title ? (title.length > 24 ? title.slice(0, 24).trim() + '…' : title) : `Nhóm ${fallbackIdx}`,
+  };
+}
+
+function _sortBoxEntries(arr) {
+  return arr.sort((a, b) => {
+    const aUn = a.hop === 'Chưa rõ';
+    const bUn = b.hop === 'Chưa rõ';
+    if (aUn !== bUn) return aUn ? 1 : -1;
+    const na = parseInt(a.hop, 10);
+    const nb = parseInt(b.hop, 10);
+    const aHas = !isNaN(na);
+    const bHas = !isNaN(nb);
+    if (aHas && bHas && na !== nb) return na - nb;
+    return String(a.hop).localeCompare(String(b.hop), 'vi');
+  });
+}
+
+function _roundStat(v) {
+  return Number.isInteger(v) ? v : Math.round(v * 10) / 10;
+}
+
 function computeMlhsBoxSummary() {
   const tbody = document.getElementById('mlhsBody');
   const term = extractMlhsTermForSummary();
-  if (!tbody) return { term, boxes: [], totalHs: 0, totalPages: 0, totalTl: 0 };
+  if (!tbody) return { term, hasSections: false, sections: [], boxes: [], totalBoxes: 0, totalHs: 0, totalPages: 0, totalTl: 0 };
 
   const parseNum = (s) => {
     const m = String(s || '').replace(/,/g, '.').match(/\d+(\.\d+)?/);
     return m ? parseFloat(m[0]) : 0;
   };
 
-  const groups = new Map();
+  const rawSections = [];
+  let curSec = null;
+  let explicitHeaderCount = 0;
+
+  const ensureSection = () => {
+    if (!curSec) {
+      curSec = {
+        id: 'sec_0',
+        isExplicit: false,
+        roman: '',
+        title: '',
+        shortLabel: 'Tất cả',
+        subtotalLabel: 'Tổng cộng',
+        tabLabel: 'Chung',
+        groups: new Map(),
+      };
+      rawSections.push(curSec);
+    }
+    return curSec;
+  };
+
   let activeHopVal = '';
   let activeHopSpanRemaining = 0;
+  const flatGroups = new Map();
   let totalHs = 0;
   let totalPages = 0;
   let totalTl = 0;
 
   [...tbody.children].forEach(tr => {
-    if (tr.classList.contains('group-row') || tr.dataset?.group === '1') {
+    if (tr.classList.contains('row-dup-hidden') || tr.style?.display === 'none') return;
+
+    const hdrInfo = _extractMlhsSectionHeaderText(tr);
+    if (hdrInfo.isHeader) {
       activeHopVal = '';
       activeHopSpanRemaining = 0;
+      if (hdrInfo.text) {
+        explicitHeaderCount++;
+        const meta = _parseRomanSectionInfo(hdrInfo.text, explicitHeaderCount);
+        curSec = {
+          id: `sec_${explicitHeaderCount}`,
+          isExplicit: true,
+          ...meta,
+          groups: new Map(),
+        };
+        rawSections.push(curSec);
+      }
       return;
     }
+
     const hopEl = tr.querySelector('[data-k="hop"]');
     const hopTd = hopEl?.closest?.('td') || null;
-    // Skip merged full-width/horizontal section-header rows (e.g. colSpan=8 "I. TÀI LIỆU ĐẠI HỘI ĐẠI BIỂU ĐẢNG")
-    if (hopTd && hopTd.colSpan > 1) {
-      activeHopVal = '';
-      activeHopSpanRemaining = 0;
-      return;
-    }
     let effectiveHop = '';
     if (hopTd && !hopTd.classList.contains('merged-hidden')) {
       const val = String(hopEl?.value || '').trim();
@@ -13473,7 +13572,6 @@ function computeMlhsBoxSummary() {
       activeHopSpanRemaining--;
     }
 
-    if (tr.classList.contains('row-dup-hidden') || tr.style?.display === 'none') return;
     const tas = [...tr.querySelectorAll('textarea[data-k]')];
     const hasData = tas.some(el => String(el.value || '').trim() !== '');
     if (!hasData) return;
@@ -13481,87 +13579,213 @@ function computeMlhsBoxSummary() {
     const normHop = normalizeBoxSummaryKey(effectiveHop);
     const pg = parseNum(tr.querySelector('[data-k="so_trang"]')?.value);
     const tl = parseNum(tr.querySelector('[data-k="so_tailieu"]')?.value);
-    // Skip text-only merged/note rows with no numeric hop, 0 pages, and 0 documents
     if (!/\d/.test(normHop) && pg === 0 && tl === 0) return;
     const key = normHop || 'Chưa rõ';
 
-    if (!groups.has(key)) {
-      groups.set(key, {
-        hop: key,
-        so_hs: 0,
-        tong_trang: 0,
-        tong_tl: 0,
-        page_list: [],
-      });
+    const sec = ensureSection();
+    if (!sec.groups.has(key)) {
+      sec.groups.set(key, { hop: key, so_hs: 0, tong_trang: 0, tong_tl: 0, page_list: [] });
     }
-    const g = groups.get(key);
-    g.so_hs += 1;
-    g.tong_trang += pg;
-    g.tong_tl += tl;
-    g.page_list.push(pg);
+    const sg = sec.groups.get(key);
+    sg.so_hs += 1;
+    sg.tong_trang += pg;
+    sg.tong_tl += tl;
+    sg.page_list.push(pg);
+
+    // Also maintain flat per-box totals for Sheet TONG_KET_HOP (never loses rows if a box spans 2 sections)
+    if (!flatGroups.has(key)) {
+      flatGroups.set(key, { hop: key, so_hs: 0, tong_trang: 0, tong_tl: 0, page_list: [], secLabels: new Set() });
+    }
+    const fg = flatGroups.get(key);
+    fg.so_hs += 1;
+    fg.tong_trang += pg;
+    fg.tong_tl += tl;
+    fg.page_list.push(pg);
+    if (sec.isExplicit && sec.title) fg.secLabels.add(sec.roman ? `Mục ${sec.roman}` : sec.shortLabel);
+
     totalHs += 1;
     totalPages += pg;
     totalTl += tl;
   });
 
-  const boxes = [...groups.values()].map(g => ({
+  const sections = rawSections
+    .filter(s => s.groups.size > 0)
+    .map((s, idx) => {
+      const secBoxes = _sortBoxEntries([...s.groups.values()].map(g => ({
+        hop: g.hop,
+        so_hs: g.so_hs,
+        tong_trang: _roundStat(g.tong_trang),
+        tong_tl: _roundStat(g.tong_tl),
+        chi_tiet: g.page_list.join(' + '),
+        chi_tiet_compact: g.page_list.join('+'),
+        ghi_chu: g.hop === 'Chưa rõ' ? 'Chưa điền số hộp' : (s.title || ''),
+      })));
+      const secHs = secBoxes.reduce((a, b) => a + b.so_hs, 0);
+      const secPages = _roundStat(secBoxes.reduce((a, b) => a + b.tong_trang, 0));
+      const secTl = _roundStat(secBoxes.reduce((a, b) => a + b.tong_tl, 0));
+      const validHops = secBoxes.filter(b => b.hop !== 'Chưa rõ').map(b => b.hop);
+      const boxRange = !validHops.length
+        ? ''
+        : (validHops.length === 1 ? `Hộp ${validHops[0]}` : `Hộp ${validHops[0]} → ${validHops[validHops.length - 1]}`);
+      return {
+        id: s.id,
+        isExplicit: s.isExplicit,
+        roman: s.roman,
+        title: s.title || (explicitHeaderCount > 0 ? 'Chưa phân mục' : ''),
+        shortLabel: s.isExplicit ? s.shortLabel : (explicitHeaderCount > 0 ? 'Chưa phân mục' : 'Tất cả'),
+        subtotalLabel: s.isExplicit ? s.subtotalLabel : (explicitHeaderCount > 0 ? 'Tổng chưa phân mục' : 'Tổng cộng'),
+        tabLabel: s.isExplicit ? s.tabLabel : (explicitHeaderCount > 0 ? 'Chưa phân mục' : `Nhóm ${idx + 1}`),
+        boxes: secBoxes,
+        boxCount: secBoxes.length,
+        boxRange,
+        totalHs: secHs,
+        totalPages: secPages,
+        totalTl: secTl,
+      };
+    });
+
+  const hasSections = explicitHeaderCount > 0 && sections.some(s => s.isExplicit);
+
+  const boxes = _sortBoxEntries([...flatGroups.values()].map(g => ({
     hop: g.hop,
     so_hs: g.so_hs,
-    tong_trang: Number.isInteger(g.tong_trang) ? g.tong_trang : Math.round(g.tong_trang * 10) / 10,
-    tong_tl: Number.isInteger(g.tong_tl) ? g.tong_tl : Math.round(g.tong_tl * 10) / 10,
+    tong_trang: _roundStat(g.tong_trang),
+    tong_tl: _roundStat(g.tong_tl),
     chi_tiet: g.page_list.join('+'),
-    ghi_chu: g.hop === 'Chưa rõ' ? 'Chưa điền số hộp' : '',
-  }));
-
-  boxes.sort((a, b) => {
-    const aUn = a.hop === 'Chưa rõ';
-    const bUn = b.hop === 'Chưa rõ';
-    if (aUn !== bUn) return aUn ? 1 : -1;
-    const na = parseInt(a.hop, 10);
-    const nb = parseInt(b.hop, 10);
-    const aHas = !isNaN(na);
-    const bHas = !isNaN(nb);
-    if (aHas && bHas && na !== nb) return na - nb;
-    return String(a.hop).localeCompare(String(b.hop), 'vi');
-  });
+    ghi_chu: g.hop === 'Chưa rõ'
+      ? 'Chưa điền số hộp'
+      : ([...g.secLabels].join(', ') || ''),
+  })));
 
   const summary = {
     term,
+    hasSections,
+    sections,
     boxes,
+    totalBoxes: boxes.length,
     totalHs,
-    totalPages: Number.isInteger(totalPages) ? totalPages : Math.round(totalPages * 10) / 10,
-    totalTl: Number.isInteger(totalTl) ? totalTl : Math.round(totalTl * 10) / 10,
+    totalPages: _roundStat(totalPages),
+    totalTl: _roundStat(totalTl),
     updatedAt: new Date().toISOString(),
   };
   try { localStorage.setItem(BOX_SUMMARY_LOCAL_KEY, JSON.stringify(summary)); } catch (_) {}
   return summary;
 }
 
-function renderBoxSummaryModal() {
+function renderBoxSummaryModal(filterSecId) {
   const sum = computeMlhsBoxSummary();
+  if (filterSecId !== undefined) _boxSummaryActiveSec = filterSecId;
+  if (_boxSummaryActiveSec !== 'all' && !sum.sections.some(s => s.id === _boxSummaryActiveSec)) {
+    _boxSummaryActiveSec = 'all';
+  }
+
   const termEl = document.getElementById('boxSumTermLabel');
   if (termEl) {
     const rawTerm = String(sum.term || '').trim();
     termEl.textContent = !rawTerm
-      ? 'Nhiệm kỳ: (Chưa ghi tiêu đề)'
-      : (/^(?:nhiệm\s*kỳ|năm)(?![A-Za-zÀ-ỹ])/i.test(rawTerm) ? rawTerm : `Nhiệm kỳ: ${rawTerm}`);
+      ? 'Chưa ghi nhiệm kỳ'
+      : (/^(?:nhiệm\s*kỳ|năm)(?![A-Za-zÀ-ỹ])/i.test(rawTerm) ? rawTerm : `Nhiệm kỳ ${rawTerm}`);
   }
+
+  const visibleSections = (_boxSummaryActiveSec === 'all')
+    ? sum.sections
+    : sum.sections.filter(s => s.id === _boxSummaryActiveSec);
+
+  const dispBoxes = (_boxSummaryActiveSec === 'all')
+    ? sum.totalBoxes
+    : visibleSections.reduce((a, s) => a + s.boxCount, 0);
+  const dispHs = visibleSections.reduce((a, s) => a + s.totalHs, 0);
+  const dispPages = _roundStat(visibleSections.reduce((a, s) => a + s.totalPages, 0));
+  const dispTl = _roundStat(visibleSections.reduce((a, s) => a + s.totalTl, 0));
+
   const pillsEl = document.getElementById('boxSumPills');
   if (pillsEl) {
     pillsEl.innerHTML =
-      `<span class="box-sum-pill">${sum.boxes.length} hộp</span>` +
-      `<span class="box-sum-pill">${sum.totalHs} hồ sơ</span>` +
-      `<span class="box-sum-pill">${sum.totalPages} trang</span>` +
-      `<span class="box-sum-pill">${sum.totalTl} TL</span>`;
+      `<div class="box-sum-kpi"><span class="box-sum-kpi-lbl">Tổng số hộp</span><span class="box-sum-kpi-val">${esc(_fmtBoxNum(dispBoxes))}</span></div>` +
+      `<div class="box-sum-kpi"><span class="box-sum-kpi-lbl">Tổng hồ sơ</span><span class="box-sum-kpi-val">${esc(_fmtBoxNum(dispHs))}</span></div>` +
+      `<div class="box-sum-kpi primary"><span class="box-sum-kpi-lbl">Tổng số trang</span><span class="box-sum-kpi-val">${esc(_fmtBoxNum(dispPages))}</span></div>` +
+      `<div class="box-sum-kpi"><span class="box-sum-kpi-lbl">Tổng tài liệu</span><span class="box-sum-kpi-val">${esc(_fmtBoxNum(dispTl))}</span></div>`;
   }
-  const bodyEl = document.getElementById('boxSumBody');
-  if (bodyEl) {
-    if (!sum.boxes.length) {
-      bodyEl.innerHTML = '<tr><td colspan="5" style="color:#64748b;padding:14px">Chưa có hồ sơ nào có dữ liệu.</td></tr>';
+
+  const tabsEl = document.getElementById('boxSumSecTabs');
+  if (tabsEl) {
+    if (sum.hasSections && sum.sections.length > 1) {
+      tabsEl.classList.remove('hidden');
+      const btns = [
+        `<button type="button" class="box-sum-sec-tab${_boxSummaryActiveSec === 'all' ? ' active' : ''}" data-sec="all">` +
+        `Tất cả (${sum.sections.length} mục) <span class="sec-tab-pages">${esc(_fmtBoxNum(sum.totalPages))} tr</span></button>`,
+        ...sum.sections.map(s => {
+          const active = _boxSummaryActiveSec === s.id ? ' active' : '';
+          const lbl = s.roman ? `Mục ${s.roman}` : s.shortLabel;
+          return `<button type="button" class="box-sum-sec-tab${active}" data-sec="${esc(s.id)}" title="${esc(s.title)}">` +
+            `${esc(lbl)} <span class="sec-tab-pages">${esc(_fmtBoxNum(s.totalPages))} tr</span></button>`;
+        }),
+      ];
+      tabsEl.innerHTML = btns.join('');
     } else {
-      bodyEl.innerHTML = sum.boxes.map(b => (
-        `<tr><td><b>${esc(b.hop)}</b></td><td>${esc(String(b.so_hs))}</td><td><b>${esc(String(b.tong_trang))}</b></td><td>${esc(String(b.tong_tl))}</td><td class="detail-cell">${esc(b.chi_tiet)}</td></tr>`
-      )).join('');
+      tabsEl.classList.add('hidden');
+      tabsEl.innerHTML = '';
+    }
+  }
+
+  const bodyEl = document.getElementById('boxSumBody');
+  const footEl = document.getElementById('boxSumFoot');
+  if (bodyEl) {
+    if (!visibleSections.length) {
+      bodyEl.innerHTML = '<tr><td colspan="5" style="color:#64748b;padding:18px">Chưa có hồ sơ nào có dữ liệu.</td></tr>';
+      if (footEl) footEl.innerHTML = '';
+    } else {
+      const htmlRows = [];
+      visibleSections.forEach(sec => {
+        if (sum.hasSections) {
+          htmlRows.push(
+            `<tr class="box-sum-sec-row"><td colspan="5"><div class="box-sum-sec-banner">` +
+            `<span class="box-sum-sec-title">${esc(sec.title)}</span>` +
+            `<span class="box-sum-sec-meta">${sec.boxCount} hộp · ${esc(_fmtBoxNum(sec.totalHs))} HS · ${esc(_fmtBoxNum(sec.totalPages))} trang</span>` +
+            `</div></td></tr>`
+          );
+        }
+        sec.boxes.forEach(b => {
+          const pillCls = b.hop === 'Chưa rõ' ? 'box-sum-hop-pill warn' : 'box-sum-hop-pill';
+          htmlRows.push(
+            `<tr class="box-sum-data-row">` +
+            `<td><span class="${pillCls}">${esc(b.hop)}</span></td>` +
+            `<td>${esc(_fmtBoxNum(b.so_hs))}</td>` +
+            `<td class="pages-cell">${esc(_fmtBoxNum(b.tong_trang))}</td>` +
+            `<td>${esc(_fmtBoxNum(b.tong_tl))}</td>` +
+            `<td class="detail-cell">${esc(b.chi_tiet)}</td>` +
+            `</tr>`
+          );
+        });
+        if (sum.hasSections) {
+          const noteText = sec.boxRange ? `${sec.boxCount} hộp (${sec.boxRange})` : `${sec.boxCount} hộp`;
+          htmlRows.push(
+            `<tr class="box-sum-sub-row">` +
+            `<td class="sub-lbl">${esc(sec.subtotalLabel)}</td>` +
+            `<td>${esc(_fmtBoxNum(sec.totalHs))}</td>` +
+            `<td class="sub-pages">${esc(_fmtBoxNum(sec.totalPages))}</td>` +
+            `<td>${esc(_fmtBoxNum(sec.totalTl))}</td>` +
+            `<td class="sub-note">${esc(noteText)}</td>` +
+            `</tr>`
+          );
+        }
+      });
+      bodyEl.innerHTML = htmlRows.join('');
+
+      if (footEl) {
+        const grandLbl = (_boxSummaryActiveSec === 'all') ? 'TỔNG CỘNG' : (visibleSections[0]?.subtotalLabel?.toUpperCase() || 'TỔNG CỘNG');
+        const grandNote = (_boxSummaryActiveSec === 'all' && sum.hasSections)
+          ? `${dispBoxes} hộp · ${sum.sections.length} mục La Mã`
+          : `${dispBoxes} hộp`;
+        footEl.innerHTML =
+          `<tr class="box-sum-grand-row">` +
+          `<td class="grand-lbl">${esc(grandLbl)}</td>` +
+          `<td>${esc(_fmtBoxNum(dispHs))}</td>` +
+          `<td class="grand-pages">${esc(_fmtBoxNum(dispPages))}</td>` +
+          `<td>${esc(_fmtBoxNum(dispTl))}</td>` +
+          `<td class="grand-note">${esc(grandNote)}</td>` +
+          `</tr>`;
+      }
     }
   }
   const statusEl = document.getElementById('boxSumStatus');
@@ -13570,9 +13794,16 @@ function renderBoxSummaryModal() {
 }
 
 function openBoxSummaryModal() {
-  renderBoxSummaryModal();
+  _boxSummaryActiveSec = 'all';
+  renderBoxSummaryModal('all');
   openModal('boxSummaryModal');
 }
+
+document.getElementById('boxSumSecTabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.box-sum-sec-tab');
+  if (!btn) return;
+  renderBoxSummaryModal(btn.dataset.sec || 'all');
+});
 
 async function syncMlhsBoxSummaryToSheet(opts = {}) {
   const replaceTerm = Boolean(opts.replaceTerm);
@@ -13597,7 +13828,7 @@ async function syncMlhsBoxSummaryToSheet(opts = {}) {
       boxes: boxedOnly,
     });
     const totalBoxPages = boxedOnly.reduce((s, b) => s + (Number(b.tong_trang) || 0), 0);
-    const msg = `Đã lưu tổng kết ${boxedOnly.length} hộp (${totalBoxPages} trang) vào tab TONG_KET_HOP`;
+    const msg = `Đã lưu tổng kết ${boxedOnly.length} hộp (${_fmtBoxNum(totalBoxPages)} trang) vào tab TONG_KET_HOP`;
     if (!silent && statusEl) {
       statusEl.textContent = `${msg} (mới: ${res.inserted_count ?? 0}, cập nhật: ${res.updated_count ?? 0}, xóa: ${res.deleted_count ?? 0})`;
       statusEl.classList.remove('hidden', 'err');
@@ -13640,11 +13871,29 @@ document.getElementById('btnCopyBoxSummary')?.addEventListener('click', async ()
   if (!sum.boxes.length) return toast('Chưa có dữ liệu để copy!');
   const lines = [
     ['Hộp/Cặp số', 'Số HS', 'Tổng trang', 'Tổng TL', 'Chi tiết trang'].join('\t'),
-    ...sum.boxes.map(b => [b.hop, b.so_hs, b.tong_trang, b.tong_tl, b.chi_tiet].join('\t')),
   ];
+  const visibleSections = (_boxSummaryActiveSec === 'all')
+    ? sum.sections
+    : sum.sections.filter(s => s.id === _boxSummaryActiveSec);
+
+  visibleSections.forEach(sec => {
+    if (sum.hasSections && sec.title) {
+      lines.push(sec.title);
+    }
+    sec.boxes.forEach(b => {
+      lines.push([b.hop, b.so_hs, b.tong_trang, b.tong_tl, b.chi_tiet_compact].join('\t'));
+    });
+    if (sum.hasSections) {
+      lines.push([sec.subtotalLabel, sec.totalHs, sec.totalPages, sec.totalTl, `${sec.boxCount} hộp (${sec.boxRange})`].join('\t'));
+    }
+  });
+  if (_boxSummaryActiveSec === 'all') {
+    lines.push(['TỔNG CỘNG', sum.totalHs, sum.totalPages, sum.totalTl, `${sum.totalBoxes} hộp`].join('\t'));
+  }
+
   try {
     await navigator.clipboard.writeText(lines.join('\n'));
-    toast(`Đã copy bảng tổng kết ${sum.boxes.length} hộp!`);
+    toast(`Đã copy bảng tổng kết (${visibleSections.length} mục, ${sum.totalBoxes} hộp)!`);
   } catch (_) {
     toast('Không copy được vào clipboard — hãy bôi đen bảng thủ công.');
   }
@@ -13663,11 +13912,11 @@ document.getElementById('btnLoadBoxSummaryHistory')?.addEventListener('click', a
     const rows = Array.isArray(res.rows) ? res.rows : [];
     wrap.classList.remove('hidden');
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="7" style="color:#64748b;padding:10px">Tab TONG_KET_HOP chưa có dữ liệu.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="color:#64748b;padding:12px">Tab TONG_KET_HOP chưa có dữ liệu.</td></tr>';
       return;
     }
     tbody.innerHTML = rows.map(r => (
-      `<tr><td>${esc(String(r.term || r['Nhiệm kỳ'] || ''))}</td><td><b>${esc(String(r.hop || r['Hộp/Cặp số'] || ''))}</b></td><td>${esc(String(r.so_hs ?? r['Số HS'] ?? ''))}</td><td><b>${esc(String(r.tong_trang ?? r['Tổng trang'] ?? ''))}</b></td><td>${esc(String(r.tong_tl ?? r['Tổng TL'] ?? ''))}</td><td class="detail-cell">${esc(String(r.chi_tiet || r['Chi tiết trang'] || ''))}</td><td>${esc(String(r.updated_at || r['Cập nhật lúc'] || ''))}</td></tr>`
+      `<tr><td>${esc(String(r.term || r['Nhiệm kỳ'] || ''))}</td><td><span class="box-sum-hop-pill">${esc(String(r.hop || r['Hộp/Cặp số'] || ''))}</span></td><td>${esc(_fmtBoxNum(r.so_hs ?? r['Số HS'] ?? 0))}</td><td class="pages-cell">${esc(_fmtBoxNum(r.tong_trang ?? r['Tổng trang'] ?? 0))}</td><td>${esc(_fmtBoxNum(r.tong_tl ?? r['Tổng TL'] ?? 0))}</td><td class="detail-cell">${esc(String(r.chi_tiet || r['Chi tiết trang'] || ''))}</td><td style="text-align:left;font-size:11.5px;color:#475569">${esc(String(r.ghi_chu || r['Ghi chú / Nguồn'] || ''))}</td><td style="white-space:nowrap;font-size:11.5px;color:#64748b">${esc(String(r.updated_at || r['Cập nhật lúc'] || ''))}</td></tr>`
     )).join('');
   } catch (err) {
     toast(`Lỗi tải lịch sử TONG_KET_HOP: ${err.message || err}`);
